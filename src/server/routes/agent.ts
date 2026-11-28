@@ -33,6 +33,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   DEFAULT_FILE_SEARCH_LIMIT
 } from '../../shared/agents/constants.ts'
+import type { RepositoryState } from '../services/repository-state.ts'
 import { createFileIndex } from '../services/agent/file-index.ts'
 import { safeSend } from '../utils/sse.ts'
 import { requireLocalOrigin } from '../hooks/agents/local-origin.ts'
@@ -63,6 +64,7 @@ export interface AgentRoutesOptions {
   templates?: AgentTemplateService
   db: DatabaseSync
   repositoryPath: string
+  state?: RepositoryState
   /** Tells the file search when its cached file list went stale. */
   eventBus: EventBus
   /** Revoke and expiry close the agent stream of a device (ADR 0079). */
@@ -73,10 +75,17 @@ export async function agentRoutes(
   app: FastifyInstance,
   opts: AgentRoutesOptions
 ): Promise<void> {
-  const { registry, templates, db, repositoryPath, eventBus, connections } =
-    opts
+  const {
+    registry,
+    templates,
+    db,
+    repositoryPath,
+    eventBus,
+    connections,
+    state
+  } = opts
   const typedApp = app.withTypeProvider<TypeBoxTypeProvider>()
-  const fileIndex = createFileIndex(repositoryPath, eventBus)
+  const fileIndex = createFileIndex(repositoryPath, eventBus, state)
 
   app.addHook('onRequest', requireLocalOrigin)
   app.addHook('onClose', async () => {

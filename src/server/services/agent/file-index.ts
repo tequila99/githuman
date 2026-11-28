@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { EventBus } from '../../event-bus.ts'
-import { getFilesAtRef } from '../git.service.ts'
+import type { RepositoryState } from '../repository-state.ts'
+import { listProjectFiles } from '../worktree-files.service.ts'
 
 import { DEFAULT_FILE_SEARCH_LIMIT } from '../../../shared/agents/constants.ts'
 import { rankPaths } from '../../../shared/agents/file-search.ts'
@@ -23,7 +24,8 @@ export interface FileIndex {
  */
 export function createFileIndex(
   repositoryPath: string,
-  eventBus: EventBus
+  eventBus: EventBus,
+  state?: RepositoryState
 ): FileIndex {
   let cached: string[] | null = null
   let loading: Promise<string[]> | null = null
@@ -31,7 +33,7 @@ export function createFileIndex(
   let generation = 0
 
   const unsubscribe = eventBus.subscribe(event => {
-    if (event.type === 'files:changed') {
+    if (event.type === 'files:changed' || event.type === 'repository:changed') {
       generation++
       cached = null
     }
@@ -43,8 +45,8 @@ export function createFileIndex(
     }
     if (!loading) {
       const started = generation
-      loading = getFilesAtRef(repositoryPath, 'WORKTREE')
-        .then(withDirectories)
+      loading = listProjectFiles(repositoryPath, state?.isRepository ?? true)
+        .then(({ files: found }) => withDirectories(found))
         .then(list => {
           if (started === generation) {
             cached = list

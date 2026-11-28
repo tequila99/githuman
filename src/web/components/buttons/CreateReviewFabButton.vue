@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import ReviewCreateDialog from '@/components/ReviewCreateDialog.vue'
 import { useActiveReviewStore } from '@/stores/active-review-store'
+import { useAppInfoStore } from '@/stores/app-info-store'
 import { useDiffStore } from '@/stores/diff-store'
 import type { Review } from '@/api/types'
 import type { TouchPanValue } from 'quasar'
@@ -13,6 +14,7 @@ type TouchPanDetails = Parameters<NonNullable<TouchPanValue>>[0]
 const emit = defineEmits<{ (e: 'created', review: Review): void }>()
 const activeReviewStore = useActiveReviewStore()
 const diffStore = useDiffStore()
+const appInfo = useAppInfoStore()
 const { activeReview } = storeToRefs(activeReviewStore)
 const { changedPaths } = storeToRefs(diffStore)
 const createDialogOpen = ref(false)
@@ -48,7 +50,11 @@ function onCreated(review: Review) {
 </script>
 
 <template>
-  <q-page-sticky position="bottom-right" :offset="fabPos">
+  <q-page-sticky
+    v-if="appInfo.repositoryAvailable"
+    position="bottom-right"
+    :offset="fabPos"
+  >
     <q-fab
       v-model="openFab"
       :icon="mdiPlus"

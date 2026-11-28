@@ -22,19 +22,23 @@ import {
   TreeParams
 } from '../../shared/git/schemas.ts'
 import { ERROR_RESPONSES } from '../../shared/http/schemas.ts'
+import type { RepositoryState } from '../services/repository-state.ts'
+import { listProjectFiles } from '../services/worktree-files.service.ts'
+import { basename } from 'node:path'
 
 // OpenAPI group of these routes.
 const TAGS = ['git']
 
 export interface GitRoutesOptions {
   repositoryPath: string
+  state: RepositoryState
 }
 
 export async function gitRoutes(
   app: FastifyInstance,
   opts: GitRoutesOptions
 ): Promise<void> {
-  const { repositoryPath } = opts
+  const { repositoryPath, state } = opts
   const typedApp = app.withTypeProvider<TypeBoxTypeProvider>()
 
   typedApp.get(
@@ -47,6 +51,14 @@ export async function gitRoutes(
       }
     },
     async () => {
+      if (!state.isRepository) {
+        return {
+          name: basename(repositoryPath),
+          branch: null,
+          remote: null,
+          path: repositoryPath
+        }
+      }
       return getRepositoryInfo(repositoryPath)
     }
   )
@@ -129,8 +141,15 @@ export async function gitRoutes(
       const { ref } = request.params
 
       try {
+        if (ref === 'WORKTREE') {
+          const { files, truncated } = await listProjectFiles(
+            repositoryPath,
+            state.isRepository
+          )
+          return { ref, files, truncated }
+        }
         const files = await getFilesAtRef(repositoryPath, ref)
-        return { ref, files }
+        return { ref, files, truncated: false }
       } catch (err) {
         const message =
           err instanceof Error ? err.message : 'Failed to list files'

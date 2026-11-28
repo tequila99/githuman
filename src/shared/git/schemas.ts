@@ -4,7 +4,11 @@ import { Nullable } from '../utils/schemas.ts'
 export const RepositoryInfoSchema = Type.Object(
   {
     name: Type.String({ description: 'Name of the repository directory.' }),
-    branch: Type.String({ description: 'Current branch.' }),
+    branch: Nullable(
+      Type.String({
+        description: 'Current branch. Null when the server has no repository.'
+      })
+    ),
     remote: Nullable(
       Type.String({
         description: 'Fetch URL of the origin remote. Null if none.'
@@ -20,6 +24,10 @@ export const FileTreeResponseSchema = Type.Object(
     ref: Type.String({ description: 'Ref from the request.' }),
     files: Type.Array(Type.String(), {
       description: 'Repository-relative paths of all files at the ref.'
+    }),
+    truncated: Type.Boolean({
+      description:
+        'The list is cut at a limit. Only the mode without a repository does this.'
     })
   },
   { description: 'Files of the repository at a ref.' }

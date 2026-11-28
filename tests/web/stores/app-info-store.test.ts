@@ -43,3 +43,35 @@ test('fetchInfo leaves version null and records the error on failure', async () 
   assert.notEqual(store.error, null)
   assert.equal(store.loading, false)
 })
+
+test('fetchInfo records the repository mode and reason', async () => {
+  globalThis.fetch = async () =>
+    jsonResponse({
+      version: '1.2.3',
+      repository: { available: false, reason: 'git_error' }
+    })
+
+  const store = useAppInfoStore()
+  assert.equal(store.repositoryAvailable, true)
+  await store.fetchInfo()
+
+  assert.equal(store.repositoryAvailable, false)
+  assert.equal(store.repositoryReason, 'git_error')
+})
+
+test('ready waits for the first answer only once', async () => {
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls++
+    return jsonResponse({
+      version: '1',
+      repository: { available: true, reason: null }
+    })
+  }
+
+  const store = useAppInfoStore()
+  await store.ready()
+  await store.ready()
+
+  assert.equal(calls, 1)
+})

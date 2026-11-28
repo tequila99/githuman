@@ -1,16 +1,7 @@
 import { watch, readdirSync, statSync, type FSWatcher } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join, basename, relative, sep } from 'node:path'
-
-const IGNORED_DIR_NAMES = new Set([
-  'node_modules',
-  '.git',
-  'dist',
-  'build',
-  '.venv',
-  '.githuman',
-  '.cache'
-])
+import { IGNORED_DIR_NAMES } from '../utils/ignored-dirs.ts'
 
 const DEBOUNCE_MS = 300
 

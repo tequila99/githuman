@@ -151,6 +151,7 @@ pnpm run build        # tsc (server) + quasar build (web) → dist/
   `applying` и cancel сериализует транзакция. Доступ устройства проверяется перед commit по БД.
   Restart даёт `interrupted`, без автоприменения. Слово `run` не использовать (GLOSSARY).
   Известно: archive/delete базы с активными дополнениями через кнопку недоступны.
+- **Режим без репозитория** (ADR 0138, #162): `detectRepository()` (`server/utils/detect-repository.ts`) никогда не бросает — любая ошибка git (нет `.git`, нет бинарника, `dubious ownership`) даёт режим 2 с причиной `reason`; `serve` не завершается. `RepositoryState` — единственный источник режима на сервере; `preHandler` в `app.ts` отвечает 409 `GHT_GIT_NOT_REPOSITORY` на git-роуты по `routeOptions.url`, кроме `/api/git/info` и WORKTREE-чтения (дерево — `worktree-files.service.ts`, без symlink, с лимитами и `truncated`). `monitorRepository` следит за корнем (не рекурсивно) и медленно опрашивает; при `git init` в корне — `repository:changed`, переход 2 → 1, обратно не идёт. Клиент: `app-info-store.repositoryAvailable`, Browse принудительно включён без записи в `safe-storage`, guard `/reviews*` → `/`. `list`/`export` без репозитория завершаются с кодом 1 до создания `.githuman/`. Побочный эффект режима 2: `serve` создаёт `.githuman/` в каталоге запуска.
 - **Git-команды только через `execFile`**, никогда `exec`/`shell: true` —
   избегает shell-инъекции по построению. Любой пользовательский ввод,
   идущий в `git`-аргументы (ref/base/from/to), обязан пройти
