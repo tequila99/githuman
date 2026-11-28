@@ -6,6 +6,7 @@ import {
   ArtifactValidationProgressSchema
 } from '../artifacts/schemas.ts'
 import { TRANSITION_STAGES } from './constants.ts'
+import { templateChoiceFields } from '../agent-templates/schemas.ts'
 
 const UuidSchema = Type.String({
   pattern: UUID_PATTERN_SOURCE,
@@ -110,11 +111,14 @@ export const ArtifactTransitionPreviewSchema = Type.Object(
 export const ArtifactTransitionStartBody = Type.Object(
   {
     previewId: UuidSchema,
-    presetId: Type.String({
-      minLength: 1,
-      maxLength: 128,
-      description: 'Validator agent preset.'
-    }),
+    presetId: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 128,
+        description: 'Validator agent preset. Give it or templateId, not both.'
+      })
+    ),
+    ...templateChoiceFields,
     requestId: Type.String({
       minLength: 1,
       maxLength: 128,
@@ -123,7 +127,8 @@ export const ArtifactTransitionStartBody = Type.Object(
   },
   {
     additionalProperties: false,
-    description: 'The single user confirmation that starts the operation.'
+    description:
+      'The single user confirmation that starts the operation. Give a presetId, or a templateId with its templateRevision.'
   }
 )
 

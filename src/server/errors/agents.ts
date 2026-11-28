@@ -46,3 +46,66 @@ export const TooManyAgentSessionsError = createError<
 export type TooManyAgentSessionsError = InstanceType<
   typeof TooManyAgentSessionsError
 >
+
+export const AgentTemplateInputError = createError<
+  [message?: string, options?: ErrorOptions]
+>('GHT_AGENT_TEMPLATE_INVALID', '%s', 400)
+export type AgentTemplateInputError = InstanceType<
+  typeof AgentTemplateInputError
+>
+
+export const AgentTemplateNotFoundError = createError<
+  [message?: string, options?: ErrorOptions]
+>('GHT_AGENT_TEMPLATE_NOT_FOUND', '%s', 404)
+export type AgentTemplateNotFoundError = InstanceType<
+  typeof AgentTemplateNotFoundError
+>
+
+export const AgentTemplateNameTakenError = createError<
+  [message?: string, options?: ErrorOptions]
+>('GHT_AGENT_TEMPLATE_NAME_TAKEN', '%s', 409)
+export type AgentTemplateNameTakenError = InstanceType<
+  typeof AgentTemplateNameTakenError
+>
+
+export const AgentTemplateRevisionError = createError<
+  [message?: string, options?: ErrorOptions]
+>('GHT_AGENT_TEMPLATE_REVISION', '%s', 409)
+export type AgentTemplateRevisionError = InstanceType<
+  typeof AgentTemplateRevisionError
+>
+
+export const AgentTemplateLimitError = createError<
+  [message?: string, options?: ErrorOptions]
+>('GHT_AGENT_TEMPLATE_LIMIT', '%s', 409)
+export type AgentTemplateLimitError = InstanceType<
+  typeof AgentTemplateLimitError
+>
+
+/** The preset of a template is gone from the config or cannot start here. */
+export const AgentTemplatePresetError = createError<
+  [message?: string, options?: ErrorOptions]
+>('GHT_AGENT_TEMPLATE_PRESET_UNAVAILABLE', '%s', 409)
+export type AgentTemplatePresetError = InstanceType<
+  typeof AgentTemplatePresetError
+>
+
+/** Why the server could not apply the settings of a template to a new session. */
+export type AgentLaunchFailure =
+  | 'capability_missing'
+  | 'model_missing'
+  | 'level_missing'
+  | 'mismatch'
+  | 'check_failed'
+
+/** The agent refused or did not confirm the model or level of a template. */
+export const AgentLaunchError = createError<
+  [message?: string, options?: ErrorOptions]
+>(
+  'GHT_AGENT_LAUNCH',
+  '%s',
+  502,
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- same Base.prototype contract as AgentSessionStateError
+  AgentSessionError as unknown as ErrorConstructor
+)
+export type AgentLaunchError = InstanceType<typeof AgentLaunchError>

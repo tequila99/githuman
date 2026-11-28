@@ -4,6 +4,7 @@ import type {
   ArtifactTransitionOperation,
   ArtifactTransitionStage
 } from '../../shared/artifact-transitions/types.ts'
+import type { AgentLaunch } from '../../shared/agent-templates/types.ts'
 import { ArtifactNotFoundError } from '../errors/artifacts.ts'
 
 /** Operation record with the private fields the API never exposes. */
@@ -12,6 +13,8 @@ export interface StoredTransition extends Omit<
   'canCancel' | 'storeId'
 > {
   actor: ArtifactActor
+  /** Settings that the server fixed when it accepted a template start (ADR 0136). */
+  launch?: AgentLaunch
   requestDigest: string
   owner: string
   ownerPid: number

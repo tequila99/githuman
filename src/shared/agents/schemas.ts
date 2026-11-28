@@ -2,6 +2,7 @@ import { Type } from '@sinclair/typebox'
 import { MAX_ATTACHMENT_BYTES, MAX_FILE_SEARCH_LIMIT } from './constants.ts'
 import { DiffSourceNameSchema } from '../diff/schemas.ts'
 import { Nullable } from '../utils/schemas.ts'
+import { templateChoiceFields } from '../agent-templates/schemas.ts'
 
 export const SessionParams = Type.Object({
   id: Type.String({ description: 'Chat session id.' })
@@ -12,10 +13,14 @@ export const PermissionParams = Type.Object({
 })
 export const CreateSessionBody = Type.Object(
   {
-    presetId: Type.String({
-      minLength: 1,
-      description: 'Preset from GET /api/agent/presets.'
-    }),
+    presetId: Type.Optional(
+      Type.String({
+        minLength: 1,
+        description:
+          'Preset from GET /api/agent/presets. Give it or templateId, not both.'
+      })
+    ),
+    ...templateChoiceFields,
     name: Type.Optional(
       Type.String({
         maxLength: 60,
@@ -26,7 +31,10 @@ export const CreateSessionBody = Type.Object(
       Type.String({ description: 'Review that the chat belongs to.' })
     )
   },
-  { description: 'A new chat session.' }
+  {
+    description:
+      'A new chat session. Give a presetId, or a templateId with its templateRevision.'
+  }
 )
 export const AutoApproveBody = Type.Object(
   {

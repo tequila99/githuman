@@ -1,5 +1,6 @@
 import { apiGet, apiPost } from '@/api/client'
 import type {
+  AgentStartChoice,
   Artifact,
   ArtifactTransitionOperation,
   ArtifactTransitionOptions,
@@ -31,10 +32,10 @@ export const artifactTransitionsApi = {
       { targetStatus },
       signal
     ),
-  start: (previewId: string, presetId: string, requestId: string) =>
+  start: (previewId: string, choice: AgentStartChoice, requestId: string) =>
     apiPost<ArtifactTransitionOperation>(
       '/api/artifact-transition-operations',
-      { previewId, presetId, requestId }
+      { previewId, ...choice, requestId }
     ),
   cancel: (id: string) =>
     apiPost<ArtifactTransitionOperation>(

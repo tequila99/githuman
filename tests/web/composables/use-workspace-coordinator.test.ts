@@ -133,7 +133,9 @@ test('a missing chat, a missing context target and a failed chat do not switch p
   const originalFetch = globalThis.fetch
   globalThis.fetch = () => Promise.reject(new Error('offline'))
   try {
-    await assert.rejects(s.stores.agent.createChat('preset', 'chat'))
+    await assert.rejects(
+      s.stores.agent.createChat({ presetId: 'preset' }, 'chat')
+    )
   } finally {
     globalThis.fetch = originalFetch
   }

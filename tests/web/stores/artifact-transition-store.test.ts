@@ -103,9 +103,11 @@ test('a lost answer is retried with the same request ID and the preset is rememb
       : json(operation('validating'))
   }
   const store = useArtifactTransitionStore()
-  await assert.rejects(() => store.begin(ARTIFACT, 'preview', 'p1'))
+  await assert.rejects(() =>
+    store.begin(ARTIFACT, 'preview', { presetId: 'p1' })
+  )
   assert.equal(store.lastPreset(), null)
-  await store.begin(ARTIFACT, 'preview', 'p1')
+  await store.begin(ARTIFACT, 'preview', { presetId: 'p1' })
   assert.equal(ids[0], ids[1])
   assert.equal(store.lastPreset(), 'p1')
   assert.equal(store.entry(ARTIFACT).operation?.stage, 'validating')
@@ -121,8 +123,12 @@ test('a changed preset after a lost answer uses a new request ID', async () => {
     return Promise.reject(new TypeError('network'))
   }
   const store = useArtifactTransitionStore()
-  await assert.rejects(() => store.begin(ARTIFACT, 'preview', 'p1'))
-  await assert.rejects(() => store.begin(ARTIFACT, 'preview', 'p2'))
+  await assert.rejects(() =>
+    store.begin(ARTIFACT, 'preview', { presetId: 'p1' })
+  )
+  await assert.rejects(() =>
+    store.begin(ARTIFACT, 'preview', { presetId: 'p2' })
+  )
   assert.notEqual(ids[0], ids[1])
 })
 
@@ -165,7 +171,7 @@ test('a read that started before begin cannot hide the new operation', async () 
   }
   const store = useArtifactTransitionStore()
   const first = store.load(ARTIFACT)
-  await store.begin(ARTIFACT, 'preview', 'p1')
+  await store.begin(ARTIFACT, 'preview', { presetId: 'p1' })
   late.resolve(new Response('{}'))
   await first
   // Checked before the queued reread finishes: only the guard keeps the operation.
@@ -185,7 +191,9 @@ test('begin blocks a second start at once and a refused start rereads the state'
       : json({ storeId: 'store', items: [] })
   }
   const store = useArtifactTransitionStore()
-  await assert.rejects(() => store.begin(ARTIFACT, 'preview', 'p1'))
+  await assert.rejects(() =>
+    store.begin(ARTIFACT, 'preview', { presetId: 'p1' })
+  )
   await new Promise(resolve => setTimeout(resolve, 10))
   assert.ok(reads >= 2)
   assert.equal(store.entry(ARTIFACT).options?.activeOperationId, null)
@@ -280,7 +288,7 @@ for (const action of ['begin', 'cancel'] as const) {
       initial = false
       const mutate = () =>
         action === 'begin'
-          ? store.begin(ARTIFACT, 'preview', 'p1')
+          ? store.begin(ARTIFACT, 'preview', { presetId: 'p1' })
           : store.cancel(ARTIFACT, accepted.id)
       let read: Promise<void>
       let mutation: ReturnType<typeof mutate>
@@ -329,4 +337,51 @@ test('release discards queued reads without reviving a loader for a remounted pa
     store.entry(ARTIFACT).options?.activeOperationId,
     operation('validating').id
   )
+})
+
+test('a template start sends the template and its revision, a changed revision gets a new request ID, and no preset is remembered', async () => {
+  const bodies: Record<string, unknown>[] = []
+  globalThis.fetch = async (input, init) => {
+    if (init?.method !== 'POST') {
+      return urlOf(input).endsWith('/transitions')
+        ? json(options())
+        : json({ storeId: 'store', items: [] })
+    }
+    bodies.push(JSON.parse(typeof init.body === 'string' ? init.body : '{}'))
+    return bodies.length === 1
+      ? json({ statusCode: 409, message: 'stale' }, 409)
+      : json(operation('validating'))
+  }
+  const store = useArtifactTransitionStore()
+  await assert.rejects(() =>
+    store.begin(ARTIFACT, 'preview', { templateId: 't1', templateRevision: 1 })
+  )
+  await store.begin(ARTIFACT, 'preview', {
+    templateId: 't1',
+    templateRevision: 2
+  })
+  assert.deepEqual(
+    bodies.map(({ previewId, templateId, templateRevision, presetId }) => ({
+      previewId,
+      templateId,
+      templateRevision,
+      presetId
+    })),
+    [
+      {
+        previewId: 'preview',
+        templateId: 't1',
+        templateRevision: 1,
+        presetId: undefined
+      },
+      {
+        previewId: 'preview',
+        templateId: 't1',
+        templateRevision: 2,
+        presetId: undefined
+      }
+    ]
+  )
+  assert.notEqual(bodies[0]?.requestId, bodies[1]?.requestId)
+  assert.equal(store.lastPreset(), null)
 })

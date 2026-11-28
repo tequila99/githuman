@@ -28,6 +28,7 @@ import {
 } from '../../shared/artifacts/constants.ts'
 import type { ArtifactLifecycleService } from './artifact-lifecycle.service.ts'
 import type { AgentSessionRegistry } from './agent/session-registry.ts'
+import type { AgentLaunch } from '../../shared/agent-templates/types.ts'
 import { artifactPage } from '../utils/artifact-page.ts'
 
 // Bound each job without holding a database transaction during ACP work.
@@ -316,7 +317,9 @@ export class ArtifactValidationJobsService {
     id: string,
     presetId: string,
     deviceId?: string,
-    requesterSessionId?: string
+    requesterSessionId?: string,
+    /** Model and level that the validator applies before its first prompt (ADR 0136). */
+    launch?: AgentLaunch
   ) {
     if (!this.registry) {
       throw new ArtifactConflictError('No validator registry is available.')
@@ -345,7 +348,8 @@ export class ArtifactValidationJobsService {
         'Artifact validation',
         deviceId,
         this.permissionPolicy(id, () => session!.id, presetId),
-        'validation'
+        'validation',
+        launch
       )
       value = {
         ...current,

@@ -8,6 +8,9 @@ import { useArtifactTransitionPreview } from '@/composables/artifacts/use-artifa
 import { errorMessage } from '@/utils/error-message'
 import { useAgentStore } from '@/stores/agent-store'
 import { useArtifactTransitionStore } from '@/stores/artifact-transition-store'
+import { useAgentTemplateStore } from '@/stores/agent-template-store'
+import { useDefaultValidator } from '@/composables/artifacts/use-default-validator'
+import AgentTemplatePicker from '@/components/agent/AgentTemplatePicker.vue'
 import ArtifactTransitionConsequences from './ArtifactTransitionConsequences.vue'
 import ArtifactTransitionStatus from './ArtifactTransitionStatus.vue'
 import type { Artifact } from '@/api/types'
@@ -25,9 +28,12 @@ const open = defineModel<boolean>({ required: true })
 const { t } = useI18n()
 const agent = useAgentStore()
 const store = useArtifactTransitionStore()
+const templateStore = useAgentTemplateStore()
 const submitting = shallowRef(false)
 const submitError = shallowRef<string | null>(null)
+// The validator that the user picked by hand. A chosen template does not change it.
 const presetId = shallowRef<string | null>(null)
+const { templateId, loading: loadingDefault } = useDefaultValidator(open)
 const {
   preview,
   loading,
@@ -42,15 +48,20 @@ const {
   submitting
 )
 const presets = computed(() => agent.presets)
+const template = computed(() => templateStore.byId(templateId.value))
+const shownPresetId = computed(() => template.value?.presetId ?? presetId.value)
 const error = computed(() => submitError.value ?? previewError.value)
 const canConfirm = computed(
   () =>
     Boolean(preview.value?.canConfirm) &&
     !expired.value &&
     !loading.value &&
+    !loadingDefault.value &&
     !submitting.value &&
     props.contentReady &&
-    presets.value.some(item => item.id === presetId.value && item.available)
+    presets.value.some(
+      item => item.id === shownPresetId.value && item.available
+    )
 )
 
 watch(
@@ -74,19 +85,32 @@ watch(
   }
 )
 
+function selectPreset(value: string) {
+  presetId.value = value
+  templateId.value = null
+}
 function refresh() {
   submitError.value = null
   void load()
 }
 async function confirm() {
-  if (!canConfirm.value || !preview.value || !presetId.value) return
+  if (!canConfirm.value || !preview.value || !shownPresetId.value) return
+  const current = template.value
+  const choice = current
+    ? { templateId: current.id, templateRevision: current.revision }
+    : { presetId: shownPresetId.value }
   submitting.value = true
   submitError.value = null
   try {
-    await store.begin(props.artifactId, preview.value.previewId, presetId.value)
+    await store.begin(props.artifactId, preview.value.previewId, choice)
     open.value = false
   } catch (cause) {
     submitError.value = errorMessage(cause)
+    if (current) {
+      // The template may be changed or deleted: read the list again so the user can fix it.
+      await templateStore.load()
+      if (!templateStore.byId(current.id)) templateId.value = null
+    }
   } finally {
     submitting.value = false
   }
@@ -112,18 +136,30 @@ async function confirm() {
         />
       </q-card-section>
       <q-card-section class="q-pt-none">
+        <AgentTemplatePicker
+          v-model="templateId"
+          class="q-mb-md"
+          :label="t('artifacts.transition.template')"
+          :disable="submitting"
+        />
         <q-select
-          v-model="presetId"
+          :model-value="shownPresetId"
           dense
           outlined
           emit-value
           map-options
           option-value="id"
           option-label="title"
+          :disable="template !== null"
           :option-disable="item => !item.available"
           :options="presets"
           :label="t('artifacts.transition.validator')"
-          :hint="t('artifacts.transition.validatorHint')"
+          :hint="
+            template !== null
+              ? t('artifacts.transition.validatorFromTemplate')
+              : t('artifacts.transition.validatorHint')
+          "
+          @update:model-value="selectPreset"
         />
         <div
           v-if="!presets.some(item => item.available)"

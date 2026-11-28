@@ -1,7 +1,8 @@
 import type { ArtifactStorageService } from '../services/artifact-storage.service.ts'
 import type { NotesService } from '../services/notes.service.ts'
 import type { DeviceConnections } from '../services/device-connections.ts'
-import { NotFoundError } from '../errors/http.ts'
+import { BadRequestError, NotFoundError } from '../errors/http.ts'
+import type { AgentTemplateService } from '../services/agent-template.service.ts'
 import { Type } from '@sinclair/typebox'
 import {
   SessionParams,
@@ -58,6 +59,8 @@ export interface AgentRoutesOptions {
   notes?: NotesService
   artifacts?: ArtifactStorageService
   registry: AgentSessionRegistry
+  /** Resolves a template choice of a new chat (ADR 0136). */
+  templates?: AgentTemplateService
   db: DatabaseSync
   repositoryPath: string
   /** Tells the file search when its cached file list went stale. */
@@ -70,7 +73,8 @@ export async function agentRoutes(
   app: FastifyInstance,
   opts: AgentRoutesOptions
 ): Promise<void> {
-  const { registry, db, repositoryPath, eventBus, connections } = opts
+  const { registry, templates, db, repositoryPath, eventBus, connections } =
+    opts
   const typedApp = app.withTypeProvider<TypeBoxTypeProvider>()
   const fileIndex = createFileIndex(repositoryPath, eventBus)
 
@@ -131,9 +135,28 @@ export async function agentRoutes(
       }
     },
     async (request, reply) => {
-      const { presetId, reviewId, name } = request.body
+      const { presetId, templateId, templateRevision, reviewId, name } =
+        request.body
       if (reviewId !== undefined && !findReviewById(db, reviewId)) {
         throw new NotFoundError(`Review ${reviewId} not found`)
+      }
+      if ((presetId === undefined) === (templateId === undefined)) {
+        throw new BadRequestError('Give either presetId or templateId.')
+      }
+      if (templateId !== undefined && templateRevision === undefined) {
+        throw new BadRequestError('templateId needs templateRevision.')
+      }
+      if (templateId === undefined && templateRevision !== undefined) {
+        throw new BadRequestError('templateRevision needs templateId.')
+      }
+      // The server fixes the launch here; later edits of the template do not change it.
+      const launch =
+        templateId !== undefined && templateRevision !== undefined
+          ? templates?.resolve(templateId, templateRevision)
+          : undefined
+      const startPresetId = launch?.presetId ?? presetId
+      if (startPresetId === undefined) {
+        throw new BadRequestError('Templates are not available.')
       }
 
       // The agent starts in the background; failure shows up as a closed session.
@@ -142,10 +165,13 @@ export async function agentRoutes(
           ? request.access.device.device.id
           : undefined
       const session = registry.create(
-        presetId,
+        startPresetId,
         reviewId ?? null,
         name,
-        deviceId
+        deviceId,
+        undefined,
+        undefined,
+        launch
       )
       reply.code(201)
       return session.info()

@@ -3,11 +3,14 @@ import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useAgentStore } from '@/stores/agent-store'
+import { useAgentTemplateStore } from '@/stores/agent-template-store'
 import { uniqueChatName } from '@/api/types'
 import AgentContextChip from './AgentContextChip.vue'
+import AgentTemplatePicker from './AgentTemplatePicker.vue'
 
 const { t } = useI18n()
 const store = useAgentStore()
+const templateStore = useAgentTemplateStore()
 const { presets, newChatDialog, creating, error } = storeToRefs(store)
 
 const open = computed({
@@ -17,7 +20,9 @@ const open = computed({
   }
 })
 
+// The agent that the user picked by hand. A chosen template does not change it.
 const presetId = ref<string | null>(null)
+const templateId = ref<string | null>(null)
 const name = ref('')
 // Until the user types a name, it follows the chosen agent ("pi", "pi 2", …).
 const nameEdited = ref(false)
@@ -29,8 +34,11 @@ const presetOptions = computed(() =>
     disable: !p.available
   }))
 )
+const template = computed(() => templateStore.byId(templateId.value))
+// A chosen template fixes the agent; resetting it brings the manual pick back.
+const shownPresetId = computed(() => template.value?.presetId ?? presetId.value)
 const chosen = computed(
-  () => presets.value.find(p => p.id === presetId.value) ?? null
+  () => presets.value.find(p => p.id === shownPresetId.value) ?? null
 )
 
 function suggestedName(): string {
@@ -48,25 +56,40 @@ watch(open, isOpen => {
     presets.value.find(p => p.id === presetId.value && p.available)?.id ??
     presets.value.find(p => p.available)?.id ??
     null
+  templateId.value = null
   nameEdited.value = false
   name.value = suggestedName()
   error.value = null
+  void templateStore.load()
 })
-watch(presetId, () => {
+watch(shownPresetId, () => {
   if (!nameEdited.value) name.value = suggestedName()
 })
 
+const canCreate = computed(() =>
+  templateId.value === null ? presetId.value !== null : template.value !== null
+)
+
 async function create() {
-  if (!presetId.value || creating.value) return
+  if (!canCreate.value || creating.value) return
+  const current = template.value
+  const choice = current
+    ? { templateId: current.id, templateRevision: current.revision }
+    : { presetId: presetId.value ?? '' }
   try {
     await store.createChat(
-      presetId.value,
+      choice,
       name.value.trim() || suggestedName(),
       newChatDialog.value.context
     )
     store.closeNewChatDialog()
   } catch {
-    // The reason is in `error`, shown in the dialog.
+    // The reason is in `error`, shown in the dialog. The name and the context stay.
+    if (current) {
+      // The template may be changed or deleted: read the list again so the user can fix it.
+      await templateStore.load()
+      if (!templateStore.byId(current.id)) templateId.value = null
+    }
   }
 }
 </script>
@@ -88,14 +111,26 @@ async function create() {
             :label="t('agent.newChat.name')"
             @update:model-value="nameEdited = true"
           />
+          <AgentTemplatePicker
+            v-model="templateId"
+            :label="t('agent.newChat.template')"
+            :disable="creating"
+          />
           <q-select
-            v-model="presetId"
+            :model-value="shownPresetId"
             dense
             outlined
             emit-value
             map-options
+            :disable="template !== null"
             :label="t('agent.newChat.agent')"
+            :hint="
+              template !== null
+                ? t('agent.newChat.agentFromTemplate')
+                : undefined
+            "
             :options="presetOptions"
+            @update:model-value="presetId = $event"
           />
           <div v-if="newChatDialog.context.length > 0">
             <div class="text-caption text-grey-6 q-mb-xs">
@@ -122,7 +157,7 @@ async function create() {
             unelevated
             no-caps
             :loading="creating"
-            :disable="!presetId"
+            :disable="!canCreate"
             :label="t('agent.newChat.create')"
           />
         </q-card-actions>
