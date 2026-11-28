@@ -14,8 +14,15 @@ import type {
 import {
   AgentSessionError,
   AgentSessionStateError,
-  AgentConfigError
+  AgentConfigError,
+  AgentLaunchError,
+  type AgentLaunchFailure
 } from '../../errors/agents.ts'
+import {
+  AGENT_LEVEL_CATEGORY,
+  AGENT_MODEL_CATEGORY
+} from '../../../shared/agent-templates/constants.ts'
+import type { AgentLaunch } from '../../../shared/agent-templates/types.ts'
 import { ARTIFACT_TASK_PROMPT_HINT } from '../../../shared/artifact-tools/instructions.ts'
 import { embedBlock } from './embed-block.ts'
 import {
@@ -69,6 +76,17 @@ const MAX_PERMISSION_TOOL_CALLS = 64
 
 export type AgentEventListener = (envelope: AgentChatEnvelope) => void
 
+function launchError(
+  reason: AgentLaunchFailure,
+  text: string,
+  options?: ErrorOptions
+): AgentLaunchError {
+  return new AgentLaunchError(
+    `The template cannot start the agent (${reason}): ${text}`,
+    options
+  )
+}
+
 export type AgentPermissionPolicy = (
   request: RequestPermissionRequest,
   previous?: acp.ToolCallUpdate
@@ -92,6 +110,11 @@ export interface AgentSessionOptions {
   preset: AgentPreset
   /** Immutable server policy; takes precedence over the user auto-approve switch. */
   permissionPolicy?: AgentPermissionPolicy
+  /**
+   * Model and level that the server applies before `ready` (ADR 0136). The
+   * session closes when the agent does not confirm both; there is no default.
+   */
+  launch?: AgentLaunch
   /** What the chat is called in the UI. */
   name: string
   /** Server-created session kind selects the agent execution profile. */
@@ -498,6 +521,100 @@ export class AgentSession {
     }
     this.#acpSessionId = created.sessionId
     this.#setConfig(mapConfigOptions(created.configOptions))
+    const { launch } = this.#options
+    if (launch) {
+      await this.#applyLaunch(connection, created.sessionId, launch)
+    }
+  }
+
+  #setting(category: string): AgentConfigOption | undefined {
+    return this.#config.find(
+      item => item.category === category || item.id === category
+    )
+  }
+
+  /**
+   * Sets the model, then the level from the options that the agent lists after
+   * the model change, then checks the two values that the agent reports.
+   */
+  async #applyLaunch(
+    connection: acp.ClientConnection,
+    sessionId: string,
+    launch: AgentLaunch
+  ): Promise<void> {
+    const model = this.#setting(AGENT_MODEL_CATEGORY)
+    if (model?.type !== 'select') {
+      throw launchError(
+        'capability_missing',
+        'the agent does not offer a model setting.'
+      )
+    }
+    if (!model.options?.some(choice => choice.value === launch.modelId)) {
+      throw launchError(
+        'model_missing',
+        `the agent does not list the model "${launch.modelId}".`
+      )
+    }
+    if (model.currentValue !== launch.modelId) {
+      await this.#sendLaunchSetting(
+        connection,
+        sessionId,
+        model.id,
+        launch.modelId
+      )
+    }
+    // The list of levels can depend on the model, so it is read again.
+    const level = this.#setting(AGENT_LEVEL_CATEGORY)
+    if (level?.type !== 'select') {
+      throw launchError(
+        'capability_missing',
+        `the agent offers no reasoning level for the model "${launch.modelId}".`
+      )
+    }
+    if (!level.options?.some(choice => choice.value === launch.level)) {
+      throw launchError(
+        'level_missing',
+        `the model "${launch.modelId}" does not offer the level "${launch.level}".`
+      )
+    }
+    if (level.currentValue !== launch.level) {
+      await this.#sendLaunchSetting(
+        connection,
+        sessionId,
+        level.id,
+        launch.level
+      )
+    }
+    if (
+      this.#setting(AGENT_MODEL_CATEGORY)?.currentValue !== launch.modelId ||
+      this.#setting(AGENT_LEVEL_CATEGORY)?.currentValue !== launch.level
+    ) {
+      throw launchError(
+        'mismatch',
+        'the agent did not confirm the model and the level.'
+      )
+    }
+  }
+
+  async #sendLaunchSetting(
+    connection: acp.ClientConnection,
+    sessionId: string,
+    configId: string,
+    value: string
+  ): Promise<void> {
+    try {
+      const response = await connection.agent.request(
+        acp.methods.agent.session.setConfigOption,
+        { sessionId, configId, value }
+      )
+      this.#setConfig(mapConfigOptions(response.configOptions))
+    } catch (error) {
+      throw launchError(
+        'check_failed',
+        `the agent refused the setting "${configId}": ${this.#redact(errorMessage(error))}`,
+        { cause: error }
+      )
+    }
   }
 
   #setConfig(options: AgentConfigOption[]): void {

@@ -7,6 +7,7 @@ import { requestAttempt, type RequestAttempt } from '@/utils/request-attempt'
 import { safeStorage } from '@/utils/safe-storage'
 import { isTerminalTransitionStage } from '../../shared/artifact-transitions/transitions.ts'
 import type {
+  AgentStartChoice,
   ArtifactTransitionOperation,
   ArtifactTransitionOptions
 } from '@/api/types'
@@ -164,21 +165,20 @@ export const useArtifactTransitionStore = defineStore(
     async function begin(
       artifactId: string,
       previewId: string,
-      presetId: string
+      choice: AgentStartChoice
     ) {
       const attempt = requestAttempt(attempts.get(artifactId) ?? null, {
         previewId,
-        presetId
+        ...choice
       })
       attempts.set(artifactId, attempt)
       try {
-        const operation = await api.start(
-          previewId,
-          presetId,
-          attempt.requestId
-        )
+        const operation = await api.start(previewId, choice, attempt.requestId)
         attempts.delete(artifactId)
-        safeStorage.set(PRESET_KEY, presetId)
+        // Only a preset is remembered: a template may be gone at the next start.
+        if ('presetId' in choice) {
+          safeStorage.set(PRESET_KEY, choice.presetId)
+        }
         dismissed.delete(operation.id)
         accept(artifactId, operation)
         return operation

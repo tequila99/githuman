@@ -5,6 +5,12 @@
 //   "reconfig" → the agent adds a "turbo" setting on its own (config_option_update)
 //   "askfail" → asks permission, then fails the turn without waiting for the answer
 //   "echo:*" → anything else replies with the concatenated text of all prompt blocks
+// Launch templates (ADR 0136):
+//   FAKE_LEVELS="low,high"      → a thought_level setting that the agent lists and accepts
+//   FAKE_LEVELS_M2="medium"     → levels offered while the model is m2 (they replace FAKE_LEVELS)
+//   FAKE_IGNORE_MODEL=1         → the agent accepts a model change but keeps the old model
+//   FAKE_REFUSE_LEVEL=1         → the agent refuses to set the level
+//   FAKE_REFUSE_MODEL=m2        → the agent refuses to switch to this model
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
 
@@ -13,7 +19,17 @@ const image = process.env.FAKE_IMAGE !== '0'
 const cancelled = new Set<string>()
 
 // Session settings (ACP configOptions): a grouped select and a boolean.
-const settings = { model: 'm1', fast: false, mode: 'agent' }
+const settings = { model: 'm1', fast: false, mode: 'agent', level: '' }
+settings.level = (process.env.FAKE_LEVELS ?? '').split(',')[0] ?? ''
+
+/** Levels that the agent lists now; they can depend on the model. */
+function levels(): string[] {
+  const list =
+    settings.model === 'm2' && process.env.FAKE_LEVELS_M2
+      ? process.env.FAKE_LEVELS_M2
+      : (process.env.FAKE_LEVELS ?? '')
+  return list.split(',').filter(Boolean)
+}
 const withMode = process.env.FAKE_MODE === '1'
 let withTurbo = false
 function configOptions(): acp.SessionConfigOption[] {
@@ -46,6 +62,20 @@ function configOptions(): acp.SessionConfigOption[] {
       type: 'boolean',
       currentValue: settings.fast
     },
+    ...(process.env.FAKE_LEVELS
+      ? [
+          {
+            id: 'reasoning_effort',
+            name: 'Reasoning effort',
+            category: 'thought_level',
+            type: 'select' as const,
+            currentValue: levels().includes(settings.level)
+              ? settings.level
+              : (levels()[0] ?? ''),
+            options: levels().map(value => ({ value, name: value }))
+          }
+        ]
+      : []),
     ...(process.env.FAKE_THOUGHT_LEVEL
       ? [
           {
@@ -101,8 +131,21 @@ const app = acp
     if (ctx.params.configId === 'fail') {
       throw new acp.RequestError(-32602, 'agent refused')
     }
+    if (
+      ctx.params.configId === 'model' &&
+      ctx.params.value === process.env.FAKE_REFUSE_MODEL
+    ) {
+      throw new acp.RequestError(-32602, 'model refused')
+    }
     if (ctx.params.configId === 'model') {
-      settings.model = String(ctx.params.value)
+      if (process.env.FAKE_IGNORE_MODEL !== '1') {
+        settings.model = String(ctx.params.value)
+      }
+    } else if (ctx.params.configId === 'reasoning_effort') {
+      if (process.env.FAKE_REFUSE_LEVEL === '1') {
+        throw new acp.RequestError(-32602, 'level refused')
+      }
+      settings.level = String(ctx.params.value)
     } else if (ctx.params.configId === 'mode') {
       settings.mode = String(ctx.params.value)
     } else if (ctx.params.configId === 'fast') {

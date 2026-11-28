@@ -141,6 +141,9 @@ export default {
       blocked: 'This change cannot start',
       blockedHint:
         'Resolve the active supplements first. This screen cannot choose their decisions.',
+      template: 'Template (optional)',
+      validatorFromTemplate:
+        'The template sets the agent. Clear it to choose by hand.',
       validator: 'Validator',
       validatorHint:
         'The validator checks the change first. The status changes only after it passes.',
@@ -931,10 +934,46 @@ export default {
       hint: 'Attach a diff, a file or a review and ask the agent to act on it.',
       add: 'Add chat'
     },
+    templates: {
+      defaultValidator: 'Default validator',
+      createTitle: 'New template',
+      editTitle: 'Edit template',
+      name: 'Template name',
+      model: 'Model',
+      noModels:
+        'No models yet. Press "Load models" to read them from the agent.',
+      modelsRead: 'Read from the agent: {time}',
+      loadModels: 'Load models',
+      loadModelsHint:
+        'Starts the agent for a moment and reads its models and levels.',
+      notListed: '{value} (not listed by the agent)',
+      level: 'Reasoning level',
+      levelUnknown:
+        'The levels of this model are not known yet. Press "Load models" to read them.',
+      levelNone:
+        'The agent offers no reasoning level for this model, so a template cannot use it.',
+      checkedAtLaunch:
+        'The agent confirms the model and the level at launch. A launch with a value that is gone is stopped; nothing is replaced.',
+      save: 'Save',
+      create: 'New template',
+      edit: 'Edit template',
+      delete: 'Delete template',
+      deleteTitle: 'Delete this template?',
+      deleteMessage:
+        '"{name}" disappears from the lists and its name is free again. Agents that already started keep their settings.',
+      keep: 'Keep',
+      refresh: 'Refresh templates',
+      pickerHint: 'Saved agent, model and reasoning level.',
+      none: 'No templates yet. Use + to add one.',
+      limitReached: 'At most {max} templates can be saved. Delete one first.'
+    },
     newChat: {
       title: 'New chat',
       name: 'Chat name',
       agent: 'Agent',
+      template: 'Template (optional)',
+      agentFromTemplate:
+        'The template sets the agent. Clear it to choose by hand.',
       context: 'Will be attached to the first message',
       create: 'Create',
       cancel: 'Cancel'

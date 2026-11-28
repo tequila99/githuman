@@ -13,6 +13,7 @@ import {
   type AgentSessionState,
   type AgentSetAutoApproveRequest,
   type AgentSetConfigRequest,
+  type AgentStartChoice,
   type AgentStreamEnvelope,
   type CreateAgentSessionRequest
 } from '@/api/types'
@@ -350,7 +351,7 @@ export const useAgentStore = defineStore('agent', () => {
 
   /** Starts a chat with an agent and makes it the active one. Rejects when the server refuses. */
   async function createChat(
-    presetId: string,
+    choice: AgentStartChoice,
     name: string,
     context: AgentContextItem[] = []
   ): Promise<string> {
@@ -358,7 +359,7 @@ export const useAgentStore = defineStore('agent', () => {
     creating.value = true
     error.value = null
     try {
-      const body: CreateAgentSessionRequest = { presetId, name }
+      const body: CreateAgentSessionRequest = { ...choice, name }
       const info = await apiPost<AgentSessionInfo>('/api/agent/sessions', body)
       const entry = registerChat(info)
       entry.pendingContext = mergeContext(entry.pendingContext, context)
