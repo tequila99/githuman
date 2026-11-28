@@ -15,7 +15,7 @@ export const useAppInfoStore = defineStore('appInfo', () => {
   const repositoryReason = ref<RepositoryReason | null>(null)
   const repositoryAvailable = computed(() => repositoryReason.value === null)
 
-  const fetchInfo = singleFlight(async () => {
+  const load = singleFlight(async () => {
     loading.value = true
     error.value = null
 
@@ -33,9 +33,24 @@ export const useAppInfoStore = defineStore('appInfo', () => {
     }
   })
 
+  // Latest load in flight, so `ready()` waits for it instead of queuing another request.
+  let pending: Promise<void> | null = null
+
+  function fetchInfo(): Promise<void> {
+    const promise = load().finally(() => {
+      if (pending === promise) {
+        pending = null
+      }
+    })
+    pending = promise
+    return promise
+  }
+
   /** Resolves when the mode of the server is known. */
   async function ready() {
-    if (!initialized.value) await fetchInfo()
+    if (!initialized.value) {
+      await (pending ?? fetchInfo())
+    }
   }
 
   return {

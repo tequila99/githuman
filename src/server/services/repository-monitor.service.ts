@@ -56,6 +56,8 @@ export function monitorRepository(
       if (detection.available) {
         // A repository above the launch directory is not the one we run in.
         if (!(await samePath(detection.toplevel, repositoryPath))) {
+          // Git works now, but the launch directory is not the repository root.
+          state.setReason('not_repository')
           return false
         }
         if (closed) {

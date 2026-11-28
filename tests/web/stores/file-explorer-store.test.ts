@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { setActivePinia, createPinia } from 'pinia'
 import { useFileExplorerStore } from '@/stores/file-explorer-store'
 import { useDiffStore } from '@/stores/diff-store'
+import { useAppInfoStore } from '@/stores/app-info-store'
 import type { DiffFile } from '@/api/types'
 import { setStorageBackend } from '@/utils/safe-storage'
 import { pathOf } from '@/utils/diff-file'
@@ -22,6 +23,8 @@ let fakeNow: number
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  // The mode of the server is known, so refresh() does not ask `/api/app-info`.
+  useAppInfoStore().initialized = true
   originalFetch = globalThis.fetch
   globalThis.fetch = async () => jsonResponse([])
 

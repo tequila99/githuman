@@ -335,7 +335,10 @@ export const useFileExplorerStore = defineStore('file-explorer', () => {
   const doRefresh = singleFlight(async () => {
     refreshing.value = true
     try {
-      await appInfo.ready()
+      // No `await` once the mode is known: the fetch must start in the same tick.
+      if (!appInfo.initialized) {
+        await appInfo.ready()
+      }
       // Without a repository there is no diff: only the file tree (ADR 0138).
       if (appInfo.repositoryAvailable) {
         await diffStore.fetchDiff()
