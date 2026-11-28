@@ -40,7 +40,8 @@ const { enabled: agentEnabled, activeId, panelOpen } = storeToRefs(agentStore)
 const chatsOpen = ref(true)
 const { isLocal } = storeToRefs(useAccessStore())
 const devicesOpen = ref(false)
-const { version } = storeToRefs(useAppInfoStore())
+const appInfo = useAppInfoStore()
+const { version } = storeToRefs(appInfo)
 </script>
 
 <template>
@@ -60,7 +61,9 @@ const { version } = storeToRefs(useAppInfoStore())
           <q-item-section avatar>
             <q-icon class="app-icon-neutral" :name="mdiSwapHorizontal" />
           </q-item-section>
-          <q-item-section>{{ t('nav.changes') }}</q-item-section>
+          <q-item-section>{{
+            appInfo.repositoryAvailable ? t('nav.changes') : t('nav.files')
+          }}</q-item-section>
         </q-item>
 
         <q-item v-ripple clickable :to="{ path: '/notes' }">
@@ -87,7 +90,12 @@ const { version } = storeToRefs(useAppInfoStore())
           /></q-item-section>
           <q-item-section>{{ t('artifacts.title') }}</q-item-section>
         </q-item>
-        <q-item v-ripple clickable :to="{ path: '/reviews' }">
+        <q-item
+          v-if="appInfo.repositoryAvailable"
+          v-ripple
+          clickable
+          :to="{ path: '/reviews' }"
+        >
           <q-item-section avatar>
             <q-icon class="app-icon-neutral" :name="mdiCommentEditOutline" />
           </q-item-section>

@@ -81,7 +81,7 @@ export async function reviewRoutes(
     async request => {
       const { branch, search, createdFrom, createdTo, files } = request.query
       const resolvedBranch =
-        branch ?? (await getRepositoryInfo(repositoryPath)).branch
+        branch ?? (await getRepositoryInfo(repositoryPath)).branch ?? undefined
 
       return getReviews(db, {
         branch: resolvedBranch,

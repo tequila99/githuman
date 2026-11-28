@@ -7,6 +7,7 @@ import { useRoute } from 'vue-router'
 import { useWorkspaceNavigation } from '@/composables/use-workspace-navigation'
 import { useWorkspaceSwipe } from '@/composables/use-workspace-swipe'
 import { useAgentStore } from '@/stores/agent-store'
+import { useAppInfoStore } from '@/stores/app-info-store'
 import { useFileExplorerStore } from '@/stores/file-explorer-store'
 import type { WorkspacePane } from '@/utils/workspace-navigation'
 import { aggregateAgentStatus } from '@/utils/agent-chat-status'
@@ -18,6 +19,7 @@ const workspace = useWorkspaceNavigation()
 const gestures = useWorkspaceSwipe()
 const agent = useAgentStore()
 const explorer = useFileExplorerStore()
+const appInfo = useAppInfoStore()
 const status = computed(() =>
   aggregateAgentStatus(agent.list.map(entry => entry.chat))
 )
@@ -49,7 +51,11 @@ const tabs = computed(() =>
                   ? t('workspace.note')
                   : explorer.browseMode
                     ? t('workspace.file')
-                    : t('nav.changes')
+                    : t(
+                        appInfo.repositoryAvailable
+                          ? 'nav.changes'
+                          : 'nav.files'
+                      )
   }))
 )
 </script>

@@ -9,7 +9,7 @@ export type {
   FileTreeResponse,
   FileContentResponse
 } from '../../shared/git/types.ts'
-export type { AppInfo } from '../../shared/app/types.ts'
+export type { AppInfo, RepositoryReason } from '../../shared/app/types.ts'
 export type {
   DiffFileStatus,
   DiffLineType,

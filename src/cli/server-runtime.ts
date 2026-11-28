@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs'
 import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { FastifyInstance } from 'fastify'
@@ -8,9 +7,12 @@ import { buildApp } from '../server/app.ts'
 import { createFileDatabase } from '../server/db/index.ts'
 import { resolveDbPrefix, type ServeOptions } from './config.ts'
 import { loadAgentPresets } from '../server/config/agents.ts'
+import {
+  describeUnavailable,
+  detectRepository,
+  type RepositoryDetection
+} from '../server/utils/detect-repository.ts'
 import { WILDCARD_HOSTS } from '../server/utils/lan-addresses.ts'
-
-const execFileAsync = promisify(execFile)
 
 export interface RunningServer {
   app: FastifyInstance
@@ -42,18 +44,20 @@ function openBrowser(url: string): void {
   })
 }
 
-/** Resolves the repository root from cwd, falling back to cwd itself outside a git repo. */
-export async function resolveRepositoryPath(cwd: string): Promise<string> {
-  try {
-    const { stdout } = await execFileAsync(
-      'git',
-      ['rev-parse', '--show-toplevel'],
-      { cwd, encoding: 'utf-8' }
-    )
-    return stdout.trim()
-  } catch {
-    return cwd
-  }
+export interface ResolvedRepository {
+  repositoryPath: string
+  /** Set in the mode without a repository (ADR 0138). */
+  unavailable?: Extract<RepositoryDetection, { available: false }>
+}
+
+/** Resolves the repository root from cwd. Without a repository, the root is cwd itself. */
+export async function resolveRepository(
+  cwd: string
+): Promise<ResolvedRepository> {
+  const detection = await detectRepository(cwd)
+  return detection.available
+    ? { repositoryPath: detection.toplevel }
+    : { repositoryPath: cwd, unavailable: detection }
 }
 
 /**
@@ -86,7 +90,13 @@ export function resolveAgentsConfigPath(
 export async function startServer(
   options: ServeOptions
 ): Promise<RunningServer> {
-  const repositoryPath = await resolveRepositoryPath(process.cwd())
+  const { repositoryPath, unavailable } = await resolveRepository(process.cwd())
+  if (unavailable) {
+    const message = describeUnavailable(unavailable)
+    if (message) {
+      console.error(message)
+    }
+  }
   const db = createFileDatabase(
     resolveReviewsDbPath(repositoryPath, options.dbPrefix)
   )
@@ -101,6 +111,7 @@ export async function startServer(
     db,
     artifactPrefix: resolveDbPrefix(options.dbPrefix),
     watchFiles: true,
+    ...(unavailable ? { repositoryUnavailable: unavailable.reason } : {}),
     apiDocs: options.apiDocs === true,
     // The server logs are off; validation debug lines go to the console.
     ...(options.debugValidation === true

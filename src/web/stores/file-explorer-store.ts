@@ -13,6 +13,7 @@ import { pathOf } from '@/utils/diff-file'
 import { singleFlight } from '@/utils/single-flight'
 import type { DiffFile, FileTreeNode } from '@/api/types'
 import { safeStorage } from '@/utils/safe-storage'
+import { useAppInfoStore } from './app-info-store'
 
 /** The remembered layout of the Changes file list: flat paths or a tree (#76). */
 const DIFF_LIST_MODE_KEY = 'githuman.diffListMode'
@@ -54,6 +55,7 @@ export interface ScrollRequest {
 
 export const useFileExplorerStore = defineStore('file-explorer', () => {
   const diffStore = useDiffStore()
+  const appInfo = useAppInfoStore()
   const {
     tree,
     initialLoading: treeInitialLoading,
@@ -333,7 +335,14 @@ export const useFileExplorerStore = defineStore('file-explorer', () => {
   const doRefresh = singleFlight(async () => {
     refreshing.value = true
     try {
-      await diffStore.fetchDiff()
+      // No `await` once the mode is known: the fetch must start in the same tick.
+      if (!appInfo.initialized) {
+        await appInfo.ready()
+      }
+      // Without a repository there is no diff: only the file tree (ADR 0138).
+      if (appInfo.repositoryAvailable) {
+        await diffStore.fetchDiff()
+      }
       if (browseMode.value) {
         await fetchTree('WORKTREE', diffStore.changedPaths)
         if (selectedPath.value) {
@@ -344,6 +353,28 @@ export const useFileExplorerStore = defineStore('file-explorer', () => {
       refreshing.value = false
     }
   })
+
+  // Without a repository the tree is the only view. The mode is not stored,
+  // so a repository found later returns to the diff at once.
+  watch(
+    () => appInfo.repositoryAvailable,
+    available => {
+      if (browseMode.value === !available) return
+      browseMode.value = !available
+      if (available) {
+        void refresh()
+      }
+    }
+  )
+  watch(
+    () => appInfo.initialized,
+    initialized => {
+      if (initialized && !appInfo.repositoryAvailable) {
+        browseMode.value = true
+      }
+    },
+    { immediate: true }
+  )
 
   watch(browseMode, enabled => {
     filter.value = ''
@@ -374,6 +405,7 @@ export const useFileExplorerStore = defineStore('file-explorer', () => {
   return {
     source,
     browseMode,
+    browseLocked: computed(() => !appInfo.repositoryAvailable),
     filter,
     selectedPath,
     expandedFolders,

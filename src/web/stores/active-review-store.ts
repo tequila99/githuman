@@ -8,6 +8,7 @@ import type {
   ReviewStatus,
   ReviewSummary
 } from '@/api/types'
+import { useAppInfoStore } from '@/stores/app-info-store'
 import { toReviewSummary } from '@/utils/review-summary'
 
 /**
@@ -35,6 +36,12 @@ export const useActiveReviewStore = defineStore('active-review', () => {
   })
 
   async function refresh() {
+    // Without a repository the review routes answer 409 (ADR 0138).
+    if (!useAppInfoStore().repositoryAvailable) {
+      activeReview.value = null
+      comments.value = []
+      return
+    }
     loading.value = true
 
     try {

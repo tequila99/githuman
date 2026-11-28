@@ -55,6 +55,10 @@ import type { AgentPreset } from '../shared/agents/types.ts'
 import { createTestDatabase } from './db/index.ts'
 import { createEventBus, type EventBus } from './event-bus.ts'
 import { watchRepository } from './services/file-watcher.service.ts'
+import { RepositoryState } from './services/repository-state.ts'
+import { monitorRepository } from './services/repository-monitor.service.ts'
+import { NotGitRepositoryError } from './errors/git.ts'
+import type { RepositoryReason } from '../shared/app/types.ts'
 import fastifyCookie from '@fastify/cookie'
 import fastifyPlugin from 'fastify-plugin'
 import { DeviceService } from './services/device.service.ts'
@@ -72,6 +76,15 @@ const DEVICE_SWEEP_MS = 60 * 60 * 1000
 // also when another server process on the same database revoked it.
 // One indexed SELECT per connected device.
 const DEVICE_RECHECK_MS = 2000
+// Routes that need Git. The mode without a repository answers them with 409 (ADR 0138).
+const GIT_ROUTE_PREFIXES = [
+  '/api/git/',
+  '/api/diff/',
+  '/api/reviews',
+  '/api/comments/'
+]
+// Git routes that work in both modes: the file tree and file reads of the working tree (and `/api/git/info`).
+const WORKTREE_ROUTES = new Set(['/api/git/tree/:ref', '/api/git/file/*'])
 // A wildcard bind accepts loopback connections; the MCP process connects there.
 const WILDCARD_LOOPBACK: Record<string, string> = {
   '::': '::1',
@@ -93,6 +106,8 @@ export interface BuildAppOptions {
   artifacts?: ArtifactStorageService
   /** Bus used to notify SSE clients of review/comment changes. Defaults to a fresh, process-local bus. */
   eventBus?: EventBus
+  /** Starts in the mode without a Git repository (ADR 0138). The reason tells why. Default: a repository exists. */
+  repositoryUnavailable?: RepositoryReason
   /** Watches the repository's working tree and publishes 'files:changed' SSE events on change. Off by default — the real server enables it; tests don't need it and it would otherwise watch process.cwd() by default. */
   watchFiles?: boolean
   /** Lets open pages detect a server restart (see ServerHello). Random by default. */
@@ -139,6 +154,29 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   const repositoryPath = options.repositoryPath ?? process.cwd()
   const db = options.db ?? createTestDatabase()
   const eventBus = options.eventBus ?? createEventBus()
+  const repositoryState = new RepositoryState(
+    options.repositoryUnavailable ?? null
+  )
+  app.addHook('preHandler', async request => {
+    if (repositoryState.isRepository) return
+    const url = request.routeOptions.url ?? ''
+    if (!GIT_ROUTE_PREFIXES.some(prefix => url.startsWith(prefix))) return
+    if (url === '/api/git/info') return
+    if (WORKTREE_ROUTES.has(url)) {
+      const source = url === '/api/git/file/*' ? request.query : request.params
+      if (
+        typeof source === 'object' &&
+        source !== null &&
+        'ref' in source &&
+        source.ref === 'WORKTREE'
+      ) {
+        return
+      }
+    }
+    throw new NotGitRepositoryError(
+      'The directory has no Git repository. Run git init to start one.'
+    )
+  })
 
   const devices = new DeviceService(db, {
     ...(options.now ? { now: options.now } : {}),
@@ -204,6 +242,10 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   app.register(openApiRoutes)
   app.register(healthRoutes)
   app.register(appInfoRoutes, {
+    repository: () => ({
+      available: repositoryState.isRepository,
+      reason: repositoryState.reason
+    }),
     terminalCapability: async () => ({
       available: terminalEnabled,
       mode: terminalEnabled ? ((await loadPty()) ? 'pty' : 'pipe') : null
@@ -278,7 +320,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     artifactMaintenance.stop()
   })
   app.register(diffRoutes, { repositoryPath })
-  app.register(gitRoutes, { repositoryPath })
+  app.register(gitRoutes, { repositoryPath, state: repositoryState })
   app.register(projectFileRoutes, { repositoryPath })
   app.register(reviewRoutes, { repositoryPath, db, eventBus })
   app.register(commentRoutes, { db, eventBus })
@@ -374,17 +416,31 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       templates,
       db,
       repositoryPath,
+      state: repositoryState,
       eventBus,
       connections: deviceConnections
     })
   }
 
   if (options.watchFiles) {
-    const watcher = watchRepository(repositoryPath, () => {
-      eventBus.publish({ type: 'files:changed' })
-    })
+    let watcher: { close: () => void } | undefined
+    let monitor: { close: () => void } | undefined
+    const startWatcher = () => {
+      watcher = watchRepository(repositoryPath, () => {
+        eventBus.publish({ type: 'files:changed' })
+      })
+    }
+    if (repositoryState.isRepository) {
+      startWatcher()
+    } else {
+      monitor = monitorRepository(repositoryPath, repositoryState, () => {
+        startWatcher()
+        eventBus.publish({ type: 'repository:changed' })
+      })
+    }
     app.addHook('onClose', async () => {
-      watcher.close()
+      monitor?.close()
+      watcher?.close()
     })
   }
 

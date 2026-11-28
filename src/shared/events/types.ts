@@ -14,7 +14,8 @@ export const SERVER_EVENT_TYPES = [
   'artifacts:changed',
   'task-journal:changed',
   'files:changed',
-  'devices:changed'
+  'devices:changed',
+  'repository:changed'
 ] as const
 
 export type ServerEventType = (typeof SERVER_EVENT_TYPES)[number]
