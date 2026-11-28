@@ -11,13 +11,17 @@ import { sha256Hex } from '../../utils/hash.ts'
 import { ForbiddenError } from '../../errors/http.ts'
 import type { DeviceConnections } from '../device-connections.ts'
 import {
+  AgentSessionError,
+  AgentSessionStateError,
   UnknownAgentPresetError,
   TooManyAgentSessionsError
 } from '../../errors/agents.ts'
+import type { CapabilityProbe } from '../agent-capabilities.service.ts'
 import { MAX_AGENT_SESSIONS } from '../../../shared/agents/constants.ts'
 import {
   type AgentPreset,
   type AgentPresetInfo,
+  type AgentConfigOption,
   type AgentSessionKind,
   type AgentSessionState,
   type AgentSessionInfo,
@@ -26,6 +30,7 @@ import {
 import { uniqueChatName } from '../../../shared/agents/chat-names.ts'
 import { AgentSession, type AgentPermissionPolicy } from './agent-session.ts'
 import { describePreset } from '../../config/agents.ts'
+import type { AgentLaunch } from '../../../shared/agent-templates/types.ts'
 
 /** What the registry's single stream carries (ADR 0024). */
 export type AgentStreamMessage =
@@ -60,8 +65,15 @@ export interface AgentSessionRegistry {
     name?: string,
     deviceId?: string,
     permissionPolicy?: AgentPermissionPolicy,
-    kind?: AgentSessionKind
+    kind?: AgentSessionKind,
+    /** Model and level that the session applies before `ready` (ADR 0136). */
+    launch?: AgentLaunch
   ) => AgentSession
+  /**
+   * Starts an agent only to read its settings. The session is not listed,
+   * gets no tools and does not use a chat slot. The caller must close it.
+   */
+  openProbe: (presetId: string) => Promise<CapabilityProbe>
   get: (id: string) => AgentSession | undefined
   list: () => AgentSessionInfo[]
   close: (id: string) => boolean
@@ -91,8 +103,12 @@ export function createSessionRegistry(options: {
   onJournalEvent?: import('./agent-session.ts').AgentSessionOptions['onJournalEvent']
   onTurnComplete?: import('./agent-session.ts').AgentSessionOptions['onTurnComplete']
   onJournalError?: (error: unknown) => void
+  /** Called with the settings of every session of a preset, when they change. Must not throw. */
+  onConfig?: (presetId: string, options: AgentConfigOption[]) => void
 }): AgentSessionRegistry {
   const sessions = new Map<string, AgentSession>()
+  // Probe sessions are outside `sessions`, so shutdown closes them from here.
+  const probes = new Set<AgentSession>()
   const unsubscribeSession = new Map<string, () => void>()
   // Finished sessions kept open for inspection; a new session may replace them.
   const retired = new Set<string>()
@@ -181,6 +197,10 @@ export function createSessionRegistry(options: {
   }
 
   function closeAll(): void {
+    for (const probe of probes) {
+      probe.close()
+    }
+    probes.clear()
     for (const session of sessions.values()) {
       session.close()
     }
@@ -224,7 +244,7 @@ export function createSessionRegistry(options: {
     notifyArtifactActionsChanged: () => broadcast({ type: 'artifact-actions' }),
     listPresets: () => options.presets.map(describePreset),
     hasFreeSlot: () => sessions.size < MAX_AGENT_SESSIONS || retired.size > 0,
-    create(presetId, reviewId, name, deviceId, permissionPolicy, kind) {
+    create(presetId, reviewId, name, deviceId, permissionPolicy, kind, launch) {
       const preset = options.presets.find(p => p.id === presetId)
       if (!preset) {
         throw new UnknownAgentPresetError(`Unknown agent "${presetId}"`)
@@ -257,6 +277,7 @@ export function createSessionRegistry(options: {
         cwd: options.repositoryPath,
         reviewId,
         ...(kind === undefined ? {} : { kind }),
+        ...(launch === undefined ? {} : { launch }),
         ...(options.taskIds ? { taskIds: options.taskIds } : {}),
         ...(options.taskAssignment
           ? { taskAssignment: options.taskAssignment }
@@ -278,6 +299,9 @@ export function createSessionRegistry(options: {
             releaseSource(session.id)
             broadcast({ type: 'sessions' })
           }
+          if (envelope.event.type === 'config') {
+            options.onConfig?.(preset.id, envelope.event.options)
+          }
           broadcast({
             type: 'event',
             envelope: { ...envelope, sessionId: session.id }
@@ -297,6 +321,39 @@ export function createSessionRegistry(options: {
       broadcast({ type: 'sessions' })
       void session.start()
       return session
+    },
+    async openProbe(presetId) {
+      const preset = options.presets.find(p => p.id === presetId)
+      if (!preset) {
+        throw new UnknownAgentPresetError(`Unknown agent "${presetId}"`)
+      }
+      if (!describePreset(preset).available) {
+        throw new AgentSessionStateError(
+          `The agent "${preset.title}" is not available on this machine.`
+        )
+      }
+      const session = new AgentSession({
+        preset,
+        name: preset.title,
+        cwd: options.repositoryPath
+      })
+      probes.add(session)
+      const close = () => {
+        probes.delete(session)
+        session.close()
+      }
+      await session.start()
+      if (session.status === 'closed') {
+        close()
+        throw new AgentSessionError(
+          session.info().error ?? 'The agent stopped before it was ready.'
+        )
+      }
+      return {
+        config: () => session.state().config,
+        setConfig: (configId, value) => session.setConfig(configId, value),
+        close
+      }
     },
     get: id => sessions.get(id),
     list: () =>

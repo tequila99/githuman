@@ -27,6 +27,7 @@ import {
   ArtifactInputError
 } from '../errors/artifacts.ts'
 import type { ArtifactStorageService } from './artifact-storage.service.ts'
+import type { AgentTemplateService } from './agent-template.service.ts'
 import {
   canonicalChangeSet,
   graphIssuesMessage,
@@ -129,6 +130,9 @@ export class ArtifactLifecycleService {
   attachSessions(registry: AgentSessionRegistry): void {
     this.registry = registry
     this.jobs.attachSessions(registry)
+  }
+  attachTemplates(templates: AgentTemplateService): void {
+    this.transitions.attachTemplates(templates)
   }
 
   propose(

@@ -40,6 +40,24 @@ export type {
   DeviceState
 } from '../../shared/devices/types.ts'
 export type {
+  AgentCapabilities,
+  AgentModelCapability,
+  AgentCapabilityChoice
+} from '../../shared/agent-capabilities/types.ts'
+export type {
+  AgentTemplate,
+  AgentStartChoice,
+  CreateAgentTemplateRequest,
+  UpdateAgentTemplateRequest
+} from '../../shared/agent-templates/types.ts'
+export {
+  AGENT_TEMPLATE_NAME_MAX,
+  AGENT_TEMPLATE_MODEL_MAX,
+  AGENT_TEMPLATE_LEVEL_MAX,
+  MAX_AGENT_TEMPLATES,
+  DEFAULT_AGENT_LEVELS
+} from '../../shared/agent-templates/constants.ts'
+export type {
   AgentPresetInfo,
   AgentSessionStatus,
   AgentSessionInfo,

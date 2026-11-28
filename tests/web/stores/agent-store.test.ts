@@ -402,7 +402,7 @@ test('a session list fetched before a chat was created does not remove it', asyn
   }
 
   const refreshing = store.refreshSessions()
-  await store.createChat('pi', 'new')
+  await store.createChat({ presetId: 'pi' }, 'new')
   hold.resolve()
   await refreshing
   assert.ok(store.order.includes('s9'))
@@ -412,7 +412,7 @@ test('createChat posts preset and name, activates the chat, opens the panel and 
   routes['POST /api/agent/sessions'] = () =>
     json(session('s7', { name: 'Fix it', status: 'starting' }), 201)
   const store = await storeWith()
-  const id = await store.createChat('pi', 'Fix it', [
+  const id = await store.createChat({ presetId: 'pi' }, 'Fix it', [
     { kind: 'file', path: 'a.ts' }
   ])
 
@@ -431,7 +431,7 @@ test('createChat surfaces the server’s refusal and creates nothing', async () 
   routes['POST /api/agent/sessions'] = () =>
     json({ message: 'At most 5 chats can be open at once' }, 409)
   const store = await storeWith()
-  await assert.rejects(store.createChat('pi', 'x'))
+  await assert.rejects(store.createChat({ presetId: 'pi' }, 'x'))
   assert.match(store.error ?? '', /At most 5/)
   assert.equal(store.order.length, 0)
 })

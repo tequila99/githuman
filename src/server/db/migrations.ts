@@ -1,3 +1,5 @@
+import { applyAgentCapabilityMigrations } from './agent-capability-migrations.ts'
+import { applyAgentTemplateMigrations } from './agent-template-migrations.ts'
 import { applyTaskJournalMigrations } from './task-journal-migrations.ts'
 import { applyArtifactSearchMigrations } from './artifact-search-migrations.ts'
 import { applyArtifactValidationMigrations } from './artifact-validation-migrations.ts'
@@ -13,6 +15,8 @@ export function applyMigrations(db: DatabaseSync): void {
   applyArtifactValidationMigrations(db)
   applyArtifactSearchMigrations(db)
   applyTaskJournalMigrations(db)
+  applyAgentTemplateMigrations(db)
+  applyAgentCapabilityMigrations(db)
   db.exec(`
     CREATE TABLE IF NOT EXISTS note_storages (
       id TEXT PRIMARY KEY,

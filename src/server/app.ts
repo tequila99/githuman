@@ -45,6 +45,9 @@ import { commentRoutes } from './routes/comments.ts'
 import { exportRoutes } from './routes/export.ts'
 import { eventRoutes } from './routes/events.ts'
 import { agentRoutes } from './routes/agent.ts'
+import { agentTemplateRoutes } from './routes/agent-templates.ts'
+import { AgentCapabilitiesService } from './services/agent-capabilities.service.ts'
+import { AgentTemplateService } from './services/agent-template.service.ts'
 import { openApiRoutes } from './routes/openapi.ts'
 import { openApiOptions } from './config/openapi.ts'
 import { createSessionRegistry } from './services/agent/session-registry.ts'
@@ -306,7 +309,16 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   }
 
   if (options.agentPresets) {
+    // The registry feeds this service, so the service gets its agents after the registry.
+    const capabilities = new AgentCapabilitiesService(db)
     const registry = createSessionRegistry({
+      onConfig: (presetId, configOptions) => {
+        try {
+          capabilities.record(presetId, configOptions)
+        } catch (error) {
+          app.log.error({ err: error }, 'Could not save agent capabilities')
+        }
+      },
       presets: options.agentPresets,
       connections: deviceConnections,
       artifactUrl: () => {
@@ -330,6 +342,10 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       taskIds: sessionId => artifacts.definitions.assignment(sessionId).taskIds,
       taskAssignment: sessionId => artifacts.definitions.assignment(sessionId)
     })
+    capabilities.attach({
+      presets: () => registry.listPresets(),
+      openProbe: presetId => registry.openProbe(presetId)
+    })
     const handoffs = new TaskHandoffService(
       artifacts,
       registry,
@@ -348,10 +364,14 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     artifacts.tasks.attachSessions(registry)
     artifacts.journal.attachSessions(registry)
     artifacts.lifecycle.attachSessions(registry)
+    const templates = new AgentTemplateService(db, () => registry.listPresets())
+    artifacts.lifecycle.attachTemplates(templates)
+    app.register(agentTemplateRoutes, { templates, capabilities })
     app.register(agentRoutes, {
       artifacts,
       notes,
       registry,
+      templates,
       db,
       repositoryPath,
       eventBus,

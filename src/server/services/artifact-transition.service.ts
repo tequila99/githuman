@@ -39,6 +39,8 @@ import {
 } from '../repositories/artifact-transition.repo.ts'
 import type { ArtifactLifecycleService } from './artifact-lifecycle.service.ts'
 import { graphIssuesMessage } from './artifact-graph-validation.ts'
+import type { AgentTemplateService } from './agent-template.service.ts'
+import type { AgentLaunch } from '../../shared/agent-templates/types.ts'
 
 // Reconcile cadence; other processes cannot call this process, so it polls.
 const RECONCILE_INTERVAL_MS = 1000
@@ -77,6 +79,7 @@ export class ArtifactTransitionService {
   private stopped = false
   private lastBeatError = 0
   private unsubscribe: (() => void) | undefined
+  private templates: AgentTemplateService | undefined
 
   constructor(
     lifecycle: ArtifactLifecycleService,
@@ -87,6 +90,11 @@ export class ArtifactTransitionService {
     this.repository = repository
     this.now = now
     this.owner = lifecycle.jobs.ownerId
+  }
+
+  /** Sets the source of launch templates (ADR 0136). Without it only a preset can start. */
+  attachTemplates(templates: AgentTemplateService): void {
+    this.templates = templates
   }
 
   /** Sets the receiver of errors from background work, which has no caller. */
@@ -226,10 +234,23 @@ export class ArtifactTransitionService {
     if (this.stopped) {
       throw new ArtifactConflictError('The server is stopping.')
     }
+    if ((input.presetId === undefined) === (input.templateId === undefined)) {
+      throw new ArtifactInputError('Give either presetId or templateId.')
+    }
+    if (
+      (input.templateId === undefined) !==
+      (input.templateRevision === undefined)
+    ) {
+      throw new ArtifactInputError(
+        'templateId and templateRevision go together.'
+      )
+    }
     const requestDigest = sha256Hex(
       canonicalJson({
         previewId: input.previewId,
         presetId: input.presetId,
+        templateId: input.templateId,
+        templateRevision: input.templateRevision,
         actor
       })
     )
@@ -256,7 +277,14 @@ export class ArtifactTransitionService {
           graphIssuesMessage(preview.view.blockers)
       )
     }
-    const presetState = this.lifecycle.jobs.presetState(input.presetId)
+    // The template is read after the replay check: a replay must not see a later edit.
+    const launch = this.resolveLaunch(input)
+    const presetId = launch?.presetId ?? input.presetId
+    // Unreachable at run time: this check only narrows the type of `presetId`.
+    if (presetId === undefined) {
+      throw new ArtifactInputError('Give either presetId or templateId.')
+    }
+    const presetState = this.lifecycle.jobs.presetState(presetId)
     if (presetState !== 'ok') {
       throw new ArtifactConflictError(
         presetState === 'unknown'
@@ -319,7 +347,7 @@ export class ArtifactTransitionService {
         title: current.view.title,
         fromStatus: current.view.fromStatus,
         targetStatus: preview.targetStatus,
-        presetId: input.presetId,
+        presetId,
         stage: 'preparing',
         changes: current.view.changes,
         cancelRequested: false,
@@ -333,6 +361,7 @@ export class ArtifactTransitionService {
         updatedAt: now,
         consentExpiresAt: now + TRANSITION_CONSENT_TTL_MS,
         actor,
+        ...(launch ? { launch } : {}),
         requestDigest,
         owner: this.owner,
         ownerPid: process.pid,
@@ -346,8 +375,10 @@ export class ArtifactTransitionService {
     try {
       this.lifecycle.jobs.start(
         operation.validationId!,
-        input.presetId,
-        deviceId
+        presetId,
+        deviceId,
+        undefined,
+        launch
       )
     } catch (error) {
       this.finish(operation.id, 'failed', errorMessage(error))
@@ -364,6 +395,21 @@ export class ArtifactTransitionService {
       'validating'
     )
     return this.view(this.repository.operation(operation.id))
+  }
+
+  private resolveLaunch(
+    input: ArtifactTransitionStartInput
+  ): AgentLaunch | undefined {
+    if (
+      input.templateId === undefined ||
+      input.templateRevision === undefined
+    ) {
+      return undefined
+    }
+    if (!this.templates) {
+      throw new ArtifactConflictError('Launch templates are not available.')
+    }
+    return this.templates.resolve(input.templateId, input.templateRevision)
   }
 
   operation(id: string): ArtifactTransitionOperation {

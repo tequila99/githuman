@@ -16,6 +16,7 @@ import type { AgentSessionRegistry } from '../../../src/server/services/agent/se
 import type { Artifact } from '../../../src/shared/artifacts/types.ts'
 import { ArtifactLifecycleService } from '../../../src/server/services/artifact-lifecycle.service.ts'
 import { artifactBusyError } from '../../../src/server/errors/artifacts.ts'
+import { AgentTemplateService } from '../../../src/server/services/agent-template.service.ts'
 
 // A fixed user identity matches a local browser request.
 const USER = { kind: 'user' as const, id: 'local' }
@@ -40,12 +41,15 @@ async function setup(
     now: () => now
   })
   const sessions = new Map<string, { id: string; status: string }>()
+  // The arguments of each validator start, to check what the server passed on.
+  const created: unknown[][] = []
   const registry = {
     listPresets: () => [
-      { id: 'test', available: true },
-      { id: 'off', available: false }
+      { id: 'test', title: 'Test', available: true },
+      { id: 'off', title: 'Off', available: false }
     ],
-    create() {
+    create(...args: unknown[]) {
+      created.push(args)
       const value = {
         id: randomUUID(),
         status: 'ready',
@@ -66,6 +70,8 @@ async function setup(
     notifyArtifactActionsChanged() {}
   } as unknown as AgentSessionRegistry
   storage.lifecycle.attachSessions(registry)
+  const templates = new AgentTemplateService(db, () => registry.listPresets())
+  storage.lifecycle.attachTemplates(templates)
   const app = buildApp({
     repositoryPath: root,
     db,
@@ -147,6 +153,8 @@ async function setup(
   return {
     path,
     db,
+    created,
+    templates,
     now: () => now,
     storage,
     app,
@@ -943,4 +951,106 @@ test('a stalled preparation recovers and a busy operation does not stop its neig
   t.mock.restoreAll()
   transitions.reconcile()
   assert.equal(transitions.operation(first.id).stage, 'failed')
+})
+
+const template = (name: string, presetId = 'test') => ({
+  name,
+  presetId,
+  modelId: 'm2',
+  level: 'high'
+})
+
+test('a template start passes its fixed settings to the validator and keeps the preset id', async t => {
+  const { transitions, templates, created, create } = await setup(t)
+  const saved = templates.create(template('Strict'))
+  const preview = transitions.preview(create('draft').id, 'archived', USER)
+  const operation = transitions.begin(
+    {
+      previewId: preview.previewId,
+      templateId: saved.id,
+      templateRevision: 1,
+      requestId: randomUUID()
+    },
+    USER
+  )
+  assert.equal(operation.presetId, 'test')
+  assert.equal(created.length, 1)
+  assert.equal(created[0]?.[0], 'test')
+  assert.deepEqual(created[0]?.[6], {
+    templateId: saved.id,
+    templateRevision: 1,
+    presetId: 'test',
+    modelId: 'm2',
+    level: 'high'
+  })
+  // The launch is private to the operation record.
+  assert.equal('launch' in operation, false)
+})
+
+test('a replay of a template start ignores a later edit or delete of the template', async t => {
+  const { transitions, templates, created, create } = await setup(t)
+  const saved = templates.create(template('Strict'))
+  const preview = transitions.preview(create('draft').id, 'archived', USER)
+  const input = {
+    previewId: preview.previewId,
+    templateId: saved.id,
+    templateRevision: 1,
+    requestId: randomUUID()
+  }
+  const first = transitions.begin(input, USER)
+  templates.update(saved.id, 1, { ...template('Strict'), level: 'low' })
+  templates.remove(saved.id, 2)
+  assert.equal(transitions.begin(input, USER).id, first.id)
+  assert.equal(created.length, 1, 'the replay starts no second agent')
+  assert.throws(
+    () => transitions.begin({ ...input, templateRevision: 2 }, USER),
+    /reused/
+  )
+})
+
+test('a bad template choice starts nothing and the user can fix it', async t => {
+  const { transitions, templates, storage, created, create } = await setup(t)
+  const draft = create('draft')
+  const preview = transitions.preview(draft.id, 'archived', USER)
+  const start = (extra: Record<string, unknown>) =>
+    transitions.begin(
+      { previewId: preview.previewId, requestId: randomUUID(), ...extra },
+      USER
+    )
+  const saved = templates.create(template('Strict'))
+
+  assert.throws(() => start({}), /either presetId or templateId/)
+  assert.throws(
+    () =>
+      start({ presetId: 'test', templateId: saved.id, templateRevision: 1 }),
+    /either presetId or templateId/
+  )
+  assert.throws(() => start({ templateId: saved.id }), /go together/)
+  assert.throws(
+    () => start({ templateId: randomUUID(), templateRevision: 1 }),
+    {
+      code: 'GHT_AGENT_TEMPLATE_NOT_FOUND'
+    }
+  )
+  assert.throws(() => start({ templateId: saved.id, templateRevision: 9 }), {
+    code: 'GHT_AGENT_TEMPLATE_REVISION'
+  })
+  const unavailable = templates.create(template('Off', 'off'))
+  assert.throws(
+    () => start({ templateId: unavailable.id, templateRevision: 1 }),
+    { code: 'GHT_AGENT_TEMPLATE_PRESET_UNAVAILABLE' }
+  )
+  assert.equal(created.length, 0)
+  assert.equal(storage.lifecycle.repository.lease(), undefined)
+
+  // After the fix the same preview starts the validator.
+  const fixed = templates.update(unavailable.id, 1, template('Off', 'test'))
+  start({ templateId: fixed.id, templateRevision: fixed.revision })
+  assert.equal(created.length, 1)
+})
+
+test('a preset start still sends no launch', async t => {
+  const { created, begin, create } = await setup(t)
+  begin(create('draft'), 'archived')
+  assert.equal(created[0]?.[6], undefined)
 })

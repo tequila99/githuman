@@ -1,0 +1,106 @@
+import { Type } from '@sinclair/typebox'
+import { UUID_PATTERN_SOURCE } from '../utils/is-uuid.ts'
+import {
+  AGENT_TEMPLATE_LEVEL_MAX,
+  AGENT_TEMPLATE_MODEL_MAX,
+  AGENT_TEMPLATE_NAME_MAX
+} from './constants.ts'
+
+const TemplateIdSchema = Type.String({
+  pattern: UUID_PATTERN_SOURCE,
+  description: 'Template identifier.'
+})
+
+const RevisionSchema = Type.Integer({
+  minimum: 1,
+  description: 'Template revision; it grows with each change.'
+})
+
+// Length is checked again after trim and NFC normalization on the server.
+const fields = {
+  name: Type.String({
+    minLength: 1,
+    maxLength: AGENT_TEMPLATE_NAME_MAX * 2,
+    description: `Template name, at most ${AGENT_TEMPLATE_NAME_MAX} characters after trim. Names that differ only in case are the same name.`
+  }),
+  presetId: Type.String({
+    minLength: 1,
+    maxLength: 128,
+    description: 'Agent preset from GET /api/agent/presets.'
+  }),
+  modelId: Type.String({
+    minLength: 1,
+    maxLength: AGENT_TEMPLATE_MODEL_MAX,
+    description: 'Exact model value that the agent lists.'
+  }),
+  isDefaultValidator: Type.Optional(
+    Type.Boolean({
+      description:
+        'Use this template as the default artifact validator. Omitted on update keeps its current value.'
+    })
+  ),
+  level: Type.String({
+    minLength: 1,
+    maxLength: AGENT_TEMPLATE_LEVEL_MAX,
+    description: 'Reasoning level value that the agent lists for the model.'
+  })
+}
+
+export const AgentTemplateSchema = Type.Object(
+  {
+    id: TemplateIdSchema,
+    revision: RevisionSchema,
+    name: Type.String({ description: 'Template name as the user typed it.' }),
+    presetId: Type.String({ description: 'Agent preset of the template.' }),
+    modelId: Type.String({ description: 'Exact model value.' }),
+    level: Type.String({ description: 'Reasoning level value.' }),
+    isDefaultValidator: Type.Boolean({
+      description:
+        'Whether artifact validation initially selects this template.'
+    }),
+    createdAt: Type.String({ description: 'Creation time, ISO 8601.' }),
+    updatedAt: Type.String({ description: 'Last change time, ISO 8601.' })
+  },
+  { description: 'A saved launch template of this repository.' }
+)
+
+export const AgentTemplateListSchema = Type.Array(AgentTemplateSchema, {
+  description: 'Active templates, oldest first.'
+})
+
+export const AgentTemplateParams = Type.Object({ id: TemplateIdSchema })
+
+export const CreateAgentTemplateBody = Type.Object(fields, {
+  additionalProperties: false,
+  description: 'A new launch template.'
+})
+
+export const UpdateAgentTemplateBody = Type.Object(
+  { ...fields, expectedRevision: RevisionSchema },
+  {
+    additionalProperties: false,
+    description: 'New values of a template. The revision must match.'
+  }
+)
+
+export const DeleteAgentTemplateQuery = Type.Object(
+  {
+    expectedRevision: Type.Integer({
+      minimum: 1,
+      description: 'Revision that the user saw.'
+    })
+  },
+  { additionalProperties: false, description: 'Revision check of a delete.' }
+)
+
+/** Shared by the chat and transition start bodies. */
+export const templateChoiceFields = {
+  templateId: Type.Optional(TemplateIdSchema),
+  templateRevision: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      description:
+        'Revision of the template that the user saw. Required with templateId.'
+    })
+  )
+}
