@@ -156,7 +156,10 @@ export class AgentCapabilitiesService {
     })
     timeout.catch(() => {})
     try {
-      return await Promise.race([this.#readProbe(presetId, probe), timeout])
+      return await Promise.race([
+        this.#readProbe(presetId, probe, timer.signal),
+        timeout
+      ])
     } finally {
       clearTimeout(expired)
       probe.close()
@@ -165,7 +168,8 @@ export class AgentCapabilitiesService {
 
   async #readProbe(
     presetId: string,
-    probe: CapabilityProbe
+    probe: CapabilityProbe,
+    signal: AbortSignal
   ): Promise<AgentCapabilities> {
     const model = setting(probe.config(), AGENT_MODEL_CATEGORY)
     if (model?.type !== 'select' || !model.options?.length) {
@@ -184,6 +188,10 @@ export class AgentCapabilitiesService {
     const deadline = this.#now().getTime() + PROBE_BUDGET_MS
     const found = new Map<string, AgentModelCapability['levels']>()
     for (const item of ordered) {
+      // After the timeout the caller has the error and the probe is closed.
+      if (signal.aborted) {
+        break
+      }
       try {
         if (item.value !== model.currentValue) {
           if (this.#now().getTime() > deadline) {
@@ -196,6 +204,11 @@ export class AgentCapabilitiesService {
       } catch {
         // One model that the agent refuses must not hide the others.
       }
+    }
+    if (signal.aborted) {
+      throw new AgentSessionError(
+        'The agent did not answer in time while it listed its models.'
+      )
     }
     this.#write(
       presetId,
@@ -212,7 +225,13 @@ export class AgentCapabilitiesService {
     if (!row) {
       return { presetId, updatedAt: null, models: [] }
     }
-    const models: unknown = JSON.parse(row.payload_json)
+    // A damaged row reads as empty: the next probe or `record()` then rewrites it.
+    let models: unknown
+    try {
+      models = JSON.parse(row.payload_json)
+    } catch {
+      models = null
+    }
     return {
       presetId,
       updatedAt: row.updated_at,

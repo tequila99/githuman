@@ -280,6 +280,7 @@ export class ArtifactTransitionService {
     // The template is read after the replay check: a replay must not see a later edit.
     const launch = this.resolveLaunch(input)
     const presetId = launch?.presetId ?? input.presetId
+    // Unreachable at run time: this check only narrows the type of `presetId`.
     if (presetId === undefined) {
       throw new ArtifactInputError('Give either presetId or templateId.')
     }

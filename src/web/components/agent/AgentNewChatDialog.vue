@@ -67,7 +67,9 @@ watch(shownPresetId, () => {
 })
 
 const canCreate = computed(() =>
-  templateId.value === null ? presetId.value !== null : template.value !== null
+  templateId.value === null
+    ? presetId.value !== null
+    : template.value !== null && chosen.value?.available === true
 )
 
 async function create() {
