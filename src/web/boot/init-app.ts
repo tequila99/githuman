@@ -9,6 +9,8 @@ import { detectServerRestart } from '@/utils/detect-server-restart'
 import { onAccessProblem } from '@/utils/access-problem'
 import { accessRedirect } from '@/utils/access-redirect'
 import { singleFlight } from '@/utils/single-flight'
+import { repositoryRedirect, isReviewPath } from '@/utils/repository-redirect'
+import { useServerEvents } from '@/composables/use-server-events'
 import { warmCodeFonts } from '@/utils/warm-fonts'
 
 export default defineBoot(async ({ router }) => {
@@ -25,6 +27,18 @@ export default defineBoot(async ({ router }) => {
 
   const appInfoStore = useAppInfoStore()
   void appInfoStore.fetchInfo()
+
+  // Reviews need Git. The guard waits for the mode of the server (ADR 0138).
+  router.beforeEach(async to => {
+    if (!isReviewPath(to.path)) return true
+    await appInfoStore.ready()
+    return repositoryRedirect(appInfoStore.repositoryAvailable, to)
+  })
+  // The server finds a new repository and switches to the mode with Git.
+  useServerEvents(['repository:changed'], () => {
+    void appInfoStore.fetchInfo()
+    void repositoryStore.fetchInfo()
+  })
 
   void useAgentStore().init()
 

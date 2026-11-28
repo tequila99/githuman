@@ -11,10 +11,17 @@ const SHUTDOWN_TIMEOUT_MS = 5000
 async function openReviewsDb(
   dbPrefix: string
 ): Promise<{ db: DatabaseSync; repositoryPath: string }> {
-  const { resolveRepositoryPath, resolveReviewsDbPath } =
+  const { resolveRepository, resolveReviewsDbPath } =
     await import('./server-runtime.ts')
   const { createFileDatabase } = await import('../server/db/index.ts')
-  const repositoryPath = await resolveRepositoryPath(process.cwd())
+  const { repositoryPath, unavailable } = await resolveRepository(process.cwd())
+  // Reviews belong to a repository. Stop before the database creates `.githuman/`.
+  if (unavailable) {
+    const detail = unavailable.detail ? `: ${unavailable.detail}` : ''
+    throw new Error(
+      `No Git repository (${unavailable.reason})${detail}. Run this command inside a repository.`
+    )
+  }
   return {
     db: createFileDatabase(resolveReviewsDbPath(repositoryPath, dbPrefix)),
     repositoryPath

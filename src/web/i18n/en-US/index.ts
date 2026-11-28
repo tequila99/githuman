@@ -614,6 +614,7 @@ export default {
     menu: 'Toggle menu',
     artifactActions: 'Artifact action requests',
     changes: 'Changes',
+    files: 'Files',
     reviews: 'Reviews'
   },
   theme: {
@@ -734,6 +735,9 @@ export default {
   },
   browse: {
     toggle: 'Browse full codebase',
+    locked: 'Always on: this directory has no Git repository.',
+    gitUnavailable:
+      'Git is not available, so the directory is shown without a repository. See the server log.',
     allFiles: 'All files',
     searchPlaceholder: 'Search files...',
     noFiles: 'No files to display',

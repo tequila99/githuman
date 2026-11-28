@@ -1,11 +1,15 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { EventBus } from '../../event-bus.ts'
-import { getFilesAtRef } from '../git.service.ts'
+import type { RepositoryState } from '../repository-state.ts'
+import { listProjectFiles } from '../worktree-files.service.ts'
 
 import { DEFAULT_FILE_SEARCH_LIMIT } from '../../../shared/agents/constants.ts'
 import { rankPaths } from '../../../shared/agents/file-search.ts'
 import { withDirectories } from '../../../shared/agents/mention-paths.ts'
+
+// Without a repository no watcher runs, so the list expires on its own.
+const WORKTREE_TTL_MS = 10000
 
 export interface FileIndex {
   /**
@@ -23,31 +27,42 @@ export interface FileIndex {
  */
 export function createFileIndex(
   repositoryPath: string,
-  eventBus: EventBus
+  eventBus: EventBus,
+  state?: RepositoryState
 ): FileIndex {
   let cached: string[] | null = null
+  let cachedAt = 0
   let loading: Promise<string[]> | null = null
   // A change during a load makes that load's result stale on arrival.
   let generation = 0
 
   const unsubscribe = eventBus.subscribe(event => {
-    if (event.type === 'files:changed') {
+    if (event.type === 'files:changed' || event.type === 'repository:changed') {
       generation++
       cached = null
     }
   })
 
   function files(): Promise<string[]> {
+    if (
+      cached &&
+      state &&
+      !state.isRepository &&
+      Date.now() - cachedAt > WORKTREE_TTL_MS
+    ) {
+      cached = null
+    }
     if (cached) {
       return Promise.resolve(cached)
     }
     if (!loading) {
       const started = generation
-      loading = getFilesAtRef(repositoryPath, 'WORKTREE')
-        .then(withDirectories)
+      loading = listProjectFiles(repositoryPath, state?.isRepository ?? true)
+        .then(({ files: found }) => withDirectories(found))
         .then(list => {
           if (started === generation) {
             cached = list
+            cachedAt = Date.now()
           }
           return list
         })

@@ -150,7 +150,8 @@ test('git routes return whole bodies', async t => {
   const tree = await app.inject('/api/git/tree/HEAD')
   assert.deepEqual(tree.json(), {
     ref: 'HEAD',
-    files: await getFilesAtRef(dir, 'HEAD')
+    files: await getFilesAtRef(dir, 'HEAD'),
+    truncated: false
   })
 
   for (const path of ['mod.txt', 'bin.dat']) {
@@ -284,7 +285,8 @@ test('app routes return whole bodies', async t => {
   assert.deepEqual((await app.inject('/health')).json(), { status: 'ok' })
   assert.deepEqual((await app.inject('/api/app-info')).json(), {
     version: getAppVersion(),
-    terminal: { available: false, mode: null }
+    terminal: { available: false, mode: null },
+    repository: { available: true, reason: null }
   })
 })
 

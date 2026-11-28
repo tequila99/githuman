@@ -221,7 +221,11 @@ test('GET /api/git/tree/:ref lists files at that ref', async t => {
   })
 
   assert.equal(response.statusCode, 200)
-  assert.deepEqual(response.json(), { ref: 'HEAD', files: ['a.txt'] })
+  assert.deepEqual(response.json(), {
+    ref: 'HEAD',
+    files: ['a.txt'],
+    truncated: false
+  })
 })
 
 test('GET /api/git/tree/:ref with WORKTREE also lists untracked files', async t => {

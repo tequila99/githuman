@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { QScrollArea } from 'quasar'
 import { useI18n } from 'vue-i18n'
+import { useAppInfoStore } from '@/stores/app-info-store'
 import { useDiffStore } from '@/stores/diff-store'
 import { useFileExplorerStore } from '@/stores/file-explorer-store'
 import { pathOf } from '@/utils/diff-file'
@@ -27,10 +28,12 @@ const {
   error: loadError
 } = storeToRefs(useDiffStore())
 
+const appInfo = useAppInfoStore()
 const explorer = useFileExplorerStore()
 const {
   source,
   browseMode,
+  browseLocked,
   filter,
   selectedPath,
   expandedFolders,
@@ -96,6 +99,19 @@ const scrollTarget = computed(() => scrollArea.value?.getScrollTarget() ?? null)
   </div>
 
   <q-separator />
+
+  <!-- Git does not work although the directory may hold a repository (ADR 0138). -->
+  <q-banner
+    v-if="
+      appInfo.repositoryReason === 'git_unavailable' ||
+      appInfo.repositoryReason === 'git_error'
+    "
+    dense
+    class="bg-warning text-dark"
+    role="status"
+  >
+    {{ t('browse.gitUnavailable') }}
+  </q-banner>
 
   <q-scroll-area
     ref="scrollArea"
@@ -192,7 +208,7 @@ const scrollTarget = computed(() => scrollArea.value?.getScrollTarget() ?? null)
 
   <q-separator />
 
-  <BrowseModeToggle v-model="browseMode" />
+  <BrowseModeToggle v-model="browseMode" :locked="browseLocked" />
 </template>
 
 <style scoped>

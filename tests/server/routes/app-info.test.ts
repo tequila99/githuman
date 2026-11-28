@@ -14,6 +14,7 @@ test('GET /api/app-info returns the current app version', async t => {
   assert.equal(response.statusCode, 200)
   assert.deepEqual(response.json(), {
     version: getAppVersion(),
-    terminal: { available: false, mode: null }
+    terminal: { available: false, mode: null },
+    repository: { available: true, reason: null }
   })
 })
