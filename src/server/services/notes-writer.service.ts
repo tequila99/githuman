@@ -15,6 +15,7 @@ import { isRecord } from '../../shared/utils/guards.ts'
 import { NotesWriterLockError } from '../errors/notes.ts'
 import { sha256Hex } from '../utils/hash.ts'
 import { BadRequestError } from '../errors/http.ts'
+import { errorMessage } from '../../shared/utils/error-message.ts'
 import { isSystemError } from '../utils/system-error.ts'
 
 // Same-process instances must also honor the filesystem writer lock.
@@ -112,7 +113,12 @@ export class NotesWriter {
         return
       } catch (error) {
         if (!isSystemError(error, 'EEXIST')) throw error
-        const empty = await lstat(path)
+        const empty = await lstat(path).catch(statError => {
+          if (isSystemError(statError, 'ENOENT')) return null
+          throw statError
+        })
+        // Another process removed the lock after the EEXIST error. Try again.
+        if (!empty) continue
         if (empty.isFile() && empty.size === 0) {
           if (Date.now() - empty.mtimeMs < EMPTY_LOCK_GRACE_MS) {
             throw new BadRequestError(
@@ -202,6 +208,15 @@ export class NotesWriter {
       await link(preview.path, reservation)
     } catch (error) {
       if (isSystemError(error, 'ENOENT')) throw lockChanged()
+      if (
+        isSystemError(error, 'EPERM') ||
+        isSystemError(error, 'ENOTSUP') ||
+        isSystemError(error, 'EXDEV')
+      ) {
+        throw new BadRequestError(
+          `The notes storage does not support hard links. Remove ${preview.path} manually.`
+        )
+      }
       if (isSystemError(error, 'EEXIST')) {
         throw new BadRequestError(
           `Another recovery of the notes writer lock is in progress. Retry shortly. If no application is running, remove ${reservation}.`
@@ -228,8 +243,13 @@ export class NotesWriter {
       await this.acquire()
     } finally {
       // The recovery link is a second name of the old file, not the new lock.
+      // A cleanup error must not hide the main error.
       await unlink(reservation).catch(error => {
-        if (!isSystemError(error, 'ENOENT')) throw error
+        if (isSystemError(error, 'ENOENT')) return
+        process.emitWarning(
+          `Cannot remove the recovery link ${reservation}: ${errorMessage(error)}`,
+          { code: 'GITHUMAN_NOTES_RECOVERY_LINK_CLEANUP' }
+        )
       })
     }
   }
