@@ -283,7 +283,9 @@ function markdownSignature(tokens: Token[]): SignatureItem[] {
       marks: activeMarks,
       type: token.type,
       tag: token.tag,
-      info: token.info,
+      // Escaping changes Markdown spelling, not the visible text.
+      // The text_join rule converts escaped text_special tokens to text tokens.
+      info: token.type === 'text' ? '' : token.info,
       attrs: [...(token.attrs ?? [])].sort(([a], [b]) => a.localeCompare(b)),
       content: token.children ? undefined : token.content,
       children: token.children ? markdownSignature(token.children) : undefined

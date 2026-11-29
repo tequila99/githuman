@@ -2,6 +2,7 @@
 import { mdiFilePdfBox, mdiImageOutline } from '@mdi/js'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import DialogButton from '@/components/buttons/DialogButton.vue'
 import type { ExternalAssetRow } from '@/composables/notes/use-note-external-assets'
 const props = defineProps<{ row: ExternalAssetRow; busy: boolean }>()
 const emit = defineEmits<{
@@ -71,14 +72,12 @@ const typeLabel = computed(() => {
         >
         <div v-if="row.state === 'confirmation'" class="q-mt-xs">
           <div>{{ t('notes.externalAssets.largeWarning') }}</div>
-          <q-btn
-            flat
+          <DialogButton
             color="primary"
             :label="t('notes.externalAssets.confirmLarge')"
             @click="emit('confirm', true)"
           />
-          <q-btn
-            flat
+          <DialogButton
             :label="t('notes.externalAssets.skip')"
             @click="emit('confirm', false)"
           />

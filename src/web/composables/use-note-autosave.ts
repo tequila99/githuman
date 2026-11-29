@@ -12,16 +12,17 @@ export function useNoteAutosave() {
     () => {
       const path = store.selectedId
       registerTimeout(() => {
-        void store.save(path)
+        void store.save(path, false)
       }, SAVE_DELAY_MS)
     }
   )
   onBeforeUnmount(() => {
     removeTimeout()
-    void store.save()
+    void store.save(undefined, false)
   })
+  // Navigation flushes are background saves, not an explicit retry.
   return async () => {
     removeTimeout()
-    return store.save()
+    return store.save(undefined, false)
   }
 }

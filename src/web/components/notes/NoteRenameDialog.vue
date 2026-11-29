@@ -4,7 +4,7 @@ import {
   noteParentPath
 } from '../../../shared/notes/note-path.ts'
 import { validNoteEntryName } from '@/utils/notes/entry-name'
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useNotesStore } from '@/stores/notes-store'
 const props = defineProps<{ path: string; folder: boolean }>()
@@ -18,6 +18,7 @@ const basename = noteBasename(props.path)
 const name = shallowRef(
   props.folder ? basename : basename.replace(/\.md$/i, '')
 )
+const nameInput = useTemplateRef('nameInput')
 const parent = shallowRef(noteParentPath(props.path))
 const busy = shallowRef(false)
 const error = shallowRef('')
@@ -41,12 +42,18 @@ async function submit() {
 }
 </script>
 <template>
-  <q-dialog :model-value="true" :persistent="busy" @hide="emit('close')">
+  <q-dialog
+    :model-value="true"
+    :persistent="busy"
+    @show="nameInput?.select()"
+    @hide="emit('close')"
+  >
     <q-card style="width: 360px; max-width: 90vw">
       <q-form @submit="submit">
         <q-card-section class="text-h6">{{ t('notes.rename') }}</q-card-section>
         <q-card-section>
           <q-input
+            ref="nameInput"
             v-model="name"
             autofocus
             dense
