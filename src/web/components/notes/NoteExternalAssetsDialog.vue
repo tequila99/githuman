@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { mdiCheckAll, mdiCheckboxMultipleBlankOutline } from '@mdi/js'
+import { computed } from 'vue'
+import DialogHeader from '@/components/DialogHeader.vue'
+import DialogButton from '@/components/buttons/DialogButton.vue'
+import SubmitButton from '@/components/buttons/SubmitButton.vue'
 import { useI18n } from 'vue-i18n'
 import type { ExternalAssetRow } from '@/composables/notes/use-note-external-assets'
 import NoteExternalAssetRow from './NoteExternalAssetRow.vue'
@@ -20,6 +24,12 @@ const emit = defineEmits<{
   confirm: [allow: boolean]
 }>()
 const { t } = useI18n()
+const closeLabel = computed(() =>
+  t(props.busy ? 'notes.externalAssets.stop' : 'notes.externalAssets.close')
+)
+const canDownload = computed(() =>
+  props.rows.some(row => row.selected && row.state !== 'done')
+)
 </script>
 <template>
   <q-dialog
@@ -27,9 +37,10 @@ const { t } = useI18n()
     @update:model-value="value => !value && emit('close')"
   >
     <q-card class="external-assets-dialog">
-      <q-card-section class="text-h6">{{
-        t('notes.externalAssets.title')
-      }}</q-card-section>
+      <DialogHeader
+        :title="t('notes.externalAssets.title')"
+        :close-label="closeLabel"
+      />
       <q-card-section class="q-py-none text-caption">{{
         t('notes.externalAssets.limits')
       }}</q-card-section>
@@ -73,26 +84,17 @@ const { t } = useI18n()
       <q-card-section v-if="replacements" class="q-py-xs" role="status">{{
         t('notes.externalAssets.result', { count: replacements })
       }}</q-card-section>
-      <q-card-actions align="right" class="q-pa-md">
-        <q-btn
+      <q-card-actions align="right">
+        <DialogButton
           v-if="canRestore"
-          flat
           :label="t('notes.externalAssets.restore')"
           @click="emit('restore')"
         />
-        <q-btn
-          flat
-          :label="
-            t(busy ? 'notes.externalAssets.stop' : 'notes.externalAssets.close')
-          "
-          @click="emit('close')"
-        />
-        <q-btn
-          color="primary"
+        <DialogButton :label="closeLabel" @click="emit('close')" />
+        <SubmitButton
+          type="button"
           :loading="busy"
-          :disable="
-            !props.rows.some(row => row.selected && row.state !== 'done')
-          "
+          :disable="!canDownload"
           :label="t('notes.externalAssets.download')"
           @click="emit('download')"
         />

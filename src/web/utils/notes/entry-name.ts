@@ -8,6 +8,24 @@ export function validNoteEntryName(value: string): boolean {
   )
 }
 
+/**
+ * Adds a number to the base name until no entry in the folder has that path.
+ * The comparison ignores case because the notes root can be on a case-insensitive file system.
+ */
+export function freeNoteName(
+  base: string,
+  parent: string,
+  paths: Iterable<string>
+): string {
+  const taken = new Set([...paths].map(path => path.toLowerCase()))
+  for (let index = 1; ; index++) {
+    const name = index === 1 ? base : `${base} ${index}`
+    if (!taken.has(noteCreationPath(parent, name, false).toLowerCase())) {
+      return name
+    }
+  }
+}
+
 export function noteCreationPath(
   parent: string,
   value: string,

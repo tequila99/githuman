@@ -104,6 +104,8 @@ const { t } = useI18n()
   min-height: 0;
 }
 .notes-workspace {
+  /* Keep narrow splitter panes below storage banners. */
+  position: relative;
   min-height: 0;
 }
 </style>

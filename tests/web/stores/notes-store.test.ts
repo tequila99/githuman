@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useNotesStore } from '@/stores/notes-store'
 import { notesApi } from '@/api/notes'
 import { ApiRequestError } from '@/api/client'
+import { notesWriterRecovery } from '@/utils/notes/writer-lock-recovery'
 
 beforeEach(() => setActivePinia(createPinia()))
 afterEach(() => mock.restoreAll())
@@ -238,7 +239,8 @@ test('UUID drafts survive path changes and saves address the identity rather tha
     'edited',
     'v1',
     identity.id,
-    identity.storageId
+    identity.storageId,
+    true
   ])
   assert.equal(store.current?.text, 'edited')
 })
@@ -366,4 +368,81 @@ test('drag move refuses a different identity at the original path after refresh'
   )
   assert.equal(rename.mock.callCount(), 0)
   assert.match(store.error, /moved or changed/)
+})
+
+test('an unresolved writer lock preserves unsaved text without a note version conflict', async () => {
+  mock.method(notesApi, 'read', async () => note)
+  const store = useNotesStore()
+  await store.select('a.md')
+  store.edit('a.md', 'unsaved draft')
+  mock.method(notesApi, 'save', async () => {
+    throw new ApiRequestError(
+      'Empty writer lock',
+      423,
+      'GHT_NOTES_EMPTY_WRITER_LOCK'
+    )
+  })
+  assert.equal(await store.save(), false)
+  assert.equal(store.current?.text, 'unsaved draft')
+  assert.equal(store.current?.saved, 'original')
+  assert.equal(store.current?.status, 'error')
+  assert.equal(store.current?.disk, null)
+})
+
+test('autosave after a cancelled writer lock prompt keeps the draft until an explicit save', async t => {
+  mock.method(notesApi, 'read', async () => note)
+  const store = useNotesStore()
+  await store.select('a.md')
+  const lock = { path: '/notes/.githuman-writer.lock', version: 'a'.repeat(64) }
+  const answers = [false, true]
+  let prompts = 0
+  let recovered = false
+  t.after(
+    notesWriterRecovery.onConfirmation(async (_lock, recover) => {
+      prompts++
+      const accepted = answers.shift() ?? false
+      if (accepted) await recover()
+      return accepted
+    })
+  )
+  mock.method(
+    notesApi,
+    'save',
+    (
+      path: string,
+      text: string,
+      _version: string,
+      _id?: string,
+      _storageId?: string,
+      interactive?: boolean
+    ) =>
+      notesWriterRecovery.run(
+        async () => {
+          if (!recovered) {
+            throw new ApiRequestError(
+              'Empty writer lock',
+              423,
+              'GHT_NOTES_EMPTY_WRITER_LOCK'
+            )
+          }
+          return { path, text, version: 'v2' }
+        },
+        async () => lock,
+        async () => {
+          recovered = true
+        },
+        interactive
+      )
+  )
+  store.edit('a.md', 'first')
+  assert.equal(await store.save(), false)
+  assert.equal(prompts, 1)
+  store.edit('a.md', 'first and more')
+  assert.equal(await store.save('a.md', false), false)
+  assert.equal(prompts, 1)
+  assert.equal(store.current?.text, 'first and more')
+  assert.equal(await store.save(), true)
+  assert.equal(prompts, 2)
+  assert.equal(store.current?.saved, 'first and more')
+  assert.equal(store.current?.status, 'saved')
 })

@@ -4,6 +4,7 @@ import {
   hasNoteFrontmatter,
   importNoteDocument
 } from '@/utils/notes/document-paste'
+import { sameMarkdownContent } from '@/utils/markdown'
 import { noteIdentity } from '../../../../src/shared/notes/identity.ts'
 import {
   noteProperties,
@@ -62,4 +63,17 @@ test('invalid YAML, tags and unterminated frontmatter are rejected before changi
   assert.equal(hasNoteFrontmatter('# Heading'), false)
   assert.equal(hasNoteFrontmatter('Text\n---\nBody'), false)
   assert.equal(hasNoteFrontmatter('---\r\ntitle: Test\r\n---\r\n'), true)
+})
+
+test('a clipping with multiline metadata and escaped text remains visually editable after import', () => {
+  const article =
+    '---\ntitle: "Когда одной видеокарты мало:\n  локальные LLM"\nauthor:\ntags: [clippings]\n---\n' +
+    '**  \nДва режима распределённой работы**\n\n1\\. Объединение памяти\n\n- parallel\\_tasks\n'
+  const imported = importNoteDocument(current, article)
+  const importedBody = splitNote(imported).body
+  const serializedBody =
+    '\\*\\*\\\nДва режима распределённой работы\\*\\*\n\n1\\. Объединение памяти\n\n* parallel_tasks\n'
+  assert.equal(noteIdentity(imported).id, CURRENT_ID)
+  assert.equal(importedBody, splitNote(article).body)
+  assert.equal(sameMarkdownContent(importedBody, serializedBody), true)
 })

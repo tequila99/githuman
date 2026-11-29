@@ -1,9 +1,11 @@
 import type {
   ImportExternalAsset,
   ExternalAssetResult,
-  ExternalAssetInspection
+  ExternalAssetInspection,
+  NotesWriterLock
 } from '../../shared/notes/types.ts'
 import { apiGet, apiPatch, apiPost, apiPostForm, apiPostBlob } from './client'
+import { notesWriterRecovery } from '@/utils/notes/writer-lock-recovery'
 import { MAX_NOTE_ASSET_BYTES } from '../../shared/notes/constants.ts'
 import type {
   Note,
@@ -14,57 +16,86 @@ import type {
   NoteResolution,
   NoteRecord
 } from '../../shared/notes/types.ts'
+function withRecovery<T>(action: () => Promise<T>, interactive = true) {
+  return notesWriterRecovery.run(
+    action,
+    () => apiGet<NotesWriterLock>('/api/notes/writer-lock'),
+    lock =>
+      apiPost<void>('/api/notes/writer-lock/recover', {
+        version: lock.version,
+        confirmed: true
+      }),
+    interactive
+  )
+}
+function notesGet<T>(...args: Parameters<typeof apiGet>) {
+  return withRecovery(() => apiGet<T>(...args), false)
+}
+function notesPost<T>(...args: Parameters<typeof apiPost>) {
+  return withRecovery(() => apiPost<T>(...args))
+}
+function notesPostForm<T>(...args: Parameters<typeof apiPostForm>) {
+  return withRecovery(() => apiPostForm<T>(...args))
+}
+function notesPostBlob(...args: Parameters<typeof apiPostBlob>) {
+  return withRecovery(() => apiPostBlob(...args))
+}
 export const notesApi = {
   inspectExternalAsset: (url: string, signal?: AbortSignal) =>
-    apiPost<ExternalAssetInspection>(
+    notesPost<ExternalAssetInspection>(
       '/api/notes/assets/inspect',
       { url },
       signal
     ),
   importExternalAsset: (body: ImportExternalAsset, signal?: AbortSignal) =>
-    apiPost<ExternalAssetResult>('/api/notes/assets/import', body, signal),
+    notesPost<ExternalAssetResult>('/api/notes/assets/import', body, signal),
   previewExternalAsset: (url: string, signal?: AbortSignal) =>
-    apiPostBlob('/api/notes/assets/preview', { url }, signal),
+    notesPostBlob('/api/notes/assets/preview', { url }, signal),
   delete: (id: string, storageId: string) =>
-    apiPost<void>('/api/notes/delete', { id, storageId }),
+    notesPost<void>('/api/notes/delete', { id, storageId }),
   uploadAsset: async (file: File) => {
     if (file.size > MAX_NOTE_ASSET_BYTES) {
       throw new Error('Image must be under 10 MB')
     }
     const body = new FormData()
     body.append('file', file)
-    return apiPostForm<NoteAsset>('/api/notes/assets', body)
+    return notesPostForm<NoteAsset>('/api/notes/assets', body)
   },
   resolvePath: (path: string) =>
-    apiGet<NoteRecord>('/api/notes/path?path=' + encodeURIComponent(path)),
-  index: () => apiGet<NotesIndex>('/api/notes'),
+    notesGet<NoteRecord>('/api/notes/path?path=' + encodeURIComponent(path)),
+  index: () => notesGet<NotesIndex>('/api/notes'),
   read: (path: string) =>
-    apiGet<Note>('/api/notes/document?path=' + encodeURIComponent(path)),
+    notesGet<Note>('/api/notes/document?path=' + encodeURIComponent(path)),
   create: (path: string, text: string) =>
-    apiPost<Note>('/api/notes/document', { path, text }),
+    notesPost<Note>('/api/notes/document', { path, text }),
   save: (
     path: string,
     text: string,
     version: string,
     id?: string,
-    storageId?: string
+    storageId?: string,
+    interactive = true
   ) =>
-    apiPatch<Note>('/api/notes/document', {
-      path,
-      text,
-      version,
-      id,
-      storageId
-    }),
+    withRecovery(
+      () =>
+        apiPatch<Note>('/api/notes/document', {
+          path,
+          text,
+          version,
+          id,
+          storageId
+        }),
+      interactive
+    ),
   readId: (id: string, storageId: string) =>
-    apiGet<Note>(
+    notesGet<Note>(
       '/api/notes/by-id?id=' +
         encodeURIComponent(id) +
         '&storageId=' +
         encodeURIComponent(storageId)
     ),
   descriptor: (id: string, storageId: string) =>
-    apiGet<NoteDescriptor>(
+    notesGet<NoteDescriptor>(
       '/api/notes/identity?id=' +
         encodeURIComponent(id) +
         '&storageId=' +
@@ -77,7 +108,7 @@ export const notesApi = {
     href: string,
     occurrence?: number
   ) =>
-    apiPost<NoteResolution>('/api/notes/resolve', {
+    notesPost<NoteResolution>('/api/notes/resolve', {
       sourceId,
       storageId,
       text,
@@ -85,12 +116,12 @@ export const notesApi = {
       occurrence
     }),
   resolveIdentity: (issueId: string, restore: boolean, candidateId?: string) =>
-    apiPost<void>('/api/notes/identity/resolve', {
+    notesPost<void>('/api/notes/identity/resolve', {
       issueId,
       restore,
       candidateId
     }),
-  repair: () => apiPost<void>('/api/notes/repair', {}),
+  repair: () => notesPost<void>('/api/notes/repair', {}),
   rename: (
     path: string,
     name: string,
@@ -99,7 +130,7 @@ export const notesApi = {
     id?: string,
     revision?: string
   ) =>
-    apiPost<NoteMutation>('/api/notes/rename', {
+    notesPost<NoteMutation>('/api/notes/rename', {
       path,
       name,
       folder,
@@ -107,5 +138,5 @@ export const notesApi = {
       id,
       revision
     }),
-  folder: (path: string) => apiPost<void>('/api/notes/folder', { path })
+  folder: (path: string) => notesPost<void>('/api/notes/folder', { path })
 }

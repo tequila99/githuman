@@ -1,5 +1,9 @@
 import NoteCreateDialog from '@/components/notes/NoteCreateDialog.vue'
-import { noteCreationPath, validNoteEntryName } from '@/utils/notes/entry-name'
+import {
+  freeNoteName,
+  noteCreationPath,
+  validNoteEntryName
+} from '@/utils/notes/entry-name'
 import { toValue, type MaybeRefOrGetter } from 'vue'
 import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
@@ -7,7 +11,7 @@ import type { useNotesStore } from '@/stores/notes-store'
 
 type DialogStore = Pick<
   ReturnType<typeof useNotesStore>,
-  'index' | 'folder' | 'create' | 'saveCopy' | 'reloadDisk'
+  'index' | 'selected' | 'folder' | 'create' | 'saveCopy' | 'reloadDisk'
 >
 
 export function useNotesDialogs(
@@ -20,6 +24,18 @@ export function useNotesDialogs(
 ) {
   const $q = useQuasar()
   const { t } = useI18n()
+  function defaultName(parent: string, copy: boolean) {
+    const source = store.selected.split('/').pop()?.replace(/\.md$/i, '')
+    const base =
+      copy && source
+        ? t('notes.copyName', { name: source })
+        : t('notes.defaultName')
+    return freeNoteName(
+      base,
+      parent,
+      store.index.entries.map(entry => entry.path)
+    )
+  }
   function create(folder: boolean, copy = false) {
     const parent = toValue(options.creationFolder)
     $q.dialog({
@@ -27,6 +43,7 @@ export function useNotesDialogs(
       componentProps: {
         folder,
         copy,
+        defaultName: folder ? '' : defaultName(parent, copy),
         title: t(
           folder ? 'notes.newFolder' : copy ? 'notes.saveCopy' : 'notes.newNote'
         ),

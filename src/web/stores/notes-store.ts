@@ -74,7 +74,7 @@ export const useNotesStore = defineStore('notes', () => {
       draft.error = ''
     }
   }
-  async function write(path: string): Promise<boolean> {
+  async function write(path: string, interactive: boolean): Promise<boolean> {
     const draft = drafts[path]
     if (!draft || draft.deleted) return true
     while (draft.text !== draft.saved) {
@@ -93,7 +93,8 @@ export const useNotesStore = defineStore('notes', () => {
           text,
           draft.version,
           draft.id,
-          draft.storageId
+          draft.storageId,
+          interactive
         )
         draft.path = saved.path
         draft.saved = saved.text
@@ -114,14 +115,18 @@ export const useNotesStore = defineStore('notes', () => {
     draft.status = 'saved'
     return true
   }
-  async function save(path = selectedId.value): Promise<boolean> {
+  // Background saves do not reopen a cancelled writer lock confirmation.
+  async function save(
+    path = selectedId.value,
+    interactive = true
+  ): Promise<boolean> {
     path = draftKey(path)
     const existing = pending.get(path)
     if (existing) {
       const ok = await existing
-      return ok ? save(path) : false
+      return ok ? save(path, interactive) : false
     }
-    const promise = write(path)
+    const promise = write(path, interactive)
     pending.set(path, promise)
     try {
       return await promise
