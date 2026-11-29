@@ -317,3 +317,39 @@ test('Markdown previews keep visible words and code without formatting or link d
   assert.equal(markdownText('| A | B |\n|---|---|\n| C | D |'), 'A B C D')
   assert.equal(markdownText('---'), '')
 })
+
+test('clipping headings with literal emphasis markers survive visual escaping', () => {
+  const source = '**  \nДва режима распределённой работы**'
+  const serialized = '\\*\\*\\\nДва режима распределённой работы\\*\\*\n'
+  assert.equal(sameMarkdownContent(source, serialized), true)
+  assert.equal(
+    sameMarkdownContent(source, serialized.replace('Два', 'Три')),
+    false
+  )
+  assert.equal(
+    sameMarkdownContent(source, '**Два режима распределённой работы**'),
+    false
+  )
+  assert.equal(
+    sameMarkdownContent('literal * and _', 'literal \\* and \\_'),
+    true
+  )
+})
+
+test('escaped clipping tool names and literal numbered paragraphs retain their content', () => {
+  assert.equal(
+    sameMarkdownContent(
+      '1\\. Объединение памяти\n\n2\\. Распределение задач\n\n- parallel\\_tasks\n- batch\\_files\n',
+      '1\\. Объединение памяти\n\n2\\. Распределение задач\n\n* parallel_tasks\n* batch_files\n'
+    ),
+    true
+  )
+  assert.equal(sameMarkdownContent('parallel\\_tasks', 'parallel_tasks'), true)
+  assert.equal(sameMarkdownContent('parallel\\_tasks', 'parallelfiles'), false)
+  assert.equal(sameMarkdownContent('1\\. Memory', '1. Memory'), false)
+  assert.equal(sameMarkdownContent('\\*literal\\*', '*literal*'), false)
+  assert.equal(
+    sameMarkdownContent('```ts\nconst x = 1\n```', '```js\nconst x = 1\n```'),
+    false
+  )
+})

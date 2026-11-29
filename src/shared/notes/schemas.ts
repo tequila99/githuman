@@ -344,3 +344,30 @@ export const ExternalAssetResultSchema = Type.Union(
   ],
   { description: 'Outcome of importing one external attachment.' }
 )
+
+export const NotesWriterLockSchema = Type.Object(
+  {
+    path: Type.String({
+      description: 'Absolute path of the empty notes writer lock.'
+    }),
+    version: Type.String({
+      minLength: 64,
+      maxLength: 64,
+      pattern: '^[a-f0-9]{64}$',
+      description: 'Snapshot of the exact empty lock file being confirmed.'
+    })
+  },
+  { description: 'Empty notes writer lock requiring user confirmation.' }
+)
+export const RecoverNotesWriterLockBody = Type.Object(
+  {
+    version: NotesWriterLockSchema.properties.version,
+    confirmed: Type.Literal(true, {
+      description: 'Explicit user confirmation to remove this empty lock.'
+    })
+  },
+  {
+    description:
+      'Confirm recovery of the previously inspected empty notes writer lock.'
+  }
+)

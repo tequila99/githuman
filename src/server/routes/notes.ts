@@ -1,5 +1,7 @@
 import { NotesExternalAssetsService } from '../services/notes-external-assets.service.ts'
 import {
+  NotesWriterLockSchema,
+  RecoverNotesWriterLockBody,
   InspectExternalAssetBody,
   PreviewExternalAssetBody,
   ImportExternalAssetBody,
@@ -54,6 +56,39 @@ export async function notesRoutes(
   })
   const typed = app.withTypeProvider<TypeBoxTypeProvider>()
   app.addHook('onRequest', requireNotesOrigin)
+  typed.get(
+    '/api/notes/writer-lock',
+    {
+      schema: {
+        tags: ['notes'],
+        summary: 'Inspect an empty notes writer lock for recovery',
+        response: { 200: NotesWriterLockSchema, ...ERROR_RESPONSES }
+      }
+    },
+    async (_request, reply) => {
+      reply.header('Cache-Control', 'no-store')
+      return service.identity.run(() =>
+        service.identity.writer.previewEmptyLock()
+      )
+    }
+  )
+  typed.post(
+    '/api/notes/writer-lock/recover',
+    {
+      schema: {
+        tags: ['notes'],
+        summary: 'Recover an empty notes writer lock after user confirmation',
+        body: RecoverNotesWriterLockBody,
+        response: { 204: NoContentSchema, ...ERROR_RESPONSES }
+      }
+    },
+    async (request, reply) => {
+      await service.identity.run(() =>
+        service.identity.writer.recoverEmptyLock(request.body.version)
+      )
+      reply.code(204).send(null)
+    }
+  )
   app.post<{ Body: { file: MultipartFile } }>(
     '/api/notes/assets',
     {

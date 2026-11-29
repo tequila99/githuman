@@ -33,3 +33,7 @@ export type ExternalAssetResult = Static<
 export type ExternalAssetInspection = Static<
   typeof import('./schemas.ts').ExternalAssetInspectionSchema
 >
+
+export type NotesWriterLock = Static<
+  typeof import('./schemas.ts').NotesWriterLockSchema
+>

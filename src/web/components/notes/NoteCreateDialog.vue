@@ -1,21 +1,23 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue'
+import { shallowRef, useTemplateRef } from 'vue'
 import { useDialogPluginComponent } from 'quasar'
 import { useI18n } from 'vue-i18n'
 import FormDialogCard from '@/components/FormDialogCard.vue'
 import { validNoteEntryName } from '@/utils/notes/entry-name'
 
-defineProps<{
+const props = defineProps<{
   title: string
   message: string
   copy: boolean
+  defaultName: string
   folder: boolean
 }>()
 defineEmits([...useDialogPluginComponent.emits])
 const { dialogRef, onDialogHide, onDialogOK, onDialogCancel } =
   useDialogPluginComponent()
 const { t } = useI18n()
-const name = shallowRef('')
+const name = shallowRef(props.defaultName)
+const nameInput = useTemplateRef('nameInput')
 
 function submit() {
   if (validNoteEntryName(name.value)) onDialogOK(name.value)
@@ -23,7 +25,12 @@ function submit() {
 </script>
 
 <template>
-  <q-dialog ref="dialogRef" persistent @hide="onDialogHide">
+  <q-dialog
+    ref="dialogRef"
+    persistent
+    @show="nameInput?.select()"
+    @hide="onDialogHide"
+  >
     <FormDialogCard
       :title="title"
       :cancel-label="t('common.cancel')"
@@ -33,7 +40,13 @@ function submit() {
       @cancel="onDialogCancel"
     >
       <p>{{ message }}</p>
-      <q-input v-model="name" autofocus outlined :aria-label="title" />
+      <q-input
+        ref="nameInput"
+        v-model="name"
+        autofocus
+        outlined
+        :aria-label="title"
+      />
     </FormDialogCard>
   </q-dialog>
 </template>

@@ -394,6 +394,15 @@ export default {
     }
   },
   notes: {
+    writerLockTitle: 'Recover notes storage?',
+    writerLockWarning:
+      'The notes lock file is empty, so its owner cannot be identified. Remove it only if no other instance is writing to this notes storage. Your pending operation will be retried.',
+    writerLockPath: 'Lock file',
+    writerLockConfirm: 'Remove lock',
+    writerLockCancel: 'Cancel',
+    writerLockRetryHint:
+      'Close this dialog and select Retry to check the lock again.',
+
     externalAssets: {
       title: 'Download external attachments',
       empty: 'Document contains no external attachments',
@@ -479,6 +488,8 @@ export default {
     },
     done: 'Done',
     newNote: 'New note',
+    defaultName: 'Untitled',
+    copyName: '{name} copy',
     newFolder: 'New folder',
     root: 'Notes root',
     folderEmpty:
