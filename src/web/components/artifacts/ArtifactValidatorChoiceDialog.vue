@@ -9,8 +9,7 @@ import { errorMessage } from '@/utils/error-message'
 import { singleFlight } from '@/utils/single-flight'
 import AgentPresetSelect from '@/components/agent/AgentPresetSelect.vue'
 import AgentTemplatePicker from '@/components/agent/AgentTemplatePicker.vue'
-import type { PendingValidatorChoice } from '../../../shared/artifacts/types'
-import type { AgentStartChoice } from '../../../shared/agent-templates/types'
+import type { AgentStartChoice, PendingValidatorChoice } from '@/api/types'
 
 const { t } = useI18n()
 const agent = useAgentStore()

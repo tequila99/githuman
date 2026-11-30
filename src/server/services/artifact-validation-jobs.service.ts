@@ -375,7 +375,6 @@ export class ArtifactValidationJobsService {
     reason: string | null
   ): void {
     const registry = this.registry
-    if (!registry?.get(sessionId)?.canUseTools || this.stopping) return
     const validationId = current.id
     const view: PendingValidatorChoice = {
       id: randomUUID(),
@@ -387,10 +386,22 @@ export class ArtifactValidationJobsService {
       reason,
       expiresAt: this.now() + CHOICE_TIMEOUT_MS
     }
-    if (this.choices.size >= MAX_VALIDATOR_CHOICES) {
-      this.cancelPreparedChoice(view, 'Too many pending validator choices.')
+    // The agent polls only awaiting_selection and running, so a silent exit hides the cause.
+    const unavailable = this.stopping
+      ? 'Server stopped.'
+      : !registry?.get(sessionId)?.canUseTools
+        ? 'Requesting session cannot use tools.'
+        : this.choices.size >= MAX_VALIDATOR_CHOICES
+          ? 'Too many pending validator choices.'
+          : null
+    if (unavailable) {
+      this.cancelPreparedChoice(
+        view,
+        reason ? `${reason} ${unavailable}` : unavailable
+      )
       return
     }
+    if (!registry) return
     const timer = setTimeout(
       () => this.endChoice(view, 'Validator choice expired.'),
       CHOICE_TIMEOUT_MS
@@ -420,6 +431,15 @@ export class ArtifactValidationJobsService {
       return this.get(id)
     }
     const result = this.get(id)
+    if (
+      choice &&
+      choice.sessionId !== sessionId &&
+      result.state === 'prepared'
+    ) {
+      throw new ArtifactConflictError(
+        'Validation is awaiting a validator choice.'
+      )
+    }
     return choice?.sessionId === sessionId && result.state === 'prepared'
       ? {
           ...result,
@@ -504,20 +524,24 @@ export class ArtifactValidationJobsService {
     request: PendingValidatorChoice,
     reason: string
   ): void {
-    this.lifecycle.storage.catalog.transaction(() => {
+    const cancelled = this.lifecycle.storage.catalog.transaction(() => {
       const current = this.lifecycle.repository.validation(request.validationId)
       if (
-        current.state === 'prepared' &&
-        current.changeSetId === request.changeSetId &&
-        current.version === request.version
+        current.state !== 'prepared' ||
+        current.changeSetId !== request.changeSetId ||
+        current.version !== request.version
       ) {
-        this.lifecycle.repository.appendValidation({
-          ...current,
-          state: 'cancelled',
-          reason
-        })
+        return false
       }
+      this.lifecycle.repository.appendValidation({
+        ...current,
+        state: 'cancelled',
+        reason
+      })
+      return true
     })
+    // The requester is not registered yet, so listeners are told and nobody is woken.
+    if (cancelled) this.settled(request.validationId, false)
   }
 
   private clearChoice(id: string): void {
@@ -774,7 +798,7 @@ export class ArtifactValidationJobsService {
     cleanup?.()
     this.settled(id)
   }
-  cancel(id: string, reason = 'Cancelled by user.'): void {
+  cancel(id: string): void {
     this.clearChoice(id)
     this.trace(id, 'cancel')
     this.lifecycle.storage.catalog.transaction(() => {
@@ -783,7 +807,7 @@ export class ArtifactValidationJobsService {
       this.lifecycle.repository.appendValidation({
         ...value,
         state: 'cancelled',
-        reason,
+        reason: 'Cancelled by user.',
         ...this.metrics(id)
       })
       if (value.owner) this.lifecycle.repository.release(id, value.owner)

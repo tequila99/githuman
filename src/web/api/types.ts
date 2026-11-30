@@ -105,7 +105,10 @@ export type {
   ArtifactSearchResult
 } from '../../shared/artifacts/types.ts'
 
-export type { ArtifactSourceAnchor } from '../../shared/artifacts/types.ts'
+export type {
+  ArtifactSourceAnchor,
+  PendingValidatorChoice
+} from '../../shared/artifacts/types.ts'
 
 export type {
   ArtifactEvent,

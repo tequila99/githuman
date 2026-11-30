@@ -115,7 +115,10 @@ export async function artifactAgentRoutes(
     [
       'validations.get',
       checked(ArtifactToolSchemas['validations.get'], (p, a) => {
-        const result = storage.lifecycle.jobs.getForRequester(p.id, a.id)
+        const result = storage.lifecycle.jobs.getForRequester(
+          p.id,
+          artifactSessionId(a)
+        )
         storage.lifecycle.jobs.observe(p.id, a.id)
         return result
       })
