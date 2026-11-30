@@ -185,6 +185,12 @@ export default {
       resolutions: 'Resolutions',
       close: 'Close'
     },
+    validatorChoice: {
+      title: 'Choose a validator',
+      package: 'Package {id}, version {version}',
+      requester: 'Requested by {name}',
+      start: 'Start validation'
+    },
     actions: {
       empty: 'No pending requests.',
       version: 'Version {version}',

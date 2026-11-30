@@ -12,7 +12,8 @@ import type {
   ArtifactChangeSetSchema,
   ArtifactHistoricalChangeSetSchema,
   GraphIssueSchema,
-  ArtifactSourceAnchorSchema
+  ArtifactSourceAnchorSchema,
+  PendingValidatorChoiceSchema
 } from './schemas.ts'
 
 export type ArtifactValidationManifestArtifact = Static<
@@ -111,3 +112,5 @@ export type ArtifactExportFormat = Static<
 export type ArtifactValidationProgress = Static<
   typeof import('./schemas.ts').ArtifactValidationProgressSchema
 >
+
+export type PendingValidatorChoice = Static<typeof PendingValidatorChoiceSchema>

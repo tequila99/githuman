@@ -133,6 +133,7 @@ export class ArtifactLifecycleService {
   }
   attachTemplates(templates: AgentTemplateService): void {
     this.transitions.attachTemplates(templates)
+    this.jobs.attachTemplates(templates)
   }
 
   propose(

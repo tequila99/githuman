@@ -1,8 +1,10 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
-import type { TSchema, Static } from '@sinclair/typebox'
+import { Type, type TSchema, type Static } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
 import {
   ArtifactValidationInspectionSchema,
+  PendingValidatorChoiceSchema,
+  ValidatorChoiceDecisionBody,
   ArtifactActionInspectionSchema,
   ArtifactActionListSchema,
   ArtifactStoredChangeSetSchema,
@@ -67,6 +69,34 @@ export async function artifactActionRoutes(
       run
     )
   }
+  app.get(
+    '/api/artifact-validator-choices',
+    {
+      schema: {
+        tags: ['artifacts'],
+        summary: 'Read pending validator choices',
+        response: {
+          200: Type.Array(PendingValidatorChoiceSchema, {
+            description: 'Pending validator choices.'
+          }),
+          ...ERROR_RESPONSES
+        }
+      }
+    },
+    () => service.jobs.listChoices()
+  )
+  post(
+    '/api/artifact-validator-choices/:id',
+    ValidatorChoiceDecisionBody,
+    request =>
+      service.jobs.decideChoice(
+        request.params.id,
+        request.body.choice,
+        request.access?.device.status === 'device'
+          ? request.access.device.device.id
+          : undefined
+      )
+  )
   post('/api/artifact-change-sets', ArtifactChangeSetProposeBody, request =>
     service.propose(request.body, artifactUserActor(request))
   )

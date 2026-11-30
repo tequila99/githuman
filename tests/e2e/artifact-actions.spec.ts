@@ -84,3 +84,39 @@ test('a foreign Origin is refused as not local', async ({ request }) => {
   expect(response.status()).toBe(403)
   expect((await response.json()).message).toContain('not local')
 })
+
+test('validator choice shows the startup error and sends an explicit decision', async ({
+  page
+}) => {
+  let pending = true
+  let decision: unknown
+  const choice = {
+    id: fixture.validationId,
+    validationId: fixture.validationId,
+    changeSetId: fixture.changeSetId,
+    version: fixture.version,
+    sessionId: 'requesting-chat',
+    presetId: 'e2e-journal',
+    reason: 'The configured reasoning level is unavailable.',
+    expiresAt: Date.now() + 60_000
+  }
+  await page.route('**/api/artifact-validator-choices', route =>
+    route.fulfill({ json: pending ? [choice] : [] })
+  )
+  await page.route(`**/api/artifact-validator-choices/${choice.id}`, route => {
+    decision = route.request().postDataJSON()
+    pending = false
+    return route.fulfill({ json: { state: 'cancelled' } })
+  })
+  await page.goto('/')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Choose a validator')).toBeVisible()
+  await expect(dialog.getByText(choice.reason)).toBeVisible()
+  await expect(dialog.getByText('Requested by requesting-chat')).toBeVisible()
+  await expect(
+    dialog.getByRole('button', { name: 'Start validation' })
+  ).toBeEnabled()
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  expect(decision).toEqual({ choice: null })
+})
