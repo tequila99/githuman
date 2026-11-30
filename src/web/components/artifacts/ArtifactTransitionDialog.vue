@@ -5,14 +5,11 @@ import DialogHeader from '@/components/DialogHeader.vue'
 import DialogButton from '@/components/buttons/DialogButton.vue'
 import SaveButton from '@/components/buttons/SaveButton.vue'
 import { useArtifactTransitionPreview } from '@/composables/artifacts/use-artifact-transition-preview'
-import { errorMessage } from '@/utils/error-message'
-import { useAgentStore } from '@/stores/agent-store'
-import { useArtifactTransitionStore } from '@/stores/artifact-transition-store'
-import { useAgentTemplateStore } from '@/stores/agent-template-store'
-import { useDefaultValidator } from '@/composables/artifacts/use-default-validator'
-import AgentTemplatePicker from '@/components/agent/AgentTemplatePicker.vue'
+import { useTransitionSubmit } from '@/composables/artifacts/use-transition-submit'
+import { useTransitionValidator } from '@/composables/artifacts/use-transition-validator'
 import ArtifactTransitionConsequences from './ArtifactTransitionConsequences.vue'
 import ArtifactTransitionStatus from './ArtifactTransitionStatus.vue'
+import ArtifactTransitionValidatorFields from './ArtifactTransitionValidatorFields.vue'
 import type { Artifact } from '@/api/types'
 
 const props = withDefaults(
@@ -26,14 +23,20 @@ const props = withDefaults(
 )
 const open = defineModel<boolean>({ required: true })
 const { t } = useI18n()
-const agent = useAgentStore()
-const store = useArtifactTransitionStore()
-const templateStore = useAgentTemplateStore()
 const submitting = shallowRef(false)
+// The user opens the picker to replace the default validator.
+const changing = shallowRef(false)
+// The submit error is shared: the validator hides its picker only while it is empty.
 const submitError = shallowRef<string | null>(null)
-// The validator that the user picked by hand. A chosen template does not change it.
-const presetId = shallowRef<string | null>(null)
-const { templateId, loading: loadingDefault } = useDefaultValidator(open)
+const validator = useTransitionValidator(open, submitError)
+const {
+  templateId,
+  template,
+  presets,
+  shownPresetId,
+  defaultSelected,
+  loading: loadingDefault
+} = validator
 const {
   preview,
   loading,
@@ -47,10 +50,6 @@ const {
   open,
   submitting
 )
-const presets = computed(() => agent.presets)
-const template = computed(() => templateStore.byId(templateId.value))
-const shownPresetId = computed(() => template.value?.presetId ?? presetId.value)
-const error = computed(() => submitError.value ?? previewError.value)
 const canConfirm = computed(
   () =>
     Boolean(preview.value?.canConfirm) &&
@@ -59,61 +58,34 @@ const canConfirm = computed(
     !loadingDefault.value &&
     !submitting.value &&
     props.contentReady &&
-    presets.value.some(
-      item => item.id === shownPresetId.value && item.available
-    )
+    validator.presetAvailable.value
 )
-
-watch(
+const { confirm } = useTransitionSubmit({
+  artifactId: () => props.artifactId,
   open,
-  value => {
-    if (value) {
-      presetId.value = store.lastPreset()
-      submitError.value = null
-    }
-  },
-  { immediate: true }
-)
+  submitting,
+  preview,
+  canConfirm,
+  validator,
+  error: submitError
+})
+const error = computed(() => submitError.value ?? previewError.value)
+
+watch(open, isOpen => {
+  if (!isOpen) changing.value = false
+})
 
 // A body check that fails makes the shown consequences untrustworthy.
 watch(
   () => props.contentReady,
   ready => {
-    if (!ready && open.value && !submitting.value) {
-      open.value = false
-    }
+    if (!ready && open.value && !submitting.value) open.value = false
   }
 )
 
-function selectPreset(value: string) {
-  presetId.value = value
-  templateId.value = null
-}
 function refresh() {
   submitError.value = null
   void load()
-}
-async function confirm() {
-  if (!canConfirm.value || !preview.value || !shownPresetId.value) return
-  const current = template.value
-  const choice = current
-    ? { templateId: current.id, templateRevision: current.revision }
-    : { presetId: shownPresetId.value }
-  submitting.value = true
-  submitError.value = null
-  try {
-    await store.begin(props.artifactId, preview.value.previewId, choice)
-    open.value = false
-  } catch (cause) {
-    submitError.value = errorMessage(cause)
-    if (current) {
-      // The template may be changed or deleted: read the list again so the user can fix it.
-      await templateStore.load()
-      if (!templateStore.byId(current.id)) templateId.value = null
-    }
-  } finally {
-    submitting.value = false
-  }
 }
 </script>
 
@@ -135,37 +107,32 @@ async function confirm() {
           :error="error"
         />
       </q-card-section>
-      <q-card-section class="q-pt-none">
-        <AgentTemplatePicker
-          v-model="templateId"
-          class="q-mb-md"
-          :label="t('artifacts.transition.template')"
+      <q-card-section
+        v-if="!loadingDefault && defaultSelected && !changing"
+        class="q-pt-none row items-center"
+      >
+        <div class="col">
+          {{
+            t('artifacts.transition.validatorSelected', {
+              name: template?.name
+            })
+          }}
+        </div>
+        <DialogButton
+          :label="t('artifacts.transition.validatorChange')"
           :disable="submitting"
+          @click="changing = true"
         />
-        <q-select
-          :model-value="shownPresetId"
-          dense
-          outlined
-          emit-value
-          map-options
-          option-value="id"
-          option-label="title"
-          :disable="template !== null"
-          :option-disable="item => !item.available"
-          :options="presets"
-          :label="t('artifacts.transition.validator')"
-          :hint="
-            template !== null
-              ? t('artifacts.transition.validatorFromTemplate')
-              : t('artifacts.transition.validatorHint')
-          "
-          @update:model-value="selectPreset"
+      </q-card-section>
+      <q-card-section v-else-if="!loadingDefault" class="q-pt-none">
+        <ArtifactTransitionValidatorFields
+          v-model:template-id="templateId"
+          :presets="presets"
+          :preset-id="shownPresetId"
+          :from-template="template !== null"
+          :disable="submitting"
+          @select-preset="validator.selectPreset"
         />
-        <div
-          v-if="!presets.some(item => item.available)"
-          class="text-negative q-mt-sm"
-          >{{ t('artifacts.transition.validatorNone') }}</div
-        >
       </q-card-section>
       <q-card-actions align="right">
         <DialogButton

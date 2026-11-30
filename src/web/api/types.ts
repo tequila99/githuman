@@ -55,8 +55,11 @@ export {
   AGENT_TEMPLATE_MODEL_MAX,
   AGENT_TEMPLATE_LEVEL_MAX,
   MAX_AGENT_TEMPLATES,
-  DEFAULT_AGENT_LEVELS
+  DEFAULT_AGENT_LEVELS,
+  AGENT_TEMPLATE_ROLES,
+  DEFAULT_VALIDATOR_ROLE
 } from '../../shared/agent-templates/constants.ts'
+export type { AgentTemplateRole } from '../../shared/agent-templates/constants.ts'
 export type {
   AgentPresetInfo,
   AgentSessionStatus,

@@ -12,6 +12,7 @@ function template(id: string, revision = 1, name = id): AgentTemplate {
     presetId: 'pi',
     modelId: 'anthropic/claude',
     level: 'high',
+    roles: [],
     isDefaultValidator: false,
     createdAt: '2026-11-27T00:00:00.000Z',
     updatedAt: '2026-11-27T00:00:00.000Z'
@@ -130,13 +131,24 @@ test('an older list read does not erase a template that a create added', async (
 })
 
 test('saving a new default refreshes the flag and revision of the previous default', async () => {
-  const previous = { ...template('old'), isDefaultValidator: true }
-  const selected = { ...template('new', 2), isDefaultValidator: true }
+  const previous = {
+    ...template('old'),
+    roles: ['DEFAULT_VALIDATOR'] as AgentTemplate['roles'],
+    isDefaultValidator: true
+  }
+  const selected = {
+    ...template('new', 2),
+    roles: ['DEFAULT_VALIDATOR'] as AgentTemplate['roles'],
+    isDefaultValidator: true
+  }
   globalThis.fetch = async (_input, init) =>
     json(
       init?.method === 'PUT'
         ? selected
-        : [{ ...previous, isDefaultValidator: false, revision: 2 }, selected]
+        : [
+            { ...previous, roles: [], isDefaultValidator: false, revision: 2 },
+            selected
+          ]
     )
   const store = useAgentTemplateStore()
   store.templates = [previous, template('new')]
@@ -153,12 +165,20 @@ test('saving a new default refreshes the flag and revision of the previous defau
 })
 
 test('a failed list refresh cannot restore the former default after a successful update', async () => {
-  const selected = { ...template('new', 2), isDefaultValidator: true }
+  const selected = {
+    ...template('new', 2),
+    roles: ['DEFAULT_VALIDATOR'] as AgentTemplate['roles'],
+    isDefaultValidator: true
+  }
   globalThis.fetch = async (_input, init) =>
     init?.method === 'PUT' ? json(selected) : json({ message: 'offline' }, 500)
   const store = useAgentTemplateStore()
   store.templates = [
-    { ...template('old'), isDefaultValidator: true },
+    {
+      ...template('old'),
+      roles: ['DEFAULT_VALIDATOR'] as AgentTemplate['roles'],
+      isDefaultValidator: true
+    },
     template('new')
   ]
   await store.update('new', 1, {
@@ -171,4 +191,42 @@ test('a failed list refresh cannot restore the former default after a successful
   assert.equal(store.byId('old')?.isDefaultValidator, false)
   assert.equal(store.byId('new')?.isDefaultValidator, true)
   assert.equal(store.error, 'offline')
+})
+
+test('deleting the default validator with a replacement moves the flag', async () => {
+  const calls: string[] = []
+  globalThis.fetch = async (input, init) => {
+    const method = init?.method ?? 'GET'
+    calls.push(`${method} ${typeof input === 'string' ? input : ''}`)
+    if (method === 'DELETE') return new Response(null, { status: 204 })
+    return json([
+      {
+        ...template('b', 3),
+        roles: ['DEFAULT_VALIDATOR'] as AgentTemplate['roles'],
+        isDefaultValidator: true
+      }
+    ])
+  }
+  const store = useAgentTemplateStore()
+  store.templates = [
+    {
+      ...template('a', 2),
+      roles: ['DEFAULT_VALIDATOR'] as AgentTemplate['roles'],
+      isDefaultValidator: true
+    },
+    template('b', 2)
+  ]
+  await store.remove('a', 2, template('b', 2))
+  assert.match(
+    calls[0] ?? '',
+    /DELETE .*\/a\?expectedRevision=2&replacementId=b&replacementRevision=2$/
+  )
+  assert.deepEqual(
+    store.templates.map(item => [
+      item.id,
+      item.revision,
+      item.isDefaultValidator
+    ]),
+    [['b', 3, true]]
+  )
 })

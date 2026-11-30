@@ -22,6 +22,7 @@ import { useTerminalStore } from '@/stores/terminal-store'
 import { useAgentStore } from '@/stores/agent-store'
 import { AGENT_ICON } from '@/utils/agent-icon'
 import { NAV_BREAKPOINT } from '@/composables/use-nav-drawer'
+import AgentTemplateMenu from '@/components/agent/AgentTemplateMenu.vue'
 import AgentChatStatusDot from '@/components/agent/AgentChatStatusDot.vue'
 import DevicesDialog from '@/components/devices/DevicesDialog.vue'
 import { useAccessStore } from '@/stores/access-store'
@@ -121,6 +122,7 @@ const { version } = storeToRefs(appInfo)
           <q-item-section>{{ t('windows.preview') }}</q-item-section>
         </q-item>
 
+        <AgentTemplateMenu v-if="agentEnabled" />
         <q-expansion-item
           v-if="agentEnabled"
           v-model="chatsOpen"
@@ -156,7 +158,9 @@ const { version } = storeToRefs(appInfo)
                 <AgentChatStatusDot :entry="entry" />
               </q-item-section>
               <q-item-section>
-                <q-item-label lines="1">{{ entry.info.name }}</q-item-label>
+                <q-item-label lines="1" class="agent-menu__chat-name">{{
+                  entry.info.name
+                }}</q-item-label>
               </q-item-section>
             </q-item>
             <q-item v-if="agentStore.list.length === 0" dense>
@@ -200,6 +204,9 @@ const { version } = storeToRefs(appInfo)
 <style scoped>
 .agent-menu__chats {
   padding: 4px 0 8px;
+}
+.agent-menu__chat-name {
+  font-family: var(--font-agent);
 }
 .agent-menu__dot {
   min-width: 28px;

@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { applyAgentTemplateMigrations } from '../../../src/server/db/agent-template-migrations.ts'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
+import { AgentTemplateInputError } from '../../../src/server/errors/agents.ts'
 import { AgentTemplateService } from '../../../src/server/services/agent-template.service.ts'
 import { MAX_AGENT_TEMPLATES } from '../../../src/shared/agent-templates/constants.ts'
 import type { AgentPresetInfo } from '../../../src/shared/agents/types.ts'
@@ -250,10 +252,105 @@ test('deleting the default clears it and does not affect another repository', ()
   assert.equal(
     db
       .prepare(
-        'SELECT is_default_validator FROM agent_launch_templates WHERE id=?'
+        'SELECT COUNT(*) AS count FROM agent_launch_template_roles WHERE template_id=?'
       )
-      .get(first.id)?.is_default_validator,
+      .get(first.id)?.count,
     0
   )
   assert.equal(other.get(otherDefault.id).isDefaultValidator, true)
+})
+
+test('deleting a default validator transfers the flag and rolls back on a stale replacement', () => {
+  const { service } = setup()
+  const previous = service.create({
+    ...input('Previous'),
+    isDefaultValidator: true
+  })
+  const replacement = service.create(input('Replacement'))
+
+  assert.throws(
+    () =>
+      service.remove(
+        previous.id,
+        previous.revision,
+        replacement.id,
+        replacement.revision + 1
+      ),
+    { code: 'GHT_AGENT_TEMPLATE_REVISION' }
+  )
+  assert.deepEqual(service.get(previous.id), previous)
+  assert.deepEqual(service.get(replacement.id), replacement)
+
+  service.remove(
+    previous.id,
+    previous.revision,
+    replacement.id,
+    replacement.revision
+  )
+  const remaining = service.list()
+  assert.equal(remaining.length, 1)
+  assert.equal(remaining[0]?.id, replacement.id)
+  assert.equal(remaining[0]?.revision, replacement.revision + 1)
+  assert.equal(remaining[0]?.isDefaultValidator, true)
+})
+
+test('a bad replacement is refused and nothing is deleted', () => {
+  const { service } = setup()
+  const previous = service.create({
+    ...input('Previous'),
+    isDefaultValidator: true
+  })
+  const other = service.create(input('Other'))
+  const gone = service.create(input('Gone'))
+  service.remove(gone.id, gone.revision)
+  const refused = (...args: [string, number, string?, number?]) =>
+    assert.throws(() => service.remove(...args), {
+      code: 'GHT_AGENT_TEMPLATE_INVALID'
+    })
+
+  refused(previous.id, previous.revision, other.id)
+  refused(previous.id, previous.revision, previous.id, previous.revision)
+  refused(other.id, other.revision, previous.id, previous.revision)
+  assert.throws(
+    () =>
+      service.remove(previous.id, previous.revision, gone.id, gone.revision),
+    { code: 'GHT_AGENT_TEMPLATE_NOT_FOUND' }
+  )
+  assert.deepEqual(service.get(previous.id), previous)
+  assert.deepEqual(service.get(other.id), other)
+})
+
+test('the legacy default migrates once, and clearing it survives migration replay', () => {
+  const { db, service } = setup()
+  const template = service.create(input('Legacy'))
+  db.exec(`
+    DROP TABLE agent_launch_template_roles;
+    ALTER TABLE agent_launch_templates ADD COLUMN is_default_validator INTEGER NOT NULL DEFAULT 0;
+    CREATE UNIQUE INDEX agent_launch_template_default_validator
+      ON agent_launch_templates(is_default_validator)
+      WHERE is_default_validator=1 AND deleted_at IS NULL;
+    UPDATE agent_launch_templates SET is_default_validator=1;
+  `)
+  applyAgentTemplateMigrations(db)
+  assert.deepEqual(service.get(template.id).roles, ['DEFAULT_VALIDATOR'])
+  const cleared = service.update(template.id, template.revision, {
+    ...input('Legacy'),
+    roles: []
+  })
+  applyAgentTemplateMigrations(db)
+  assert.deepEqual(service.get(template.id), cleared)
+  assert.deepEqual(cleared.roles, [])
+})
+
+test('contradicting roles and isDefaultValidator are rejected', () => {
+  const { service } = setup()
+  assert.throws(
+    () =>
+      service.create({
+        ...input('Conflict'),
+        roles: [],
+        isDefaultValidator: true
+      }),
+    AgentTemplateInputError
+  )
 })

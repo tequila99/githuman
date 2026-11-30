@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { toRef, watch } from 'vue'
+import { computed, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { AgentTemplate } from '@/api/types'
+import type { AgentConfigOption, AgentTemplate } from '@/api/types'
 import { useAgentTemplateCapabilities } from '@/composables/use-agent-template-capabilities'
+
+import AgentConfigButton from './AgentConfigButton.vue'
+import AgentPresetSelect from './AgentPresetSelect.vue'
 
 const props = defineProps<{ open: boolean; template: AgentTemplate | null }>()
 const presetId = defineModel<string | null>('presetId', { required: true })
@@ -14,12 +17,10 @@ const {
   presetOptions,
   state,
   models,
-  shownModelOptions,
+  modelChoices,
   levels,
-  lastRead,
   onPresetChange,
   onModelChange,
-  filterModels,
   loadModels
 } = useAgentTemplateCapabilities(
   toRef(props, 'open'),
@@ -28,6 +29,35 @@ const {
   modelId,
   level
 )
+const modelOption = computed<AgentConfigOption>(() => ({
+  id: 'model',
+  name: t('agent.templates.model'),
+  type: 'select',
+  currentValue: modelId.value ?? '',
+  options: modelChoices.value.map(({ value, label }) => ({
+    value,
+    name: label
+  }))
+}))
+const levelOption = computed<AgentConfigOption>(() => ({
+  id: 'thought_level',
+  name: t('agent.templates.level'),
+  type: 'select',
+  currentValue: level.value ?? '',
+  options: levels.value.options.map(({ value, label }) => ({
+    value,
+    name: label
+  }))
+}))
+function selectPreset(value: string | null) {
+  if (value !== null) onPresetChange(value)
+}
+function selectModel(value: string | boolean) {
+  if (typeof value === 'string') onModelChange(value)
+}
+function selectLevel(value: string | boolean) {
+  if (typeof value === 'string') level.value = value
+}
 watch(
   () => levels.value.state,
   levelState => {
@@ -38,85 +68,74 @@ watch(
 </script>
 
 <template>
-  <q-select
+  <AgentPresetSelect
     :model-value="presetId"
-    dense
-    outlined
-    emit-value
-    map-options
-    :label="t('agent.newChat.agent')"
     :options="presetOptions"
-    @update:model-value="onPresetChange"
+    show-refresh
+    :refreshing="state?.refreshing ?? false"
+    @update:model-value="selectPreset"
+    @refresh="loadModels"
   />
-  <div class="row no-wrap items-start q-gutter-x-sm">
-    <q-select
-      class="col"
-      :model-value="modelId"
-      dense
-      outlined
-      use-input
-      hide-selected
-      fill-input
-      input-debounce="0"
-      emit-value
-      map-options
-      option-value="value"
-      option-label="label"
-      :label="t('agent.templates.model')"
-      :options="shownModelOptions"
-      :loading="state?.loading || state?.refreshing"
-      :hint="
-        models.length === 0
-          ? t('agent.templates.noModels')
-          : lastRead
-            ? t('agent.templates.modelsRead', {
-                time: new Date(lastRead).toLocaleString()
-              })
-            : undefined
-      "
-      @filter="filterModels"
-      @update:model-value="onModelChange"
-    />
-    <q-btn
-      no-caps
-      outline
-      dense
-      padding="6px 12px"
-      :loading="state?.refreshing"
-      :disable="!presetId || state?.refreshing"
-      :label="t('agent.templates.loadModels')"
-      @click="loadModels"
-    >
-      <q-tooltip>{{ t('agent.templates.loadModelsHint') }}</q-tooltip>
-    </q-btn>
+  <div
+    v-if="state?.loading || state?.refreshing || models.length === 0"
+    class="text-caption text-grey-6"
+    role="status"
+  >
+    {{
+      state?.loading || state?.refreshing
+        ? t('agent.templates.loadingModels')
+        : t('agent.templates.noModels')
+    }}
+  </div>
+  <div
+    v-else-if="levels.state === 'unknown' && modelId !== null"
+    class="text-caption text-grey-6"
+    role="status"
+  >
+    {{ t('agent.templates.levelUnknown') }}
   </div>
   <div v-if="state?.error" role="alert" class="text-negative text-caption">{{
     state.error
   }}</div>
-  <q-select
-    v-model="level"
-    dense
-    outlined
-    emit-value
-    map-options
-    option-value="value"
-    option-label="label"
-    :disable="levels.state === 'none'"
-    :label="t('agent.templates.level')"
-    :options="levels.options"
-    :hint="
-      levels.state === 'unknown' && modelId !== null
-        ? t('agent.templates.levelUnknown')
-        : undefined
-    "
-  />
+  <div class="launch-options">
+    <div class="column items-start">
+      <div class="text-caption text-grey-6">{{
+        t('agent.templates.model')
+      }}</div>
+      <AgentConfigButton
+        class="launch-options__button"
+        :option="modelOption"
+        :disabled="modelChoices.length === 0"
+        @select="selectModel"
+      />
+    </div>
+    <div class="column items-start">
+      <div class="text-caption text-grey-6">{{
+        t('agent.templates.level')
+      }}</div>
+      <AgentConfigButton
+        class="launch-options__button"
+        :option="levelOption"
+        :disabled="modelId === null || levels.state === 'none'"
+        @select="selectLevel"
+      />
+    </div>
+  </div>
   <div
     v-if="levels.state === 'none' && modelId !== null"
     role="alert"
     class="text-negative text-caption"
     >{{ t('agent.templates.levelNone') }}</div
   >
-  <div class="text-caption text-grey-6">{{
-    t('agent.templates.checkedAtLaunch')
-  }}</div>
 </template>
+
+<style scoped>
+.launch-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.launch-options .launch-options__button {
+  max-width: 100%;
+}
+</style>
