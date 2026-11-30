@@ -1389,3 +1389,65 @@ export const ArtifactMetadataExportSchema = Type.Object(
       'Consistent artifact metadata and complete history export, streamed in bounded pages.'
   }
 )
+
+export const PendingValidatorChoiceSchema = Type.Object(
+  {
+    id: ArtifactParams.properties.id,
+    validationId: ArtifactParams.properties.id,
+    changeSetId: ArtifactParams.properties.id,
+    version: Type.Integer({ description: 'Change set version.' }),
+    sessionId: Type.String({ description: 'Requesting agent session ID.' }),
+    presetId: Nullable(
+      Type.String({ description: 'Suggested available preset ID.' })
+    ),
+    reason: Nullable(
+      Type.String({ description: 'Default validator startup error.' })
+    ),
+    expiresAt: Type.Number({
+      description: 'Decision deadline in milliseconds since the epoch.'
+    })
+  },
+  { description: 'A one-time request to choose a validator.' }
+)
+
+export const ValidatorChoiceDecisionBody = Type.Object(
+  {
+    choice: Nullable(
+      Type.Union(
+        [
+          Type.Object(
+            {
+              presetId: Type.String({
+                minLength: 1,
+                maxLength: 100,
+                description: 'Selected preset ID.'
+              })
+            },
+            {
+              additionalProperties: false,
+              description: 'Choose an agent preset.'
+            }
+          ),
+          Type.Object(
+            {
+              templateId: ArtifactParams.properties.id,
+              templateRevision: Type.Integer({
+                minimum: 1,
+                description: 'Selected template revision.'
+              })
+            },
+            {
+              additionalProperties: false,
+              description: 'Choose a saved launch template.'
+            }
+          )
+        ],
+        { description: 'One-time validator choice. Null cancels the request.' }
+      )
+    )
+  },
+  {
+    additionalProperties: false,
+    description: 'Confirm or cancel the validator choice.'
+  }
+)

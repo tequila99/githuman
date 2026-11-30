@@ -10,7 +10,6 @@ import {
   ArtifactChangeSetProposeBody,
   ArtifactChangeSetSchema,
   ArtifactValidationPrepareBody,
-  ArtifactValidationStartBody,
   ArtifactValidationSubmitBody,
   ArtifactValidationReadBody,
   ArtifactValidationReportBody,
@@ -51,7 +50,18 @@ export const ArtifactToolSchemas = {
   ),
   'validations.prepare': ArtifactValidationPrepareBody,
   'validations.start': Type.Object(
-    { ...ArtifactParams.properties, ...ArtifactValidationStartBody.properties },
+    {
+      ...ArtifactParams.properties,
+      presetId: Type.Optional(
+        Type.String({
+          minLength: 1,
+          maxLength: 100,
+          deprecated: true,
+          description:
+            'Legacy dialog preselection when no default validator is assigned.'
+        })
+      )
+    },
     {
       additionalProperties: false,
       description: 'Start a separate bounded validator.'

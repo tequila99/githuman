@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { FastifyInstance } from 'fastify'
+import type { AgentPreset } from '../../../src/shared/agents/types.ts'
 import { buildApp } from '../../../src/server/app.ts'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
 import { ArtifactStorageService } from '../../../src/server/services/artifact-storage.service.ts'
@@ -66,20 +67,22 @@ function setup(
   t: TestContext,
   now?: () => number,
   allowedHosts?: string[],
-  preset = PRESET
+  preset = PRESET,
+  presets: AgentPreset[] = [preset]
 ) {
   const root = mkdtempSync(join(tmpdir(), 'ght-http-mcp-'))
   const db = createTestDatabase()
   const storage = new ArtifactStorageService({
     db,
     repositoryPath: root,
-    prefix: 'ght-'
+    prefix: 'ght-',
+    now
   })
   const app = buildApp({
     repositoryPath: root,
     db,
     artifacts: storage,
-    agentPresets: [preset],
+    agentPresets: presets,
     allowedHosts,
     now
   })
@@ -1026,3 +1029,178 @@ test('MCP reads an exact persisted session journal without a selected task', asy
   })
   assert.equal(wrongStore.statusCode, 400)
 })
+
+test(
+  'MCP validator choice is explicit, idempotent and cancellable',
+  { timeout: 30_000 },
+  async t => {
+    let now = Date.now()
+    const { app, storage } = setup(t, () => now, undefined, PRESET, [
+      PRESET,
+      {
+        ...PRESET,
+        id: 'templated',
+        args: [join(import.meta.dirname, '../fixtures/fake-acp-agent.ts')],
+        env: { FAKE_LEVELS: 'low,medium,high' }
+      }
+    ])
+    const { authorization, sessionId } = await startSession(app)
+    const [artifact] = storage.list().items
+    const proposal = storage.lifecycle.propose(
+      {
+        requestId: 'validator-choice-proposal',
+        changeSet: {
+          storeId: storage.storeId,
+          command: 'archive',
+          subjectIds: [artifact.id],
+          expectedVersions: [
+            { id: artifact.id, version: artifact.metadataVersion }
+          ],
+          relationChanges: [],
+          targetStatuses: [{ artifactId: artifact.id, status: 'archived' }],
+          supplementDispositions: [],
+          reason: 'Validator selection test'
+        }
+      },
+      { kind: 'user', id: 'local' }
+    )
+    const bridge = (operation: string, payload: object) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/agent/artifacts/${operation}`,
+        headers: { authorization },
+        payload
+      })
+    const decide = (id: string, choice: { presetId: string } | null) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/artifact-validator-choices/${id}`,
+        payload: { choice }
+      })
+
+    const first = storage.lifecycle.prepare(proposal.id, proposal.version)
+    const requested = await bridge('validations.start', {
+      id: first.id,
+      presetId: 'fake'
+    })
+    assert.equal(requested.statusCode, 200, requested.body)
+    assert.equal(requested.json().state, 'awaiting_selection')
+    assert.equal(requested.json().validatorSessionId, null)
+    const repeated = await bridge('validations.start', { id: first.id })
+    assert.equal(repeated.json().choiceId, requested.json().choiceId)
+    const list = await app.inject('/api/artifact-validator-choices')
+    assert.equal(list.statusCode, 200, list.body)
+    const [choice] = list.json()
+    assert.equal(choice.id, requested.json().choiceId)
+    assert.equal(choice.presetId, 'fake')
+    assert.equal(choice.sessionId, sessionId)
+    const cancelled = await decide(choice.id, null)
+    assert.equal(cancelled.statusCode, 200, cancelled.body)
+    assert.equal(
+      (await bridge('validations.get', { id: first.id })).json().state,
+      'cancelled'
+    )
+    assert.equal(
+      (await decide(choice.id, { presetId: 'fake' })).statusCode,
+      409
+    )
+
+    const second = storage.lifecycle.prepare(proposal.id, proposal.version)
+    const pending = await bridge('validations.start', { id: second.id })
+    assert.equal(pending.json().state, 'awaiting_selection')
+    const started = await decide(pending.json().choiceId, { presetId: 'fake' })
+    assert.equal(started.statusCode, 200, started.body)
+    assert.equal(started.json().state, 'running')
+    assert.ok(started.json().validatorSessionId)
+    assert.equal(
+      (await decide(pending.json().choiceId, { presetId: 'fake' })).statusCode,
+      409
+    )
+    storage.lifecycle.jobs.cancel(second.id)
+
+    const expiring = storage.lifecycle.prepare(proposal.id, proposal.version)
+    const expiration = await bridge('validations.start', {
+      id: expiring.id,
+      presetId: 'unknown'
+    })
+    assert.equal(expiration.json().state, 'awaiting_selection')
+    assert.equal(
+      (await app.inject('/api/artifact-validator-choices')).json()[0].presetId,
+      null
+    )
+    now = expiration.json().expiresAt
+    const expired = await bridge('validations.get', { id: expiring.id })
+    assert.equal(expired.json().state, 'cancelled')
+    assert.match(expired.json().reason, /expired/)
+    assert.equal(
+      (await decide(expiration.json().choiceId, { presetId: 'fake' }))
+        .statusCode,
+      409
+    )
+
+    const setDefault = (modelId: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/agent/templates',
+        payload: {
+          name: modelId,
+          presetId: 'templated',
+          modelId,
+          level: 'high',
+          roles: ['DEFAULT_VALIDATOR']
+        }
+      })
+    const broken = await setDefault('missing-model')
+    assert.equal(broken.statusCode, 201, broken.body)
+    const failed = storage.lifecycle.prepare(proposal.id, proposal.version)
+    const starting = await bridge('validations.start', {
+      id: failed.id,
+      presetId: 'fake'
+    })
+    assert.equal(starting.json().state, 'running', starting.body)
+    const until = Date.now() + 10_000
+    let status = await bridge('validations.get', { id: failed.id })
+    while (status.json().state === 'running' && Date.now() < until) {
+      await delay(20)
+      status = await bridge('validations.get', { id: failed.id })
+    }
+    assert.equal(status.json().state, 'awaiting_selection', status.body)
+    assert.match(status.json().reason, /missing-model/)
+    const choices = (await app.inject('/api/artifact-validator-choices')).json()
+    assert.equal(choices[0].presetId, null)
+    assert.equal((await decide(status.json().choiceId, null)).statusCode, 200)
+
+    const assigned = await setDefault('m2')
+    assert.equal(assigned.statusCode, 201, assigned.body)
+    storage.lifecycle.jobs.setDebug(() => {})
+    for (const legacy of [{}, { presetId: 'fake' }]) {
+      const prepared = storage.lifecycle.prepare(proposal.id, proposal.version)
+      const response = await bridge('validations.start', {
+        id: prepared.id,
+        ...legacy
+      })
+      assert.equal(response.json().state, 'running', response.body)
+      const validatorId = response.json().validatorSessionId
+      const deadline = Date.now() + 10_000
+      let validator = (
+        await app.inject(`/api/agent/sessions/${validatorId}`)
+      ).json()
+      while (validator.status === 'starting' && Date.now() < deadline) {
+        await delay(20)
+        validator = (
+          await app.inject(`/api/agent/sessions/${validatorId}`)
+        ).json()
+      }
+      assert.equal(validator.presetId, 'templated')
+      assert.ok(
+        ['ready', 'busy'].includes(validator.status),
+        JSON.stringify(validator)
+      )
+      assert.deepEqual(
+        (await app.inject('/api/artifact-validator-choices')).json(),
+        []
+      )
+      storage.lifecycle.jobs.cancel(prepared.id)
+    }
+  }
+)
