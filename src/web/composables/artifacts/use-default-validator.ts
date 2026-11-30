@@ -1,4 +1,5 @@
 import { computed, ref, watch, type Ref } from 'vue'
+import { DEFAULT_VALIDATOR_ROLE } from '@/api/types'
 import { useAgentTemplateStore } from '@/stores/agent-template-store'
 
 /** A default is only an initial choice; a late read must not replace user input. */
@@ -6,6 +7,7 @@ export function useDefaultValidator(open: Ref<boolean>) {
   const store = useAgentTemplateStore()
   const selected = ref<string | null>(null)
   const loading = ref(false)
+  const defaultId = ref<string | null>(null)
   let generation = 0
   let edited = false
   const templateId = computed({
@@ -19,6 +21,7 @@ export function useDefaultValidator(open: Ref<boolean>) {
     open,
     async isOpen => {
       const current = ++generation
+      defaultId.value = null
       if (!isOpen) {
         loading.value = false
         return
@@ -28,9 +31,12 @@ export function useDefaultValidator(open: Ref<boolean>) {
       loading.value = true
       try {
         await store.load()
-        if (current === generation && !edited) {
-          selected.value =
-            store.templates.find(item => item.isDefaultValidator)?.id ?? null
+        if (current === generation && !edited && !store.error) {
+          defaultId.value =
+            store.templates.find(item =>
+              item.roles.includes(DEFAULT_VALIDATOR_ROLE)
+            )?.id ?? null
+          selected.value = defaultId.value
         }
       } finally {
         if (current === generation) loading.value = false
@@ -38,5 +44,5 @@ export function useDefaultValidator(open: Ref<boolean>) {
     },
     { immediate: true }
   )
-  return { templateId, loading }
+  return { templateId, defaultId, loading }
 }

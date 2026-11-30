@@ -20,8 +20,13 @@ ChangeSet: сервер проверяет предполагаемое пост
    `metadataVersion`. При `missing_expected_version` или `stale_version`
    предпросмотр повторяется.
 3. `validations.prepare({changeSetId,version})` фиксирует manifest и возвращает
-   validation ID. `validations.start({id,presetId})` запускает отдельную ACP-сессию
-   выбранного серверного пресета.
+   validation ID. `validations.start({id})` запускает шаблон с ролью
+   `DEFAULT_VALIDATOR` с сохранённой моделью и уровнем рассуждений.
+   При отсутствии назначения или ошибке запуска сервер возвращает
+   `awaiting_selection` и открывает диалог разового выбора. Устаревший
+   `presetId` предвыбирает доступный пресет при отсутствии назначения.
+   Вызывайте `validations.get` до завершения ожидания или проверки.
+   Отмена и истечение срока возвращают `cancelled` с причиной.
 4. Валидатор читает все страницы `validations.manifest({id,limit,cursor})`, затем
    вызывает `validations.read_next({id})`, пока `remaining` не станет 0. Сервер
    сам выдаёт следующие непрочитанные тексты в порядке манифеста, до 24 KiB за

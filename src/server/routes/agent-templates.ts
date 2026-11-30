@@ -113,7 +113,14 @@ export async function agentTemplateRoutes(
       }
     },
     async (request, reply) => {
-      templates.remove(request.params.id, request.query.expectedRevision)
+      const { expectedRevision, replacementId, replacementRevision } =
+        request.query
+      templates.remove(
+        request.params.id,
+        expectedRevision,
+        replacementId,
+        replacementRevision
+      )
       return reply.code(204).send(null)
     }
   )

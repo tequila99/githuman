@@ -83,7 +83,7 @@ for (const change of ['preset', 'reopen'] as const) {
   })
 }
 
-test('model changes use its own levels and filtering is reset when reopened', async t => {
+test('model changes use their own levels and reopening shows the full catalog', async t => {
   const { state, store, open, model, level } = mount(t)
   store.entries.set('a', {
     loading: false,
@@ -106,8 +106,6 @@ test('model changes use its own levels and filtering is reset when reopened', as
       ]
     }
   })
-  state.filterModels('beta', update => update())
-  assert.equal(state.shownModelOptions.value.length, 1)
   state.onModelChange('b-model')
   assert.equal(model.value, 'b-model')
   assert.equal(level.value, 'low')
@@ -115,5 +113,5 @@ test('model changes use its own levels and filtering is reset when reopened', as
   await nextTick()
   open.value = true
   await nextTick()
-  assert.equal(state.shownModelOptions.value.length, 2)
+  assert.equal(state.modelChoices.value.length, 2)
 })

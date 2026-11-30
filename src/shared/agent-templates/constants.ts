@@ -18,3 +18,11 @@ export const AGENT_LEVEL_CATEGORY = 'thought_level'
 
 /** Levels the form suggests when the agent lists none. */
 export const DEFAULT_AGENT_LEVELS = ['low', 'medium', 'high'] as const
+
+/** Service roles that a launch template can own. */
+export const AGENT_TEMPLATE_ROLES = ['DEFAULT_VALIDATOR'] as const
+
+export type AgentTemplateRole = (typeof AGENT_TEMPLATE_ROLES)[number]
+
+/** The role that artifact validation selects first. */
+export const DEFAULT_VALIDATOR_ROLE: AgentTemplateRole = 'DEFAULT_VALIDATOR'

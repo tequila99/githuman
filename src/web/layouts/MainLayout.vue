@@ -18,6 +18,7 @@ import { useAgentStore } from '@/stores/agent-store'
 import { useNavDrawer } from '@/composables/use-nav-drawer'
 import AgentSidebar from '@/components/agent/AgentSidebar.vue'
 import MainHeader from '@/components/MainHeader.vue'
+import ArtifactValidatorChoiceDialog from '@/components/artifacts/ArtifactValidatorChoiceDialog.vue'
 import ArtifactActionsDialog from '@/components/artifacts/ArtifactActionsDialog.vue'
 import { useArtifactActions } from '@/composables/artifacts/use-artifact-actions'
 import MainMenu from '@/components/MainMenu.vue'
@@ -114,6 +115,7 @@ const {
       :error="artifactActions.error.value"
       @retry="artifactActions.retry"
     />
+    <ArtifactValidatorChoiceDialog v-if="agentEnabled" />
     <MainMenu v-model="leftDrawerOpen" />
     <AgentSidebar v-if="agentEnabled" />
     <DeviceRequestDialog v-if="isLocal" />

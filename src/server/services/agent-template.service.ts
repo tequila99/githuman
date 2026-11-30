@@ -4,6 +4,7 @@ import {
   AGENT_TEMPLATE_LEVEL_MAX,
   AGENT_TEMPLATE_MODEL_MAX,
   AGENT_TEMPLATE_NAME_MAX,
+  DEFAULT_VALIDATOR_ROLE,
   MAX_AGENT_TEMPLATES
 } from '../../shared/agent-templates/constants.ts'
 import {
@@ -74,10 +75,8 @@ export class AgentTemplateService {
           `At most ${MAX_AGENT_TEMPLATES} templates can exist in one repository. Delete one first.`
         )
       }
-      if (values.isDefaultValidator) {
-        this.#repository.clearDefaultValidator(id, this.#now().toISOString())
-      }
       this.#insert(id, values)
+      this.#repository.replaceRoles(id, values.roles, this.#now().toISOString())
     })
     return this.get(id)
   }
@@ -90,10 +89,15 @@ export class AgentTemplateService {
     const values = this.#values(input)
     withSavepoint(this.#db, () => {
       this.#assertRevision(id, expectedRevision)
-      values.isDefaultValidator =
-        input.isDefaultValidator ?? this.get(id).isDefaultValidator
-      if (values.isDefaultValidator) {
-        this.#repository.clearDefaultValidator(id, this.#now().toISOString())
+      const previous = this.get(id).roles
+      if (input.roles === undefined) {
+        values.roles =
+          input.isDefaultValidator === undefined
+            ? previous
+            : [
+                ...previous.filter(role => role !== DEFAULT_VALIDATOR_ROLE),
+                ...values.roles
+              ]
       }
       try {
         const changed = this.#repository.update(
@@ -105,6 +109,11 @@ export class AgentTemplateService {
         if (!changed) {
           throw new AgentTemplateRevisionError(REVISION_MESSAGE)
         }
+        this.#repository.replaceRoles(
+          id,
+          values.roles,
+          this.#now().toISOString()
+        )
       } catch (error) {
         this.#rethrow(error)
       }
@@ -112,16 +121,53 @@ export class AgentTemplateService {
     return this.get(id)
   }
 
-  remove(id: string, expectedRevision: number): void {
+  remove(
+    id: string,
+    expectedRevision: number,
+    replacementId?: string,
+    replacementRevision?: number
+  ): void {
     withSavepoint(this.#db, () => {
       this.#assertRevision(id, expectedRevision)
-      const changed = this.#repository.softDelete(
-        id,
-        expectedRevision,
-        this.#now().toISOString()
-      )
+      if (
+        (replacementId === undefined) !==
+        (replacementRevision === undefined)
+      ) {
+        throw new AgentTemplateInputError(
+          'A replacement needs both its ID and its revision.'
+        )
+      }
+      if (replacementId === id) {
+        throw new AgentTemplateInputError(
+          'A template cannot replace itself as the default validator.'
+        )
+      }
+      if (replacementId !== undefined && !this.get(id).isDefaultValidator) {
+        throw new AgentTemplateInputError(
+          'Only the default validator needs a replacement.'
+        )
+      }
+      const now = this.#now().toISOString()
+      const changed = this.#repository.softDelete(id, expectedRevision, now)
       if (!changed) {
         throw new AgentTemplateRevisionError(REVISION_MESSAGE)
+      }
+      this.#repository.replaceRoles(id, [], now)
+      if (replacementId !== undefined && replacementRevision !== undefined) {
+        this.#assertRevision(replacementId, replacementRevision)
+        if (!this.#repository.touch(replacementId, replacementRevision, now)) {
+          throw new AgentTemplateRevisionError(REVISION_MESSAGE)
+        }
+        this.#repository.replaceRoles(
+          replacementId,
+          [
+            ...new Set([
+              ...this.get(replacementId).roles,
+              DEFAULT_VALIDATOR_ROLE
+            ])
+          ],
+          now
+        )
       }
     })
   }
@@ -207,13 +253,24 @@ export class AgentTemplateService {
         `Unknown agent "${input.presetId}". Choose one from the list.`
       )
     }
+    if (
+      input.roles !== undefined &&
+      input.isDefaultValidator !== undefined &&
+      input.roles.includes(DEFAULT_VALIDATOR_ROLE) !== input.isDefaultValidator
+    ) {
+      throw new AgentTemplateInputError(
+        'The roles and isDefaultValidator values contradict each other. Send only roles.'
+      )
+    }
     return {
       name,
       nameKey: templateNameKey(name),
       presetId: input.presetId,
       modelId,
       level,
-      isDefaultValidator: input.isDefaultValidator ?? false
+      roles:
+        input.roles ??
+        (input.isDefaultValidator ? [DEFAULT_VALIDATOR_ROLE] : [])
     }
   }
 }

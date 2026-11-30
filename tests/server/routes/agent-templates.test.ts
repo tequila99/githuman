@@ -92,8 +92,10 @@ test('templates are created, listed, changed and deleted with the full response 
     'name',
     'presetId',
     'revision',
+    'roles',
     'updatedAt'
   ])
+  assert.deepEqual(created.roles, [])
   assert.equal(created.name, 'Review')
   assert.equal(created.revision, 1)
 
@@ -146,7 +148,9 @@ test('bad bodies are refused', async t => {
   for (const body of [
     { ...base, name: '' },
     { ...base, modelId: 'x'.repeat(201) },
-    { ...base, presetId: 'unknown' }
+    { ...base, presetId: 'unknown' },
+    { ...base, roles: ['UNKNOWN'] },
+    { ...base, roles: ['DEFAULT_VALIDATOR', 'DEFAULT_VALIDATOR'] }
   ]) {
     assert.equal((await send('POST', '/api/agent/templates', body)).status, 400)
   }
@@ -304,7 +308,7 @@ test('capabilities of an unknown agent are not found', async t => {
   )
 })
 
-test('the default validator flag round-trips through create, list, update and delete', async t => {
+test('the legacy flag and role list round-trip through create, list, update and delete', async t => {
   const { send, createTemplate } = await setup(t)
   const first = await send('POST', '/api/agent/templates', {
     name: 'Default',
@@ -322,10 +326,11 @@ test('the default validator flag round-trips through create, list, update and de
     modelId: 'm2',
     level: 'high',
     expectedRevision: 1,
-    isDefaultValidator: true
+    roles: ['DEFAULT_VALIDATOR']
   })
   assert.equal(selected.status, 200)
   assert.equal(selected.body?.isDefaultValidator, true)
+  assert.deepEqual(selected.body?.roles, ['DEFAULT_VALIDATOR'])
   const list = (await send('GET', '/api/agent/templates'))
     .body as unknown as AgentTemplate[]
   assert.equal(list.filter(item => item.isDefaultValidator).length, 1)

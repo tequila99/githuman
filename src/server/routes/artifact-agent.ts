@@ -83,7 +83,11 @@ export async function artifactAgentRoutes(
     [
       'validations.start',
       checked(ArtifactToolSchemas['validations.start'], (p, a) =>
-        storage.lifecycle.jobs.start(p.id, p.presetId, undefined, a.id)
+        storage.lifecycle.jobs.requestStart(
+          p.id,
+          artifactSessionId(a),
+          p.presetId
+        )
       )
     ],
     [
@@ -111,7 +115,10 @@ export async function artifactAgentRoutes(
     [
       'validations.get',
       checked(ArtifactToolSchemas['validations.get'], (p, a) => {
-        const result = storage.lifecycle.jobs.get(p.id)
+        const result = storage.lifecycle.jobs.getForRequester(
+          p.id,
+          artifactSessionId(a)
+        )
         storage.lifecycle.jobs.observe(p.id, a.id)
         return result
       })

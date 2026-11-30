@@ -27,9 +27,9 @@ export const ARTIFACT_TOOL_DESCRIPTIONS: Readonly<
   'actions.status':
     'Read how your action request stands. State pending: the user has not decided. State authorized: execute the exact action with change_sets.commit. State revoked: the user rejected it. State expired: the time ran out. After revoked or expired, do not repeat the request: tell the user and ask what to do.',
   'validations.start':
-    'Start the validator job and return at once. Do not end your turn and do not use sleep or Monitor: call validations.get repeatedly until state is not running. If you end the turn anyway, the server sends you a message when the job finishes.',
+    'Start the assigned default validator or request a one-time validator choice in the browser. Send the validation ID. Deprecated presetId only preselects an available preset when there is no assignment. Poll validations.get while state is awaiting_selection or running.',
   'validations.get':
-    'Read the validation state. While state is running, keep calling it within the same turn instead of ending the turn; the job can take minutes. The version can grow when the server follows a grown set: use the version from this response for later actions.',
+    'Read the validation state. While state is awaiting_selection or running, keep calling it within the same turn instead of ending the turn; the job can take minutes. The version can grow when the server follows a grown set: use the version from this response for later actions.',
   'validations.manifest':
     'Read all manifest pages. Each artifact has contentRequired. When it is true, read the full content. When it is false, the artifact is metadata context and reading its content is optional. All artifacts remain subject to existence and version checks.',
   'validations.read':

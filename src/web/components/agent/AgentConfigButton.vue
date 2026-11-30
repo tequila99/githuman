@@ -15,7 +15,7 @@ const FILTER_THRESHOLD = 8
 
 const props = defineProps<{
   option: AgentConfigOption
-  /** The agent is answering — its settings can't change mid-turn. */
+  /** The user cannot change this setting now, e.g. the agent is answering. */
   disabled: boolean
   /** Shown in the tooltip, e.g. the key that cycles this setting. */
   hint?: string
@@ -39,7 +39,9 @@ const shown = computed(() => {
 const current = computed(
   () =>
     choices.value.find(c => c.value === props.option.currentValue)?.name ??
-    String(props.option.currentValue)
+    (props.option.currentValue === ''
+      ? props.option.name
+      : String(props.option.currentValue))
 )
 </script>
 
@@ -68,7 +70,9 @@ const current = computed(
     class="app-icon-control agent-cfg"
     :disable="disabled"
     :label="current"
-    :aria-label="`${option.name}: ${current}`"
+    :aria-label="
+      current === option.name ? current : `${option.name}: ${current}`
+    "
     aria-haspopup="listbox"
   >
     <q-tooltip :delay="TOOLTIP_DELAY_MS">

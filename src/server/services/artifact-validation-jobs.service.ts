@@ -9,7 +9,8 @@ import { Value } from '@sinclair/typebox/value'
 import { ArtifactValidationSubmitBody } from '../../shared/artifacts/schemas.ts'
 import type {
   ArtifactValidationReport,
-  ArtifactValidationManifestArtifact
+  ArtifactValidationManifestArtifact,
+  PendingValidatorChoice
 } from '../../shared/artifacts/types.ts'
 import {
   ArtifactConflictError,
@@ -28,7 +29,12 @@ import {
 } from '../../shared/artifacts/constants.ts'
 import type { ArtifactLifecycleService } from './artifact-lifecycle.service.ts'
 import type { AgentSessionRegistry } from './agent/session-registry.ts'
-import type { AgentLaunch } from '../../shared/agent-templates/types.ts'
+import { errorMessage } from '../../shared/utils/error-message.ts'
+import type { AgentTemplateService } from './agent-template.service.ts'
+import type {
+  AgentLaunch,
+  AgentStartChoice
+} from '../../shared/agent-templates/types.ts'
 import { artifactPage } from '../utils/artifact-page.ts'
 
 // Bound each job without holding a database transaction during ACP work.
@@ -45,6 +51,16 @@ const STALE_PREFIX = 'VALIDATION_STALE'
 const MAX_GENERATIONS = 5
 // Validation states after which no validator work remains.
 const ACTIVE_STATES = new Set(['prepared', 'running'])
+// A choice must be confirmed before this deadline.
+const CHOICE_TIMEOUT_MS = 10 * 60_000
+// Bound the pending dialogs and their timers across requesting sessions.
+const MAX_VALIDATOR_CHOICES = 100
+
+type ValidatorChoice = {
+  view: PendingValidatorChoice
+  release: () => void
+}
+
 type ValidationRun = Omit<ValidationMetrics, 'finishedAt'> & {
   titles: Map<string, string>
 }
@@ -61,6 +77,8 @@ const VALIDATOR_OPERATIONS = new Set([
 ])
 
 export class ArtifactValidationJobsService {
+  private templates?: AgentTemplateService
+  private readonly choices = new Map<string, ValidatorChoice>()
   private registry?: AgentSessionRegistry
   private readonly owner = randomUUID()
   /** Identifier shared with the transition service: one heartbeat covers both. */
@@ -313,18 +331,246 @@ export class ArtifactValidationJobsService {
       this.lifecycle.repository.release(value.id, lease.owner)
     })
   }
+  attachTemplates(templates: AgentTemplateService): void {
+    this.templates = templates
+  }
+
+  requestStart(id: string, sessionId: string, presetId?: string) {
+    const current = this.lifecycle.repository.validation(id)
+    if (this.choices.has(id) || this.requesters.get(id) === sessionId) {
+      return this.getForRequester(id, sessionId)
+    }
+    if (current.state !== 'prepared') return this.get(id)
+    this.lifecycle.assertFresh(current)
+    if (this.choices.size >= MAX_VALIDATOR_CHOICES) {
+      throw new ArtifactConflictError('Too many pending validator choices.')
+    }
+    const template = this.templates
+      ?.list()
+      .find(item => item.isDefaultValidator)
+    const fallback = (reason: string) =>
+      this.offerChoice(current, sessionId, null, reason)
+    if (template) {
+      try {
+        const launch = this.templates!.resolve(template.id, template.revision)
+        this.start(id, launch.presetId, undefined, sessionId, launch, fallback)
+      } catch (error) {
+        fallback(errorMessage(error))
+      }
+    } else {
+      this.offerChoice(
+        current,
+        sessionId,
+        presetId && this.presetState(presetId) === 'ok' ? presetId : null,
+        null
+      )
+    }
+    return this.getForRequester(id, sessionId)
+  }
+
+  private offerChoice(
+    current: StoredValidation,
+    sessionId: string,
+    presetId: string | null,
+    reason: string | null
+  ): void {
+    const registry = this.registry
+    const validationId = current.id
+    const view: PendingValidatorChoice = {
+      id: randomUUID(),
+      validationId,
+      changeSetId: current.changeSetId,
+      version: current.version,
+      sessionId,
+      presetId,
+      reason,
+      expiresAt: this.now() + CHOICE_TIMEOUT_MS
+    }
+    // The agent polls only awaiting_selection and running, so a silent exit hides the cause.
+    const unavailable = this.stopping
+      ? 'Server stopped.'
+      : !registry?.get(sessionId)?.canUseTools
+        ? 'Requesting session cannot use tools.'
+        : this.choices.size >= MAX_VALIDATOR_CHOICES
+          ? 'Too many pending validator choices.'
+          : null
+    if (unavailable) {
+      this.cancelPreparedChoice(
+        view,
+        reason ? `${reason} ${unavailable}` : unavailable
+      )
+      return
+    }
+    if (!registry) return
+    const timer = setTimeout(
+      () => this.endChoice(view, 'Validator choice expired.'),
+      CHOICE_TIMEOUT_MS
+    )
+    timer.unref()
+    const untrack = registry.trackArtifactRequest(sessionId, () =>
+      this.endChoice(view, 'Requesting session was revoked.')
+    )
+    this.choices.set(validationId, {
+      view,
+      release: () => {
+        clearTimeout(timer)
+        untrack()
+      }
+    })
+    registry.notifyArtifactActionsChanged?.()
+  }
+
+  listChoices(): PendingValidatorChoice[] {
+    return [...this.choices.values()].map(item => item.view)
+  }
+
+  getForRequester(id: string, sessionId: string) {
+    const choice = this.choices.get(id)?.view
+    if (choice && choice.expiresAt <= this.now()) {
+      this.endChoice(choice, 'Validator choice expired.')
+      return this.get(id)
+    }
+    const result = this.get(id)
+    if (
+      choice &&
+      choice.sessionId !== sessionId &&
+      result.state === 'prepared'
+    ) {
+      throw new ArtifactConflictError(
+        'Validation is awaiting a validator choice.'
+      )
+    }
+    return choice?.sessionId === sessionId && result.state === 'prepared'
+      ? {
+          ...result,
+          state: 'awaiting_selection',
+          choiceId: choice.id,
+          expiresAt: choice.expiresAt,
+          reason: choice.reason
+        }
+      : result
+  }
+
+  decideChoice(
+    requestId: string,
+    choice: AgentStartChoice | null,
+    deviceId?: string
+  ) {
+    const request = this.listChoices().find(item => item.id === requestId)
+    if (!request) {
+      throw new ArtifactConflictError('Validator choice is no longer pending.')
+    }
+    const id = request.validationId
+    if (request.expiresAt <= this.now()) {
+      this.endChoice(request, 'Validator choice expired.')
+      throw new ArtifactConflictError('Validator choice expired.')
+    }
+    if (!this.registry?.get(request.sessionId)?.canUseTools) {
+      this.endChoice(request, 'Requesting session cannot use tools.')
+      throw new ArtifactConflictError('Requesting session cannot use tools.')
+    }
+    const current = this.lifecycle.repository.validation(id)
+    if (
+      current.state !== 'prepared' ||
+      current.changeSetId !== request.changeSetId ||
+      current.version !== request.version
+    ) {
+      this.clearChoice(id)
+      throw new ArtifactConflictError(
+        'The validation is no longer awaiting this choice.'
+      )
+    }
+    if (!choice) {
+      this.endChoice(request, 'Cancelled by user.')
+      return this.get(id)
+    }
+    try {
+      this.lifecycle.assertFresh(current)
+    } catch (error) {
+      if (isStale(error)) this.endChoice(request, errorMessage(error))
+      throw error
+    }
+    const launch =
+      'templateId' in choice
+        ? this.templates?.resolve(choice.templateId, choice.templateRevision)
+        : undefined
+    const presetId = 'presetId' in choice ? choice.presetId : launch?.presetId
+    if (!presetId || this.presetState(presetId) !== 'ok') {
+      throw new ArtifactConflictError('The selected validator is unavailable.')
+    }
+    const result = this.start(
+      id,
+      presetId,
+      deviceId,
+      request.sessionId,
+      launch,
+      reason => {
+        this.clearChoice(id)
+        this.offerChoice(current, request.sessionId, null, reason)
+      }
+    )
+    if (this.choices.get(id)?.view.id === requestId) this.clearChoice(id)
+    return result
+  }
+
+  private endChoice(request: PendingValidatorChoice, reason: string): void {
+    const id = request.validationId
+    if (this.choices.get(id)?.view.id !== request.id) return
+    this.cancelPreparedChoice(request, reason)
+    this.clearChoice(id)
+  }
+
+  private cancelPreparedChoice(
+    request: PendingValidatorChoice,
+    reason: string
+  ): void {
+    const cancelled = this.lifecycle.storage.catalog.transaction(() => {
+      const current = this.lifecycle.repository.validation(request.validationId)
+      if (
+        current.state !== 'prepared' ||
+        current.changeSetId !== request.changeSetId ||
+        current.version !== request.version
+      ) {
+        return false
+      }
+      this.lifecycle.repository.appendValidation({
+        ...current,
+        state: 'cancelled',
+        reason
+      })
+      return true
+    })
+    // The requester is not registered yet, so listeners are told and nobody is woken.
+    if (cancelled) this.settled(request.validationId, false)
+  }
+
+  private clearChoice(id: string): void {
+    const choice = this.choices.get(id)
+    if (!choice) return
+    this.choices.delete(id)
+    choice.release()
+    this.registry?.notifyArtifactActionsChanged?.()
+  }
+
   start(
     id: string,
     presetId: string,
     deviceId?: string,
     requesterSessionId?: string,
     /** Model and level that the validator applies before its first prompt (ADR 0136). */
-    launch?: AgentLaunch
+    launch?: AgentLaunch,
+    onStartupFailure?: (reason: string) => void
   ) {
     if (!this.registry) {
       throw new ArtifactConflictError('No validator registry is available.')
     }
     const registry = this.registry
+    const choice = this.choices.get(id)?.view
+    if (choice && choice.sessionId !== requesterSessionId) {
+      throw new ArtifactConflictError(
+        'Validation is awaiting a validator choice.'
+      )
+    }
     this.recover()
     let session: ReturnType<AgentSessionRegistry['create']> | undefined
     let value: StoredValidation
@@ -358,6 +604,7 @@ export class ArtifactValidationJobsService {
         owner: this.owner,
         expiresAt: this.now() + VALIDATION_TIMEOUT_MS
       }
+      delete value.reason
       this.sessions.set(session.id, id)
       this.receipts.set(id, new Map())
       this.lifecycle.repository.appendValidation(value)
@@ -367,6 +614,36 @@ export class ArtifactValidationJobsService {
       this.requesters.set(id, requesterSessionId)
     }
     let prompted = false
+    const stopped = (reason: string) => {
+      if (prompted || !onStartupFailure) {
+        this.finish(id, 'incomplete', reason)
+        return
+      }
+      const restored = this.lifecycle.storage.catalog.transaction(() => {
+        const current = this.lifecycle.repository.validation(id)
+        if (current.state !== 'running' || current.owner !== this.owner) {
+          return false
+        }
+        this.lifecycle.repository.appendValidation(
+          {
+            ...current,
+            state: 'prepared',
+            validatorSessionId: null,
+            owner: null,
+            expiresAt: null,
+            reason
+          },
+          'startup_failed'
+        )
+        this.lifecycle.repository.release(id, this.owner)
+        return true
+      })
+      const cleanup = this.cleanup.get(id)
+      this.cleanup.delete(id)
+      cleanup?.()
+      this.requesters.delete(id)
+      if (restored) onStartupFailure(reason)
+    }
     const prompt = () => {
       if (prompted || active.status !== 'ready') return
       prompted = true
@@ -392,11 +669,11 @@ export class ArtifactValidationJobsService {
         event.type === 'error' ||
         (event.type === 'status' && event.status === 'closed')
       ) {
-        this.finish(id, 'incomplete', this.stopReason(id, event))
+        stopped(this.stopReason(id, event))
       }
     })
     const timer = setTimeout(
-      () => this.finish(id, 'incomplete', 'Validation timed out.'),
+      () => stopped('Validation timed out.'),
       VALIDATION_TIMEOUT_MS
     )
     timer.unref()
@@ -422,7 +699,7 @@ export class ArtifactValidationJobsService {
       this.sessions.delete(active.id)
     })
     if (active.status === 'closed') {
-      this.finish(id, 'incomplete', 'Validator could not start.')
+      stopped('Validator could not start.')
     } else {
       prompt()
     }
@@ -460,7 +737,9 @@ export class ArtifactValidationJobsService {
     const run = this.runs.get(id)
     const details = [
       event.type === 'error' ? `agent error: ${event.message}` : undefined,
-      event.type === 'status' ? 'validator session closed' : undefined,
+      event.type === 'status'
+        ? (event.error ?? 'validator session closed')
+        : undefined,
       run?.stopReason ? `stop reason ${run.stopReason}` : undefined,
       run?.lastFailure ? `last failed tool ${run.lastFailure}` : undefined
     ].filter(Boolean)
@@ -520,6 +799,7 @@ export class ArtifactValidationJobsService {
     this.settled(id)
   }
   cancel(id: string): void {
+    this.clearChoice(id)
     this.trace(id, 'cancel')
     this.lifecycle.storage.catalog.transaction(() => {
       const value = this.lifecycle.repository.validation(id)
@@ -539,6 +819,9 @@ export class ArtifactValidationJobsService {
   }
   close(): void {
     this.stopping = true
+    for (const { view } of this.choices.values()) {
+      this.endChoice(view, 'Server stopped.')
+    }
     for (const id of this.cleanup.keys()) {
       this.finish(id, 'incomplete', 'Server stopped.')
     }
