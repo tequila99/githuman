@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyAgentTemplateMigrations } from '../../../src/server/db/agent-template-migrations.ts'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
+import { AgentTemplateInputError } from '../../../src/server/errors/agents.ts'
 import { AgentTemplateService } from '../../../src/server/services/agent-template.service.ts'
 import { MAX_AGENT_TEMPLATES } from '../../../src/shared/agent-templates/constants.ts'
 import type { AgentPresetInfo } from '../../../src/shared/agents/types.ts'
@@ -334,10 +335,22 @@ test('the legacy default migrates once, and clearing it survives migration repla
   assert.deepEqual(service.get(template.id).roles, ['DEFAULT_VALIDATOR'])
   const cleared = service.update(template.id, template.revision, {
     ...input('Legacy'),
-    roles: [],
-    isDefaultValidator: true
+    roles: []
   })
   applyAgentTemplateMigrations(db)
   assert.deepEqual(service.get(template.id), cleared)
   assert.deepEqual(cleared.roles, [])
+})
+
+test('contradicting roles and isDefaultValidator are rejected', () => {
+  const { service } = setup()
+  assert.throws(
+    () =>
+      service.create({
+        ...input('Conflict'),
+        roles: [],
+        isDefaultValidator: true
+      }),
+    AgentTemplateInputError
+  )
 })

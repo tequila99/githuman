@@ -102,6 +102,7 @@ export const useAgentTemplateStore = defineStore('agent-templates', () => {
     version += 1
     templates.value = templates.value.filter(item => item.id !== id)
     if (replacement) {
+      // Local fallback: load() below replaces it with the server revision.
       templates.value = templates.value.map(item =>
         item.id === replacement.id
           ? {

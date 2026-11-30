@@ -147,6 +147,8 @@ export default {
       validator: 'Validator',
       validatorHint:
         'The validator checks the change first. The status changes only after it passes.',
+      validatorSelected: 'Validator: {name}',
+      validatorChange: 'Change',
       validatorNone: 'No validator agent is available.',
       yes: 'Yes',
       no: 'No',

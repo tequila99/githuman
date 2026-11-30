@@ -24,6 +24,8 @@ const props = withDefaults(
 const open = defineModel<boolean>({ required: true })
 const { t } = useI18n()
 const submitting = shallowRef(false)
+// The user opens the picker to replace the default validator.
+const changing = shallowRef(false)
 // The submit error is shared: the validator hides its picker only while it is empty.
 const submitError = shallowRef<string | null>(null)
 const validator = useTransitionValidator(open, submitError)
@@ -69,6 +71,10 @@ const { confirm } = useTransitionSubmit({
 })
 const error = computed(() => submitError.value ?? previewError.value)
 
+watch(open, isOpen => {
+  if (!isOpen) changing.value = false
+})
+
 // A body check that fails makes the shown consequences untrustworthy.
 watch(
   () => props.contentReady,
@@ -102,9 +108,23 @@ function refresh() {
         />
       </q-card-section>
       <q-card-section
-        v-if="!loadingDefault && !defaultSelected"
-        class="q-pt-none"
+        v-if="!loadingDefault && defaultSelected && !changing"
+        class="q-pt-none row items-center"
       >
+        <div class="col">
+          {{
+            t('artifacts.transition.validatorSelected', {
+              name: template?.name
+            })
+          }}
+        </div>
+        <DialogButton
+          :label="t('artifacts.transition.validatorChange')"
+          :disable="submitting"
+          @click="changing = true"
+        />
+      </q-card-section>
+      <q-card-section v-else-if="!loadingDefault" class="q-pt-none">
         <ArtifactTransitionValidatorFields
           v-model:template-id="templateId"
           :presets="presets"

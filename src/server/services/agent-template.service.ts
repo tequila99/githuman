@@ -253,6 +253,15 @@ export class AgentTemplateService {
         `Unknown agent "${input.presetId}". Choose one from the list.`
       )
     }
+    if (
+      input.roles !== undefined &&
+      input.isDefaultValidator !== undefined &&
+      input.roles.includes(DEFAULT_VALIDATOR_ROLE) !== input.isDefaultValidator
+    ) {
+      throw new AgentTemplateInputError(
+        'The roles and isDefaultValidator values contradict each other. Send only roles.'
+      )
+    }
     return {
       name,
       nameKey: templateNameKey(name),

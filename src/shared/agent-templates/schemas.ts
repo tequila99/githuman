@@ -1,11 +1,18 @@
 import { Type } from '@sinclair/typebox'
 import { UUID_PATTERN_SOURCE } from '../utils/is-uuid.ts'
+import type { AgentTemplateRole } from './constants.ts'
 import {
   AGENT_TEMPLATE_LEVEL_MAX,
   AGENT_TEMPLATE_MODEL_MAX,
   AGENT_TEMPLATE_NAME_MAX,
   AGENT_TEMPLATE_ROLES
 } from './constants.ts'
+
+// TypeBox cannot build a union from an array. Adding a role fails this check, so the schema is not forgotten.
+const SINGLE_ROLE_ONLY: AgentTemplateRole extends (typeof AGENT_TEMPLATE_ROLES)[0]
+  ? true
+  : never = true
+void SINGLE_ROLE_ONLY
 
 const TemplateIdSchema = Type.String({
   pattern: UUID_PATTERN_SOURCE,
@@ -18,7 +25,6 @@ const RevisionSchema = Type.Integer({
 })
 
 const RolesSchema = Type.Array(
-  // Add a Type.Union member here together with each new catalog role.
   Type.Literal(AGENT_TEMPLATE_ROLES[0], {
     description: 'Template service role alias.'
   }),
@@ -46,7 +52,7 @@ const fields = {
   isDefaultValidator: Type.Optional(
     Type.Boolean({
       description:
-        'Use this template as the default artifact validator. Omitted on update keeps its current value.'
+        'Use this template as the default artifact validator. Omitted on update keeps its current value. Must not contradict roles when both are sent.'
     })
   ),
   level: Type.String({
