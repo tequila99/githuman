@@ -87,6 +87,12 @@ export class ArtifactLifecycleService {
     this.storage = storage
     this.now = now
     this.repository = new ArtifactValidationRepository(db, storage.storeId)
+    this.repository.onStateChange = value =>
+      storage.publishLifecycle(
+        `artifact-validation:${value.state}`,
+        value.id,
+        value.state
+      )
     this.authorization = new ArtifactAuthorizationService(
       this.repository,
       now,
@@ -99,7 +105,9 @@ export class ArtifactLifecycleService {
           session && session.status !== 'closed' && !session.blockedBySessionId
         )
       },
-      () => this.registry?.notifyArtifactActionsChanged?.()
+      () => this.registry?.notifyArtifactActionsChanged?.(),
+      (id, state) =>
+        storage.publishLifecycle(`artifact-action:${state}`, id, state)
     )
     this.jobs = new ArtifactValidationJobsService(this, now)
     this.transitions = new ArtifactTransitionService(

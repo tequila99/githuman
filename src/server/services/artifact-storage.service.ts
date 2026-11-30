@@ -59,6 +59,7 @@ import { ArtifactFilesRepository } from '../repositories/artifact-files.repo.ts'
 import { sha256Hex } from '../utils/hash.ts'
 import type { SyncCallback } from '../db/transaction.ts'
 import type { EventBus } from '../event-bus.ts'
+import type { LifecycleEventType } from '../../shared/events/types.ts'
 
 // Recover a stopped owner without taking an active writer's operation.
 const OPERATION_LEASE_MS = 30_000
@@ -939,6 +940,20 @@ export class ArtifactStorageService {
     ) {
       throw new ArtifactInputError('Invalid page size.')
     }
+  }
+
+  /**
+   * Tells the UI that an action, a transition or a validation changed state.
+   * The event leaves after the open transaction commits (ADR 0142).
+   */
+  publishLifecycle(type: LifecycleEventType, id: string, state: string): void {
+    this.catalog.afterCommit(() => {
+      this.options.eventBus?.publish({
+        type,
+        storeId: this.storeId,
+        lifecycle: { id, state }
+      })
+    })
   }
 
   pollChanges(): void {

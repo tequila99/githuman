@@ -247,3 +247,24 @@ test('a replaced source cannot schedule another reconnect', () => {
   mock.timers.tick(2000)
   assert.equal(FakeEventSource.instances.length, 2)
 })
+
+test('a subscriber gets the parsed data of the event, and none after a reconnect', () => {
+  const onChange = mock.fn()
+  useServerEvents(['artifact-transition:applying'], onChange)
+  latest().emitOpen()
+
+  latest().emit(
+    'artifact-transition:applying',
+    JSON.stringify({ storeId: 's', id: 'op', state: 'applying' })
+  )
+  assert.deepEqual(onChange.mock.calls[0]?.arguments, [
+    { storeId: 's', id: 'op', state: 'applying' }
+  ])
+
+  latest().emit('artifact-transition:applying', 'not json')
+  assert.deepEqual(onChange.mock.calls[1]?.arguments, [undefined])
+
+  latest().fail(false)
+  latest().emitOpen()
+  assert.deepEqual(onChange.mock.calls[2]?.arguments, [undefined])
+})

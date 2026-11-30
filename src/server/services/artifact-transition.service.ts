@@ -627,7 +627,16 @@ export class ArtifactTransitionService {
 
   /** Appends an event and bumps the store epoch so other processes notice. */
   private write(value: StoredTransition): void {
+    const before = this.repository.stage(value.id)
     this.repository.append(value)
+    // A cancel request keeps the stage: it is not a new event for the UI.
+    if (before !== value.stage) {
+      this.lifecycle.storage.publishLifecycle(
+        `artifact-transition:${value.stage}`,
+        value.id,
+        value.stage
+      )
+    }
     this.lifecycle.storage.catalog.recordChange(
       'transition',
       value.id,

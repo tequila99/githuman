@@ -126,6 +126,8 @@ export class ArtifactValidationRepository {
     if (!row) throw new ArtifactNotFoundError()
     return JSON.parse(row.payload_json) as StoredValidation
   }
+  /** Receives the new state of a validation after each change of state. */
+  onStateChange?: (value: StoredValidation) => void
   appendValidation(
     value: StoredValidation,
     eventKind = ['pass', 'conflict'].includes(value.state)
@@ -133,6 +135,7 @@ export class ArtifactValidationRepository {
       : value.state
   ): void {
     const payload = JSON.stringify({ ...value, eventKind })
+    const before = this.currentState(value.id)
     this.db
       .prepare(
         'INSERT INTO artifact_validation_events(store_id,id,payload_json) VALUES(?,?,?)'
@@ -143,6 +146,18 @@ export class ArtifactValidationRepository {
         'INSERT INTO artifact_validation_current VALUES(?,?,?) ON CONFLICT(store_id,id) DO UPDATE SET payload_json=excluded.payload_json'
       )
       .run(this.storeId, value.id, payload)
+    // A report or a rebase keeps the state: it is not a new event for the UI.
+    if (before !== value.state) {
+      this.onStateChange?.(value)
+    }
+  }
+  private currentState(id: string): StoredValidation['state'] | undefined {
+    const row = this.db
+      .prepare(
+        "SELECT json_extract(payload_json,'$.state') state FROM artifact_validation_current WHERE store_id=? AND id=?"
+      )
+      .get(this.storeId, id) as { state: StoredValidation['state'] } | undefined
+    return row?.state
   }
   /** Updates the current row only: progress writes must not grow the event log. */
   updateCurrent(value: StoredValidation): void {

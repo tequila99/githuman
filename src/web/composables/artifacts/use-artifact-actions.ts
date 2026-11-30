@@ -4,6 +4,8 @@ import { useEventListener, useTimeout } from 'quasar'
 import { useAgentStore } from '@/stores/agent-store'
 import { useArtifactActionsStore } from '@/stores/artifact-actions-store'
 import { useServerEvents } from '@/composables/use-server-events'
+import { parseLifecycleEvent } from '@/utils/parse-lifecycle-event'
+import { ARTIFACT_ACTION_EVENT_TYPES } from '@/api/types'
 
 // Upper bound of one timer: setTimeout overflows above 2^31 ms.
 const MAX_TIMER_MS = 2_147_483_647
@@ -65,8 +67,19 @@ export function useArtifactActions() {
     invalidate()
   })
   const events = useServerEvents(['artifacts:changed'], invalidate)
+  // A state event changes the queue at once; a missing payload means a catch-up.
+  const lifecycle = useServerEvents(ARTIFACT_ACTION_EVENT_TYPES, data => {
+    const event = parseLifecycleEvent(data)
+    const value = model.value
+    if (!event) {
+      invalidate()
+    } else if (event.storeId === value?.storeId) {
+      value.applyLifecycle(event.id, event.state)
+    }
+  })
   onUnmounted(() => {
     events.close()
+    lifecycle.close()
     store.dispose()
   })
 

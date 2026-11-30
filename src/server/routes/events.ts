@@ -54,7 +54,8 @@ export async function eventRoutes(
           data: {
             reviewId: event.reviewId,
             storeId: event.storeId,
-            storeEpoch: event.storeEpoch
+            storeEpoch: event.storeEpoch,
+            ...event.lifecycle
           }
         })
       })
