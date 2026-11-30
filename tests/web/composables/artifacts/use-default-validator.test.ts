@@ -14,6 +14,7 @@ function template(id: string, isDefaultValidator = true): AgentTemplate {
     presetId: 'fake',
     modelId: 'm1',
     level: 'high',
+    roles: isDefaultValidator ? ['DEFAULT_VALIDATOR'] : [],
     isDefaultValidator,
     createdAt: '',
     updatedAt: ''
@@ -31,11 +32,15 @@ function setup(t: TestContext, load: () => Promise<void>) {
 }
 
 test('every opening reads the current default and no default leaves manual selection', async t => {
-  const { store, open, templateId, loading } = setup(t, async () => {})
+  const { store, open, templateId, defaultId, loading } = setup(
+    t,
+    async () => {}
+  )
   store.templates = [template('default'), template('other', false)]
   assert.equal(loading.value, true)
   await nextTick()
   assert.equal(templateId.value, 'default')
+  assert.equal(defaultId.value, 'default')
   assert.equal(loading.value, false)
   templateId.value = 'other'
   open.value = false
@@ -86,4 +91,17 @@ test('the read of a closed form cannot change a reopened form or its loading fla
   await nextTick()
   assert.equal(templateId.value, 'new')
   assert.equal(loading.value, false)
+})
+
+test('a failed read leaves manual selection even when a default is cached', async t => {
+  const state = setup(t, async () => {
+    await nextTick()
+    state.store.error = 'Read failed'
+  })
+  state.store.templates = [template('cached')]
+  await nextTick()
+  await nextTick()
+  assert.equal(state.templateId.value, null)
+  assert.equal(state.defaultId.value, null)
+  assert.equal(state.loading.value, false)
 })

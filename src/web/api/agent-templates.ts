@@ -13,8 +13,18 @@ export const agentTemplatesApi = {
     apiPost<AgentTemplate>(BASE, body),
   update: (id: string, body: UpdateAgentTemplateRequest) =>
     apiPut<AgentTemplate>(`${BASE}/${encodeURIComponent(id)}`, body),
-  remove: (id: string, expectedRevision: number) =>
-    apiDelete<undefined>(
-      `${BASE}/${encodeURIComponent(id)}?expectedRevision=${expectedRevision}`
-    )
+  remove: (
+    id: string,
+    expectedRevision: number,
+    replacement?: Pick<AgentTemplate, 'id' | 'revision'>
+  ) => {
+    const query = new URLSearchParams({
+      expectedRevision: String(expectedRevision)
+    })
+    if (replacement) {
+      query.set('replacementId', replacement.id)
+      query.set('replacementRevision', String(replacement.revision))
+    }
+    return apiDelete<undefined>(`${BASE}/${encodeURIComponent(id)}?${query}`)
+  }
 }

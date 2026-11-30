@@ -3,7 +3,8 @@ import { UUID_PATTERN_SOURCE } from '../utils/is-uuid.ts'
 import {
   AGENT_TEMPLATE_LEVEL_MAX,
   AGENT_TEMPLATE_MODEL_MAX,
-  AGENT_TEMPLATE_NAME_MAX
+  AGENT_TEMPLATE_NAME_MAX,
+  AGENT_TEMPLATE_ROLES
 } from './constants.ts'
 
 const TemplateIdSchema = Type.String({
@@ -15,6 +16,14 @@ const RevisionSchema = Type.Integer({
   minimum: 1,
   description: 'Template revision; it grows with each change.'
 })
+
+const RolesSchema = Type.Array(
+  // Add a Type.Union member here together with each new catalog role.
+  Type.Literal(AGENT_TEMPLATE_ROLES[0], {
+    description: 'Template service role alias.'
+  }),
+  { uniqueItems: true, description: 'Service roles assigned to the template.' }
+)
 
 // Length is checked again after trim and NFC normalization on the server.
 const fields = {
@@ -33,6 +42,7 @@ const fields = {
     maxLength: AGENT_TEMPLATE_MODEL_MAX,
     description: 'Exact model value that the agent lists.'
   }),
+  roles: Type.Optional(RolesSchema),
   isDefaultValidator: Type.Optional(
     Type.Boolean({
       description:
@@ -54,6 +64,7 @@ export const AgentTemplateSchema = Type.Object(
     presetId: Type.String({ description: 'Agent preset of the template.' }),
     modelId: Type.String({ description: 'Exact model value.' }),
     level: Type.String({ description: 'Reasoning level value.' }),
+    roles: RolesSchema,
     isDefaultValidator: Type.Boolean({
       description:
         'Whether artifact validation initially selects this template.'
@@ -88,9 +99,20 @@ export const DeleteAgentTemplateQuery = Type.Object(
     expectedRevision: Type.Integer({
       minimum: 1,
       description: 'Revision that the user saw.'
-    })
+    }),
+    replacementId: Type.Optional(TemplateIdSchema),
+    replacementRevision: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        description: 'Revision of the replacement validator shown to the user.'
+      })
+    )
   },
-  { additionalProperties: false, description: 'Revision check of a delete.' }
+  {
+    additionalProperties: false,
+    description:
+      'Revision check and optional replacement of the default validator.'
+  }
 )
 
 /** Shared by the chat and transition start bodies. */

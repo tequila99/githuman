@@ -955,16 +955,15 @@ export default {
       editTitle: 'Edit template',
       name: 'Template name',
       model: 'Model',
-      noModels:
-        'No models yet. Press "Load models" to read them from the agent.',
-      modelsRead: 'Read from the agent: {time}',
-      loadModels: 'Load models',
+      noModels: 'No models yet. Press Refresh to read them from the agent.',
+      loadModels: 'Refresh models',
+      loadingModels: 'Reading models from the agent…',
       loadModelsHint:
         'Starts the agent for a moment and reads its models and levels.',
       notListed: '{value} (not listed by the agent)',
       level: 'Reasoning level',
       levelUnknown:
-        'The levels of this model are not known yet. Press "Load models" to read them.',
+        'The levels of this model are not known yet. Press Refresh to read them.',
       levelNone:
         'The agent offers no reasoning level for this model, so a template cannot use it.',
       checkedAtLaunch:
@@ -972,7 +971,15 @@ export default {
       save: 'Save',
       create: 'New template',
       edit: 'Edit template',
+      editNamed: 'Edit template {name}',
       delete: 'Delete template',
+      menuTitle: 'Templates',
+      deleteNamed: 'Delete template {name}',
+      deleteFailed: 'Could not delete the template',
+      deleteDefaultTitle: 'Delete the default validator?',
+      deleteDefaultMessage:
+        'This template is the default validator. Choose a replacement, continue without a default validator, or cancel.',
+      noReplacement: 'Continue without a default validator',
       deleteTitle: 'Delete this template?',
       deleteMessage:
         '"{name}" disappears from the lists and its name is free again. Agents that already started keep their settings.',

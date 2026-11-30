@@ -2,7 +2,12 @@
 import { toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FormDialogCard from '@/components/FormDialogCard.vue'
-import { AGENT_TEMPLATE_NAME_MAX, type AgentTemplate } from '@/api/types'
+import {
+  AGENT_TEMPLATE_NAME_MAX,
+  AGENT_TEMPLATE_ROLES,
+  type AgentTemplate
+} from '@/api/types'
+import { ROLE_LABELS } from '@/constants/agent-template-roles'
 import { useAgentTemplateForm } from '@/composables/use-agent-template-form'
 import AgentTemplateLaunchFields from './AgentTemplateLaunchFields.vue'
 
@@ -12,7 +17,7 @@ const open = defineModel<boolean>({ required: true })
 const { t } = useI18n()
 const {
   name,
-  isDefaultValidator,
+  roles,
   presetId,
   modelId,
   level,
@@ -55,11 +60,6 @@ const {
           :error-message="nameError ?? undefined"
           @update:model-value="nameError = null"
         />
-        <q-checkbox
-          v-model="isDefaultValidator"
-          :label="t('agent.templates.defaultValidator')"
-          :disable="busy"
-        />
         <AgentTemplateLaunchFields
           v-model:preset-id="presetId"
           v-model:model-id="modelId"
@@ -68,6 +68,17 @@ const {
           :template="template"
           @validity-change="launchValid = $event"
         />
+        <q-checkbox
+          v-for="role in AGENT_TEMPLATE_ROLES"
+          :key="role"
+          v-model="roles"
+          :val="role"
+          :label="t(ROLE_LABELS[role])"
+          :disable="busy"
+        />
+        <div class="text-caption text-grey-6">{{
+          t('agent.templates.checkedAtLaunch')
+        }}</div>
       </div>
     </FormDialogCard>
   </q-dialog>

@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AgentTemplate } from '@/api/types'
 import { useAgentStore } from '@/stores/agent-store'
@@ -20,9 +20,6 @@ export function useAgentTemplateCapabilities(
   const { t } = useI18n()
   const agent = useAgentStore()
   const capabilities = useAgentCapabilitiesStore()
-  // Text that the user types to find a model in a long list.
-  const modelFilter = ref('')
-
   const presetOptions = computed(() =>
     agent.presets.map(preset => ({
       value: preset.id,
@@ -47,14 +44,6 @@ export function useAgentTemplateCapabilities(
   const allModelOptions = computed(() =>
     modelOptions(models.value, savedModel.value, notListed)
   )
-  const shownModelOptions = computed(() => {
-    const needle = modelFilter.value.trim().toLowerCase()
-    return needle === ''
-      ? allModelOptions.value
-      : allModelOptions.value.filter(option =>
-          option.label.toLowerCase().includes(needle)
-        )
-  })
   const levels = computed(() =>
     levelOptions(
       models.value,
@@ -65,7 +54,6 @@ export function useAgentTemplateCapabilities(
       notListed
     )
   )
-  const lastRead = computed(() => state.value?.data?.updatedAt ?? null)
   /** Picks a level that the chosen model offers, keeping the wanted one when it is listed. */
   function fitLevel(wanted: string | null) {
     level.value = pickLevel(levels.value.options, wanted ?? '') || null
@@ -78,7 +66,6 @@ export function useAgentTemplateCapabilities(
     isOpen => {
       if (!isOpen) return
       formGeneration += 1
-      modelFilter.value = ''
       if (presetId.value) void capabilities.load(presetId.value)
     },
     { immediate: true }
@@ -94,12 +81,6 @@ export function useAgentTemplateCapabilities(
     modelId.value = value
     fitLevel(level.value)
   }
-  function filterModels(value: string, update: (callback: () => void) => void) {
-    update(() => {
-      modelFilter.value = value
-    })
-  }
-
   async function loadModels() {
     if (!presetId.value) return
     const requested = presetId.value
@@ -129,12 +110,10 @@ export function useAgentTemplateCapabilities(
     presetOptions,
     state,
     models,
-    shownModelOptions,
+    modelChoices: allModelOptions,
     levels,
-    lastRead,
     onPresetChange,
     onModelChange,
-    filterModels,
     loadModels
   }
 }

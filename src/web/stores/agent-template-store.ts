@@ -1,7 +1,11 @@
 import { ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import { agentTemplatesApi as api } from '@/api/agent-templates'
-import type { AgentTemplate, CreateAgentTemplateRequest } from '@/api/types'
+import {
+  DEFAULT_VALIDATOR_ROLE,
+  type AgentTemplate,
+  type CreateAgentTemplateRequest
+} from '@/api/types'
 import { errorMessage } from '@/utils/error-message'
 import { singleFlight } from '@/utils/single-flight'
 
@@ -44,22 +48,29 @@ export const useAgentTemplateStore = defineStore('agent-templates', () => {
   }
 
   // Keep the successful choice even if the following list refresh fails.
-  function reconcileDefault(selected: AgentTemplate) {
-    if (!selected.isDefaultValidator) return
-    templates.value = templates.value.map(item =>
-      item.id !== selected.id && item.isDefaultValidator
-        ? { ...item, isDefaultValidator: false }
-        : item
-    )
+  function reconcileRoles(selected: AgentTemplate) {
+    if (!selected.roles.length) return
+    templates.value = templates.value.map(item => {
+      if (item.id === selected.id) return item
+      const roles = item.roles.filter(role => !selected.roles.includes(role))
+      return roles.length === item.roles.length
+        ? item
+        : {
+            ...item,
+            roles,
+            revision: item.revision + 1,
+            isDefaultValidator: roles.includes(DEFAULT_VALIDATOR_ROLE)
+          }
+    })
   }
 
   /** Rejects with the server message; a name conflict has code GHT_AGENT_TEMPLATE_NAME_TAKEN. */
   async function create(input: CreateAgentTemplateRequest) {
     const created = await api.create(input)
     version += 1
-    reconcileDefault(created)
+    reconcileRoles(created)
     templates.value = [...templates.value, created]
-    if (created.isDefaultValidator) await load()
+    if (created.roles.length) await load()
     return created
   }
 
@@ -70,18 +81,39 @@ export const useAgentTemplateStore = defineStore('agent-templates', () => {
   ) {
     const updated = await api.update(id, { ...input, expectedRevision })
     version += 1
-    reconcileDefault(updated)
+    reconcileRoles(updated)
     templates.value = templates.value.map(item =>
       item.id === id ? updated : item
     )
-    if (updated.isDefaultValidator) await load()
+    if (updated.roles.length) await load()
     return updated
   }
 
-  async function remove(id: string, expectedRevision: number) {
-    await api.remove(id, expectedRevision)
+  async function remove(
+    id: string,
+    expectedRevision: number,
+    replacement?: AgentTemplate
+  ) {
+    if (replacement) {
+      await api.remove(id, expectedRevision, replacement)
+    } else {
+      await api.remove(id, expectedRevision)
+    }
     version += 1
     templates.value = templates.value.filter(item => item.id !== id)
+    if (replacement) {
+      templates.value = templates.value.map(item =>
+        item.id === replacement.id
+          ? {
+              ...item,
+              revision: replacement.revision + 1,
+              roles: [...new Set([...item.roles, DEFAULT_VALIDATOR_ROLE])],
+              isDefaultValidator: true
+            }
+          : item
+      )
+      await load()
+    }
   }
 
   return { templates, loaded, error, load, byId, create, update, remove }

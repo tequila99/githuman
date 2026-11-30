@@ -6,6 +6,7 @@ import { useAgentStore } from '@/stores/agent-store'
 import { useAgentTemplateStore } from '@/stores/agent-template-store'
 import { uniqueChatName } from '@/api/types'
 import AgentContextChip from './AgentContextChip.vue'
+import AgentPresetSelect from './AgentPresetSelect.vue'
 import AgentTemplatePicker from './AgentTemplatePicker.vue'
 
 const { t } = useI18n()
@@ -118,14 +119,9 @@ async function create() {
             :label="t('agent.newChat.template')"
             :disable="creating"
           />
-          <q-select
+          <AgentPresetSelect
             :model-value="shownPresetId"
-            dense
-            outlined
-            emit-value
-            map-options
             :disable="template !== null"
-            :label="t('agent.newChat.agent')"
             :hint="
               template !== null
                 ? t('agent.newChat.agentFromTemplate')

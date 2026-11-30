@@ -14,6 +14,7 @@ const saved: AgentTemplate = {
   presetId: 'pi',
   modelId: 'm1',
   level: 'high',
+  roles: [],
   isDefaultValidator: false,
   createdAt: '',
   updatedAt: ''
@@ -34,7 +35,7 @@ test('editing saves the displayed revision and selects the result before closing
     revision: 4
   }))
   form.name.value = 'Updated'
-  form.isDefaultValidator.value = true
+  form.roles.value = ['DEFAULT_VALIDATOR']
   form.launchValid.value = false
   await form.save()
   assert.equal(update.mock.callCount(), 0)
@@ -48,7 +49,7 @@ test('editing saves the displayed revision and selects the result before closing
       presetId: 'pi',
       modelId: 'm1',
       level: 'high',
-      isDefaultValidator: true
+      roles: ['DEFAULT_VALIDATOR']
     }
   ])
   assert.equal(notified[0]?.revision, 4)

@@ -1,6 +1,6 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import { ApiRequestError } from '@/api/client'
-import type { AgentTemplate } from '@/api/types'
+import type { AgentTemplate, AgentTemplateRole } from '@/api/types'
 import { useAgentStore } from '@/stores/agent-store'
 import { useAgentTemplateStore } from '@/stores/agent-template-store'
 import { errorMessage } from '@/utils/error-message'
@@ -16,8 +16,9 @@ export function useAgentTemplateForm(
 ) {
   const agent = useAgentStore()
   const store = useAgentTemplateStore()
+  let original: AgentTemplate | null = null
   const name = ref('')
-  const isDefaultValidator = ref(false)
+  const roles = ref<AgentTemplateRole[]>([])
   const presetId = ref<string | null>(null)
   const modelId = ref<string | null>(null)
   const level = ref<string | null>(null)
@@ -39,8 +40,9 @@ export function useAgentTemplateForm(
     isOpen => {
       if (!isOpen) return
       const current = template.value
+      original = current
       name.value = current?.name ?? ''
-      isDefaultValidator.value = current?.isDefaultValidator ?? false
+      roles.value = [...(current?.roles ?? [])]
       presetId.value =
         current?.presetId ??
         agent.presets.find(preset => preset.available)?.id ??
@@ -66,12 +68,12 @@ export function useAgentTemplateForm(
       name: name.value,
       presetId: preset,
       modelId: model,
-      isDefaultValidator: isDefaultValidator.value,
+      roles: roles.value,
       level: levelValue
     }
     try {
-      const saved = template.value
-        ? await store.update(template.value.id, template.value.revision, input)
+      const saved = original
+        ? await store.update(original.id, original.revision, input)
         : await store.create(input)
       onSaved(saved)
       open.value = false
@@ -90,7 +92,7 @@ export function useAgentTemplateForm(
 
   return {
     name,
-    isDefaultValidator,
+    roles,
     presetId,
     modelId,
     level,

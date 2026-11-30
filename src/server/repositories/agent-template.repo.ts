@@ -1,4 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
+import {
+  DEFAULT_VALIDATOR_ROLE,
+  type AgentTemplateRole
+} from '../../shared/agent-templates/constants.ts'
 import type { AgentTemplate } from '../../shared/agent-templates/types.ts'
 
 interface TemplateRow {
@@ -9,7 +13,7 @@ interface TemplateRow {
   model_id: string
   level: string
   created_at: string
-  is_default_validator: number
+  roles: string
   updated_at: string
 }
 
@@ -20,13 +24,16 @@ export interface AgentTemplateValues {
   presetId: string
   modelId: string
   level: string
-  isDefaultValidator: boolean
+  roles: AgentTemplateRole[]
 }
 
-const COLUMNS =
-  'id,revision,name,preset_id,model_id,level,is_default_validator,created_at,updated_at'
+// Read template metadata and role ownership from the same SQLite snapshot.
+const COLUMNS = `id,revision,name,preset_id,model_id,level,created_at,updated_at,
+  (SELECT json_group_array(role) FROM agent_launch_template_roles
+   WHERE template_id=agent_launch_templates.id) AS roles`
 
 function toTemplate(row: TemplateRow): AgentTemplate {
+  const roles = JSON.parse(row.roles) as AgentTemplateRole[]
   return {
     id: row.id,
     revision: row.revision,
@@ -34,7 +41,8 @@ function toTemplate(row: TemplateRow): AgentTemplate {
     presetId: row.preset_id,
     modelId: row.model_id,
     level: row.level,
-    isDefaultValidator: row.is_default_validator === 1,
+    roles,
+    isDefaultValidator: roles.includes(DEFAULT_VALIDATOR_ROLE),
     createdAt: row.created_at,
     updatedAt: row.updated_at
   }
@@ -81,8 +89,8 @@ export class AgentTemplateRepository {
     this.#db
       .prepare(
         `INSERT INTO agent_launch_templates
-         (id,revision,name,name_key,preset_id,model_id,level,is_default_validator,created_at,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?)`
+         (id,revision,name,name_key,preset_id,model_id,level,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?)`
       )
       .run(
         id,
@@ -92,7 +100,6 @@ export class AgentTemplateRepository {
         values.presetId,
         values.modelId,
         values.level,
-        Number(values.isDefaultValidator),
         now,
         now
       )
@@ -108,7 +115,7 @@ export class AgentTemplateRepository {
     const result = this.#db
       .prepare(
         `UPDATE agent_launch_templates
-         SET revision=revision+1,name=?,name_key=?,preset_id=?,model_id=?,level=?,is_default_validator=?,updated_at=?
+         SET revision=revision+1,name=?,name_key=?,preset_id=?,model_id=?,level=?,updated_at=?
          WHERE id=? AND revision=? AND deleted_at IS NULL`
       )
       .run(
@@ -117,7 +124,6 @@ export class AgentTemplateRepository {
         values.presetId,
         values.modelId,
         values.level,
-        Number(values.isDefaultValidator),
         now,
         id,
         expectedRevision
@@ -125,13 +131,40 @@ export class AgentTemplateRepository {
     return result.changes === 1
   }
 
-  /** Changing the default also invalidates forms that still show the previous flag. */
-  clearDefaultValidator(exceptId: string, now: string): void {
+  /** Replaces ownership and invalidates forms of templates that lost roles. */
+  replaceRoles(id: string, roles: AgentTemplateRole[], now: string): void {
+    const roleList = JSON.stringify(roles)
     this.#db
-      .prepare(`UPDATE agent_launch_templates
-      SET is_default_validator=0,revision=revision+1,updated_at=?
-      WHERE id<>? AND deleted_at IS NULL AND is_default_validator=1`)
-      .run(now, exceptId)
+      .prepare(`
+      UPDATE agent_launch_templates SET revision=revision+1,updated_at=?
+      WHERE id IN (
+        SELECT template_id FROM agent_launch_template_roles
+        WHERE template_id<>? AND role IN (SELECT value FROM json_each(?))
+      )
+    `)
+      .run(now, id, roleList)
+    this.#db
+      .prepare('DELETE FROM agent_launch_template_roles WHERE template_id=?')
+      .run(id)
+    this.#db
+      .prepare(`
+      INSERT INTO agent_launch_template_roles(role, template_id)
+      SELECT value, ? FROM json_each(?) WHERE true
+      ON CONFLICT(role) DO UPDATE SET template_id=excluded.template_id
+    `)
+      .run(id, roleList)
+  }
+
+  /** Updates the revision when only role ownership changes. */
+  touch(id: string, expectedRevision: number, now: string): boolean {
+    return (
+      this.#db
+        .prepare(`
+      UPDATE agent_launch_templates SET revision=revision+1,updated_at=?
+      WHERE id=? AND revision=? AND deleted_at IS NULL
+    `)
+        .run(now, id, expectedRevision).changes === 1
+    )
   }
 
   /** Marks the template deleted. Returns false when the revision no longer matches. */
@@ -139,7 +172,7 @@ export class AgentTemplateRepository {
     const result = this.#db
       .prepare(
         `UPDATE agent_launch_templates
-         SET revision=revision+1,is_default_validator=0,deleted_at=?,updated_at=?
+         SET revision=revision+1,deleted_at=?,updated_at=?
          WHERE id=? AND revision=? AND deleted_at IS NULL`
       )
       .run(now, now, id, expectedRevision)
