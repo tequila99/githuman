@@ -847,10 +847,25 @@ test(
         ['authorized', 'delivered'],
         ['revoked', 'delivered'],
         ['expired', 'delivered'],
-        ['authorized', 'delivered'],
-        ['succeeded', 'delivered']
+        ['authorized', 'delivered']
       ]
     )
+    // A user decision starts a new chain; an automatic event continues the last one.
+    const chains = db
+      .prepare(
+        "SELECT json_extract(body, '$.state') AS state, chain_id AS chainId, hop FROM bus_messages WHERE recipient_session_id=? ORDER BY seq"
+      )
+      .all(sessionId) as { state: string; chainId: string; hop: number }[]
+    assert.equal(chains[0].hop, 1)
+    assert.equal(chains[1].hop, 1)
+    assert.notEqual(chains[1].chainId, chains[0].chainId)
+    // Which turn ran last depends on timing; the expiry continues one of them.
+    assert.ok(
+      [chains[0].chainId, chains[1].chainId].includes(chains[2].chainId)
+    )
+    assert.equal(chains[2].hop, 2)
+    assert.equal(chains[3].hop, 1)
+    assert.notEqual(chains[3].chainId, chains[2].chainId)
   }
 )
 

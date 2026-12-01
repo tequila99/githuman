@@ -851,7 +851,8 @@ export default {
         waiting: 'Waiting for reply',
         answered: 'Answered',
         expired: 'Expired',
-        recipient_closed: 'Recipient closed'
+        recipient_closed: 'Recipient closed',
+        sender_closed: 'Asking chat closed'
       },
       inbox: 'Unread agent messages',
       incoming: 'Incoming agent message',

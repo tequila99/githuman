@@ -72,6 +72,7 @@ export const BusMessageSchema = Type.Object(
           Type.Literal('answered'),
           Type.Literal('expired'),
           Type.Literal('recipient_closed'),
+          Type.Literal('sender_closed'),
           Type.Null()
         ],
         { description: 'Question completion state.' }

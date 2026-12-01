@@ -184,6 +184,13 @@ export class BusRepository {
       )
       .run(now, sessionId)
   }
+  markMessageUndeliverable(id: string, now: string): void {
+    this.db
+      .prepare(
+        "UPDATE bus_messages SET status='undeliverable',delivered_at=? WHERE id=? AND status='queued'"
+      )
+      .run(now, id)
+  }
   recover(liveIds: string[], now: string): void {
     this.db
       .prepare(

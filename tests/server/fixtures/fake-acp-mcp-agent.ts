@@ -164,6 +164,10 @@ const app = acp
       )
     }
   })
+  // Inbox delivery starts turns; a failed turn returns the messages to the queue.
+  .onRequest(acp.methods.agent.session.prompt, () => ({
+    stopReason: 'end_turn' as const
+  }))
 const connection = app.connect(
   acp.ndJsonStream(
     Writable.toWeb(process.stdout),

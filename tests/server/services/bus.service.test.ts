@@ -337,6 +337,90 @@ test('a lifecycle event continues the recipient chain and stops at the hop limit
   assert.equal(b.status, 'ready')
 })
 
+test('a user decision starts a new chain and keeps a pause', async t => {
+  const { service, b } = await setup(t)
+  b.busCause = {
+    id: 'previous',
+    chainId: b.busChainId,
+    seq: 1,
+    hop: BUS_HOP_LIMIT - 1
+  }
+  b.setBusWakeState(true)
+  const wake = new WakeScheduler(service, error => assert.fail(String(error)))
+  t.after(() => wake.close())
+  for (const state of ['authorized', 'revoked']) {
+    service.enqueueLifecycle(
+      b.id,
+      `artifact-action:${state}`,
+      `action-${state}`,
+      's',
+      state
+    )
+  }
+  const queued = service.repository.pending(b.id)
+  assert.deepEqual(
+    queued.map(message => message.hop),
+    [1, 1]
+  )
+  assert.ok(queued.every(message => message.chainId !== b.busChainId))
+  assert.notEqual(queued[0].chainId, queued[1].chainId)
+  assert.ok(queued.every(message => message.causationId === null))
+  await delay(20)
+  // The decision is not a resume: the paused chat keeps the events queued.
+  assert.equal(b.state().busPaused, true)
+  assert.equal(b.status, 'ready')
+  assert.equal(service.count(b.id), 2)
+})
+
+test('a failed delivery turn returns the messages to the queue and pauses', async t => {
+  const { service, a, b } = await setup(t)
+  const wake = new WakeScheduler(service, error => assert.fail(String(error)))
+  t.after(() => wake.close())
+  const { message } = service.send(a.id, {
+    sessionId: b.id,
+    requestId: 'fails',
+    type: 'message',
+    body: 'fail-turn'
+  })
+  await waitFor(() => b.busCause?.id === message.id)
+  await waitFor(() => b.status === 'ready' && b.state().busPaused === true)
+  assert.equal(service.repository.get(message.id)?.status, 'queued')
+  assert.equal(service.count(b.id), 1)
+  await delay(20)
+  // The pause stops a loop of failed turns.
+  assert.equal(b.status, 'ready')
+  const events = b.replay(0).envelopes.map(envelope => envelope.event)
+  assert.equal(events.filter(event => event.type === 'bus-turn').length, 1)
+})
+
+test('cancel of an idle chat does not pause delivery', async t => {
+  const { b } = await setup(t)
+  await b.cancel()
+  assert.equal(b.state().busPaused, false)
+})
+
+test('a blocked handoff source leaves the bus until its successor ends', async t => {
+  const { service, a, b } = await setup(t)
+  assert.deepEqual(service.list(a.id).items[0]?.templateId, null)
+  b.setBlockedBy(a.id)
+  assert.deepEqual(service.list(a.id).items, [])
+  assert.throws(
+    () =>
+      service.send(a.id, {
+        sessionId: b.id,
+        requestId: 'blocked',
+        type: 'message',
+        body: 'hello'
+      }),
+    { code: 'GHT_BUS_UNAVAILABLE' }
+  )
+  b.setBlockedBy(undefined)
+  assert.deepEqual(
+    service.list(a.id).items.map(item => item.sessionId),
+    [b.id]
+  )
+})
+
 test('ask reply wakes the sender, is recipient-only, single-use and idempotent', async t => {
   const { service, a, b, registry } = await setup(t)
   const wake = new WakeScheduler(service, error => assert.fail(String(error)))
@@ -425,18 +509,38 @@ test('reply from the pending list closes delivery of the question', async t => {
   assert.equal(service.count(b.id), 0)
 })
 
-test('ask timeout for a closed asker is undeliverable at once', async t => {
+test('asker close closes its questions and the recipient cannot answer', async t => {
   const { service, a, b, registry } = await setup(t)
-  const ask = service.ask(a.id, {
+  const unread = service.ask(a.id, {
     sessionId: b.id,
     requestId: 'gone',
     body: '?',
     timeoutMs: 30
   }).message
+  const read = service.ask(a.id, {
+    sessionId: b.id,
+    requestId: 'seen',
+    body: '?'
+  }).message
+  service.read(b.id, read.id)
   registry.close(a.id)
-  await waitFor(() => service.repository.get(ask.id)?.askState === 'expired')
-  assert.equal(service.repository.pending(a.id).length, 0)
+  const closed = service.repository.get(unread.id)
+  assert.equal(closed?.askState, 'sender_closed')
+  assert.equal(closed?.status, 'undeliverable')
+  assert.equal(service.repository.get(read.id)?.askState, 'sender_closed')
+  assert.equal(service.repository.get(read.id)?.status, 'delivered')
+  assert.equal(service.count(b.id), 0)
   assert.equal(service.repository.waitingAsks(a.id), 0)
+  assert.throws(
+    () => service.reply(b.id, { askId: read.id, requestId: 'late', body: '!' }),
+    { code: 'GHT_BUS_ASK_CLOSED' }
+  )
+  // The closed question has no deadline, so no timeout notification appears.
+  await delay(60)
+  assert.equal(
+    service.repository.byRequest('system', `ask:${unread.id}`),
+    undefined
+  )
 })
 
 test('recipient close completes open asks exactly once', async t => {
@@ -546,7 +650,7 @@ test('a delayed reply cannot rewind the question chain or bypass its guard', asy
   assert.equal(service.repository.get(reply.id)?.status, 'queued')
 })
 
-test('recovery persists completion events even when all original sessions are absent', async t => {
+test('recovery closes questions of absent askers once', async t => {
   const { service, a, b, registry } = await setup(t)
   const ask = service.ask(a.id, {
     sessionId: b.id,
@@ -558,13 +662,14 @@ test('recovery persists completion events even when all original sessions are ab
   const recovered = new BusService(service.repository, registry)
   t.after(() => recovered.close())
   recovered.recover()
-  assert.equal(service.repository.get(ask.id)?.askState, 'recipient_closed')
-  const event = service.repository.byRequest('system', `ask:${ask.id}`)!
-  assert.equal(event.type, 'recipient_closed')
-  assert.equal(event.status, 'undeliverable')
-  recovered.recover()
+  const closed = service.repository.get(ask.id)
+  assert.equal(closed?.askState, 'sender_closed')
+  assert.equal(closed?.status, 'undeliverable')
+  // Nobody can read a notification, so recovery creates none.
   assert.equal(
-    service.repository.byRequest('system', `ask:${ask.id}`)?.id,
-    event.id
+    service.repository.byRequest('system', `ask:${ask.id}`),
+    undefined
   )
+  recovered.recover()
+  assert.equal(service.repository.get(ask.id)?.askState, 'sender_closed')
 })

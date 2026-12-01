@@ -636,10 +636,7 @@ export class ArtifactTransitionService {
         `artifact-transition:${value.stage}`,
         value.id,
         value.stage,
-        value.actor.kind === 'agent' &&
-          ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(
-            value.stage
-          )
+        value.actor.kind === 'agent' && isTerminalTransitionStage(value.stage)
           ? value.actor.id
           : undefined
       )

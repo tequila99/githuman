@@ -534,14 +534,6 @@ export class ArtifactLifecycleService {
         actor
       )
       this.authorization.consume(input.authorizationId)
-      if (actor.kind === 'agent') {
-        this.storage.publishLifecycleInbox(
-          actor.id,
-          'artifact-change-set:succeeded',
-          id,
-          'succeeded'
-        )
-      }
       return value
     })
     this.storage.pollChanges()

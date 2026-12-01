@@ -154,7 +154,22 @@ export class WakeScheduler {
       )
     ]
     try {
-      session.prompt(blocks, { text: '' }, { cause, senders })
+      session.prompt(
+        blocks,
+        // The journal and the handoff snapshot show this text as the request of the turn.
+        { text: `Agent inbox delivery from ${senders.join(', ')}` },
+        {
+          cause,
+          senders,
+          onFailed: () => {
+            try {
+              this.restore(session, batch)
+            } catch (error) {
+              this.onError(error)
+            }
+          }
+        }
+      )
     } catch (error) {
       repository.transaction(() => {
         for (const envelope of batch) repository.requeue(envelope.id)
@@ -162,5 +177,22 @@ export class WakeScheduler {
       throw error
     }
     this.bus.publishCount(id)
+  }
+
+  /**
+   * Returns the messages of a failed turn to the queue. The pause stops a loop
+   * of failed turns; the user resumes delivery or sends a message.
+   */
+  private restore(session: AgentSession, batch: BusMessage[]): void {
+    const repository = this.bus.repository
+    repository.transaction(() => {
+      for (const envelope of batch) repository.requeue(envelope.id)
+      // A closed session never reads them; the close already ran before this failure.
+      if (session.status === 'closed') {
+        repository.markUndeliverable(session.id, new Date().toISOString())
+      }
+    })
+    if (session.busVisible) session.setBusWakeState(true)
+    this.bus.publishCount(session.id)
   }
 }

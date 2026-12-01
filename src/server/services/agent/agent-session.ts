@@ -390,9 +390,18 @@ export class AgentSession {
   }
 
   get busVisible(): boolean {
+    // A handoff source cannot read its inbox or start a turn until its successor ends.
     return (
-      !this.kind && !this.#options.permissionPolicy && this.status !== 'closed'
+      !this.kind &&
+      !this.#options.permissionPolicy &&
+      this.status !== 'closed' &&
+      !this.#blockedBySessionId
     )
+  }
+
+  /** Template of the chat, or null for a start from a preset (ADR 0136). */
+  get templateId(): string | null {
+    return this.#options.launch?.templateId ?? null
   }
 
   publishBusEvent(
@@ -782,6 +791,8 @@ export class AgentSession {
     incoming?: {
       cause: NonNullable<AgentSession['busCause']>
       senders: string[]
+      /** Runs when the turn fails, before the session is ready again. */
+      onFailed: () => void
     }
   ): void {
     const { connection, sessionId } = this.#readyChannel()
@@ -865,7 +876,13 @@ export class AgentSession {
             { type: 'text' as const, text: ARTIFACT_TASK_PROMPT_HINT }
           ]
         : withContext
-    void this.#runPrompt(connection, sessionId, prompt, turn.turnId)
+    void this.#runPrompt(
+      connection,
+      sessionId,
+      prompt,
+      turn.turnId,
+      incoming?.onFailed
+    )
   }
 
   /**
@@ -894,7 +911,8 @@ export class AgentSession {
     connection: acp.ClientConnection,
     sessionId: string,
     blocks: ContentBlock[],
-    turnId: string
+    turnId: string,
+    onFailed?: () => void
   ): Promise<void> {
     let outcome: 'finished' | 'cancelled' | 'failed' = 'finished'
     try {
@@ -946,6 +964,8 @@ export class AgentSession {
       }
       this.#journalContext = undefined
       this.#clearTurnTaskContext(turnId)
+      // The ready event schedules the next wake, so the queue must be correct before it.
+      if (outcome === 'failed') onFailed?.()
       if (this.#status === 'busy') {
         this.#setStatus('ready')
       }
@@ -964,10 +984,11 @@ export class AgentSession {
   }
 
   async cancel(): Promise<void> {
-    if (this.busVisible && this.canUseTools) this.setBusWakeState(true)
     if (this.#status !== 'busy' || !this.#connection || !this.#acpSessionId) {
       return
     }
+    // Only a cancelled turn pauses delivery: an idle chat has nothing to stop.
+    if (this.busVisible && this.canUseTools) this.setBusWakeState(true)
     this.#turnCancelled = true
     // Stop inheritance immediately; the agent may take time to finish cancellation.
     this.#turnTaskContext = undefined

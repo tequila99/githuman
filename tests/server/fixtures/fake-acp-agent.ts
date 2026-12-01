@@ -228,6 +228,10 @@ const app = acp
         stopReason: cancelled.delete(sessionId) ? 'cancelled' : 'end_turn'
       }
     }
+    // An inbox delivery starts with server text, so the marker can be anywhere.
+    if (text.includes('fail-turn')) {
+      throw new acp.RequestError(-32603, 'turn failed')
+    }
     if (text.startsWith('askfail')) {
       void ctx.client
         .request(acp.methods.client.session.requestPermission, {

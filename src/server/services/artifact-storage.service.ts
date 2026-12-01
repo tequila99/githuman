@@ -962,20 +962,9 @@ export class ArtifactStorageService {
     })
   }
 
-  publishLifecycleInbox(
-    recipient: string,
-    type: 'artifact-change-set:succeeded',
-    id: string,
-    state: 'succeeded'
-  ): void {
-    this.catalog.afterCommit(() =>
-      this.onLifecycleInbox?.(recipient, type, id, state)
-    )
-  }
-
   onLifecycleInbox?: (
     recipient: string,
-    type: LifecycleEventType | 'artifact-change-set:succeeded',
+    type: LifecycleEventType,
     id: string,
     state: string
   ) => void

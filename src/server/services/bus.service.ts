@@ -32,6 +32,12 @@ import {
 import { BusRepository } from '../repositories/bus.repo.ts'
 import type { AgentSessionRegistry } from './agent/session-registry.ts'
 
+// Lifecycle events that a user decision causes. Each one starts a new chain.
+const USER_DECISION_EVENTS: readonly string[] = [
+  'artifact-action:authorized',
+  'artifact-action:revoked'
+]
+
 export function busPreview(message: BusMessage): BusPreview {
   const truncated = message.bodyBytes > BUS_INLINE_BODY_BYTES
   return {
@@ -99,6 +105,7 @@ export class BusService {
           sessionId: s.id,
           title: s.name,
           presetId: s.presetId,
+          templateId: this.registry.get(s.id)?.templateId ?? null,
           status: s.status === 'busy' ? 'busy' : 'idle',
           taskIds: s.taskIds ?? [],
           pending: this.count(s.id)
@@ -284,7 +291,7 @@ export class BusService {
         { cause: ask, askId: ask.id, deferPublish: true }
       )
       // A closed asker never reads the notification; recovery is not the only path to this state.
-      if (!this.registry.get(ask.senderSessionId)?.busVisible) {
+      if (!this.isOpen(ask.senderSessionId)) {
         this.repository.markUndeliverable(
           ask.senderSessionId,
           new Date().toISOString()
@@ -340,10 +347,12 @@ export class BusService {
     const session = this.registry.get(recipient)
     if (!session?.busVisible) return
     const body = JSON.stringify({ type, id, storeId, state })
-    // The event continues the chain of the recipient's last turn.
+    // A user decision starts a new chain, as a user message does (ADR 0142, decision 6).
+    // Other events continue the chain of the recipient's last turn.
     // Thus the hop limit also stops automatic turns that the agent's own actions start.
-    const cause = session.busCause
-    const chainId = session.busChainId
+    const userDecision = USER_DECISION_EVENTS.includes(type)
+    const cause = userDecision ? undefined : session.busCause
+    const chainId = userDecision ? randomUUID() : session.busChainId
     const hop = (cause ? this.repository.effectiveHop(cause) : 0) + 1
     const now = new Date().toISOString()
     const message = this.repository.transaction(() => {
@@ -427,7 +436,9 @@ export class BusService {
   }
   markUndeliverable(id: string): void {
     for (const ask of this.repository.openAsks()) {
-      if (ask.recipientSessionId === id) {
+      if (ask.senderSessionId === id) {
+        this.closeAskOfClosedSender(ask)
+      } else if (ask.recipientSessionId === id) {
         this.completeAsk(ask, 'recipient_closed')
       }
     }
@@ -438,7 +449,9 @@ export class BusService {
   recover(): void {
     this.expireAsks()
     for (const ask of this.repository.openAsks()) {
-      if (!this.registry.get(ask.recipientSessionId)?.busVisible) {
+      if (!this.isOpen(ask.senderSessionId)) {
+        this.closeAskOfClosedSender(ask)
+      } else if (!this.registry.get(ask.recipientSessionId)?.busVisible) {
         this.completeAsk(ask, 'recipient_closed')
       }
     }
@@ -446,11 +459,29 @@ export class BusService {
     this.repository.recover(
       this.registry
         .list()
-        .filter(s => this.registry.get(s.id)?.busVisible)
+        .filter(s => this.isOpen(s.id))
         .map(s => s.id),
       new Date().toISOString()
     )
     this.cleanup()
+  }
+
+  /**
+   * Closes a question whose asker is closed. The recipient cannot answer it,
+   * so an unread question must not start a turn of the recipient.
+   */
+  private closeAskOfClosedSender(ask: BusMessage): void {
+    this.repository.transaction(() => {
+      this.repository.finishAsk(ask.id, 'sender_closed')
+      this.repository.markMessageUndeliverable(ask.id, new Date().toISOString())
+    })
+    this.publishAsk(ask.id)
+  }
+
+  /** A blocked handoff source is open: it can return to the bus later. */
+  private isOpen(id: string): boolean {
+    const session = this.registry.get(id)
+    return session !== undefined && session.status !== 'closed'
   }
   cleanup(now = Date.now()): void {
     this.repository.cleanup(new Date(now - BUS_RETENTION_MS).toISOString())
