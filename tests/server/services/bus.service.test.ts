@@ -496,6 +496,20 @@ test('ask timeout stays queued during pause, then wakes on delivery', async t =>
   await waitFor(() => a.status === 'ready' && a.busCause?.id === timeout.id)
 })
 
+test('ask timeout removes the question from the recipient inbox', async t => {
+  const { service, a, b } = await setup(t)
+  const ask = service.ask(a.id, {
+    sessionId: b.id,
+    requestId: 'expire-inbox',
+    body: '?',
+    timeoutMs: 30
+  }).message
+  assert.equal(service.count(b.id), 1)
+  await waitFor(() => service.repository.get(ask.id)?.askState === 'expired')
+  assert.equal(service.repository.get(ask.id)?.status, 'undeliverable')
+  assert.equal(service.count(b.id), 0)
+})
+
 test('reply from the pending list closes delivery of the question', async t => {
   const { service, a, b } = await setup(t)
   const ask = service.ask(a.id, {

@@ -30,3 +30,5 @@ export const BUS_NON_WAKING_TYPES: readonly string[] = [
 export const BUS_ASK_TIMEOUT_MS = 10 * 60 * 1000
 // Delay the next deadline check after a failure, so a broken database does not cause a busy loop.
 export const BUS_ASK_RETRY_MS = 1000
+// Run the bus retention cleanup once an hour.
+export const BUS_CLEANUP_INTERVAL_MS = 60 * 60 * 1000

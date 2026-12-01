@@ -29,6 +29,7 @@ import {
   BusSelfMessageError,
   BusUnavailableError
 } from '../errors/bus.ts'
+import { truncateChars } from '../../shared/utils/truncate-chars.ts'
 import { BusRepository } from '../repositories/bus.repo.ts'
 import type { AgentSessionRegistry } from './agent/session-registry.ts'
 
@@ -43,7 +44,7 @@ export function busPreview(message: BusMessage): BusPreview {
   return {
     ...message,
     body: truncated
-      ? Array.from(message.body).slice(0, BUS_SUMMARY_CHARS).join('')
+      ? truncateChars(message.body, BUS_SUMMARY_CHARS)
       : message.body,
     truncated,
     uri: `githuman://bus/message/${message.id}`
@@ -290,6 +291,8 @@ export class BusService {
         },
         { cause: ask, askId: ask.id, deferPublish: true }
       )
+      // An expired question must not wake the recipient later.
+      this.repository.markMessageUndeliverable(ask.id, new Date().toISOString())
       // A closed asker never reads the notification; recovery is not the only path to this state.
       if (!this.isOpen(ask.senderSessionId)) {
         this.repository.markUndeliverable(

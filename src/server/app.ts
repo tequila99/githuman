@@ -12,6 +12,7 @@ import type { AgentSessionRegistry } from './services/agent/session-registry.ts'
 import { ForbiddenError } from './errors/http.ts'
 import { artifactDefinitionRoutes } from './routes/artifact-definitions.ts'
 import { DEFAULT_DB_PREFIX } from '../shared/app/storage-constants.ts'
+import { BUS_CLEANUP_INTERVAL_MS } from '../shared/bus/constants.ts'
 import { artifactRoutes } from './routes/artifacts.ts'
 import { ArtifactStorageService } from './services/artifact-storage.service.ts'
 import { ArtifactMaintenanceService } from './services/artifact-maintenance.service.ts'
@@ -426,7 +427,13 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       }
     }
     bus.recover()
-    const busMaintenance = setInterval(() => bus?.cleanup(), 60 * 60 * 1000)
+    const busMaintenance = setInterval(() => {
+      try {
+        bus.cleanup()
+      } catch (error) {
+        app.log.error({ err: error }, 'Could not clean up agent bus')
+      }
+    }, BUS_CLEANUP_INTERVAL_MS)
     busMaintenance.unref()
     app.addHook('onClose', async () => {
       clearInterval(busMaintenance)

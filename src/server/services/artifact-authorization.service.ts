@@ -101,14 +101,17 @@ export class ArtifactAuthorizationService {
       }
     }
     for (const [id, value] of this.grants) {
-      const consumed = this.repository.consumed(id)
+      const expired = value.expiresAt <= this.now()
+      // Query only when the result matters: one SQL call per grant is costly.
+      const consumed =
+        (pruneConsumed || expired) && this.repository.consumed(id)
       if (
-        value.expiresAt <= this.now() ||
+        expired ||
         !this.live(value.sessionId) ||
         (pruneConsumed && consumed)
       ) {
         this.grants.delete(id)
-        if (value.expiresAt <= this.now() && !consumed) {
+        if (expired && !consumed) {
           this.expire(value.pendingActionId, value)
         }
       }
