@@ -327,7 +327,8 @@ export class ArtifactTransitionService {
       )
       const validation = this.lifecycle.prepareInTransaction(
         proposal.id,
-        proposal.version
+        proposal.version,
+        actor.kind === 'agent' ? actor.id : undefined
       )
       const now = this.now()
       this.repository.appendConsent({
@@ -627,7 +628,19 @@ export class ArtifactTransitionService {
 
   /** Appends an event and bumps the store epoch so other processes notice. */
   private write(value: StoredTransition): void {
+    const before = this.repository.stage(value.id)
     this.repository.append(value)
+    // A cancel request keeps the stage: it is not a new event for the UI.
+    if (before !== value.stage) {
+      this.lifecycle.storage.publishLifecycle(
+        `artifact-transition:${value.stage}`,
+        value.id,
+        value.stage,
+        value.actor.kind === 'agent' && isTerminalTransitionStage(value.stage)
+          ? value.actor.id
+          : undefined
+      )
+    }
     this.lifecycle.storage.catalog.recordChange(
       'transition',
       value.id,

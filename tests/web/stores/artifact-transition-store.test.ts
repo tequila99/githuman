@@ -385,3 +385,34 @@ test('a template start sends the template and its revision, a changed revision g
   assert.notEqual(bodies[0]?.requestId, bodies[1]?.requestId)
   assert.equal(store.lastPreset(), null)
 })
+
+test('a stage event moves only the shown operation forward', async () => {
+  globalThis.fetch = async input =>
+    urlOf(input).endsWith('/transitions')
+      ? json({
+          storeId: 'store',
+          artifactId: ARTIFACT,
+          status: 'draft',
+          targets: [],
+          activeOperationId: operation('validating').id
+        })
+      : json({ storeId: 'store', items: [operation('validating')] })
+  const store = useArtifactTransitionStore()
+  await store.load(ARTIFACT)
+  const id = operation('validating').id
+  store.applyStage('another-operation', 'failed')
+  assert.equal(store.entry(ARTIFACT).operation?.stage, 'validating')
+  store.applyStage(id, 'applying')
+  assert.equal(store.entry(ARTIFACT).operation?.stage, 'applying')
+  assert.equal(store.entry(ARTIFACT).operation?.canCancel, false)
+  // A late event of an earlier stage does not move the operation back.
+  store.applyStage(id, 'validating')
+  assert.equal(store.entry(ARTIFACT).operation?.stage, 'applying')
+  store.applyStage(id, 'succeeded')
+  assert.equal(store.entry(ARTIFACT).operation?.stage, 'succeeded')
+  assert.equal(store.entry(ARTIFACT).options?.activeOperationId, null)
+  // A finished operation never changes, and an unknown stage is ignored.
+  store.applyStage(id, 'failed')
+  store.applyStage(id, 'nonsense')
+  assert.equal(store.entry(ARTIFACT).operation?.stage, 'succeeded')
+})

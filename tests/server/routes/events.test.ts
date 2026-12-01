@@ -42,6 +42,41 @@ test('GET /api/events sets the SSE content-type and delivers a published event',
   assert.match(text, /"reviewId":"r1"/)
 })
 
+test('GET /api/events delivers the full body of a lifecycle event', async t => {
+  const eventBus = createEventBus()
+  const app = buildApp({ eventBus })
+  t.after(async () => {
+    await app.close()
+  })
+
+  const address = await app.listen({ port: 0, host: '127.0.0.1' })
+  const controller = new AbortController()
+  t.after(() => controller.abort())
+
+  const response = await fetch(new URL('/api/events', address), {
+    signal: controller.signal,
+    headers: { accept: 'text/event-stream' }
+  })
+  const reader = response.body!.getReader()
+  await reader.read()
+
+  eventBus.publish({
+    type: 'artifact-transition:applying',
+    storeId: 'store-1',
+    lifecycle: { id: 'operation-1', state: 'applying' }
+  })
+
+  const { value } = await reader.read()
+  const text = Buffer.from(value!).toString('utf-8')
+  assert.match(text, /event: artifact-transition:applying/)
+  const data = JSON.parse(/data: (.*)/.exec(text)![1])
+  assert.deepEqual(data, {
+    storeId: 'store-1',
+    id: 'operation-1',
+    state: 'applying'
+  })
+})
+
 test('GET /api/events delivers files:changed when watchFiles is enabled and a file changes', async t => {
   const fixture = await createTempGitRepo()
   t.after(fixture.cleanup)

@@ -1,3 +1,7 @@
+import { WakeScheduler } from './services/agent/wake-scheduler.ts'
+import { BusService } from './services/bus.service.ts'
+import { ArtifactNotFoundError } from './errors/artifacts.ts'
+import { BusRepository } from './repositories/bus.repo.ts'
 import { taskJournalRoutes, taskHandoffRoutes } from './routes/task-journal.ts'
 import { TaskHandoffService } from './services/task-handoff.service.ts'
 import { artifactActionRoutes } from './routes/artifact-actions.ts'
@@ -8,6 +12,7 @@ import type { AgentSessionRegistry } from './services/agent/session-registry.ts'
 import { ForbiddenError } from './errors/http.ts'
 import { artifactDefinitionRoutes } from './routes/artifact-definitions.ts'
 import { DEFAULT_DB_PREFIX } from '../shared/app/storage-constants.ts'
+import { BUS_CLEANUP_INTERVAL_MS } from '../shared/bus/constants.ts'
 import { artifactRoutes } from './routes/artifacts.ts'
 import { ArtifactStorageService } from './services/artifact-storage.service.ts'
 import { ArtifactMaintenanceService } from './services/artifact-maintenance.service.ts'
@@ -384,6 +389,57 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       taskIds: sessionId => artifacts.definitions.assignment(sessionId).taskIds,
       taskAssignment: sessionId => artifacts.definitions.assignment(sessionId)
     })
+    const bus = new BusService(
+      new BusRepository(db),
+      registry,
+      message => {
+        // The frozen turn context wins, as for artifacts: a manual selection applies to the next response.
+        const turn = registry.get(message.senderSessionId)?.turnTaskContext
+        const taskIds =
+          turn?.taskIds ??
+          artifacts.definitions.assignment(message.senderSessionId).taskIds
+        for (const taskId of taskIds) {
+          try {
+            artifacts.journal.fact(
+              taskId,
+              `bus:${message.id}`,
+              'bus_message',
+              `${message.senderSessionId} → ${message.recipientSessionId} (${message.type}) githuman://bus/message/${message.id}`,
+              turn ?? { sessionId: message.senderSessionId }
+            )
+          } catch (error) {
+            // A deleted task must not reject the message or the facts of other tasks.
+            if (!(error instanceof ArtifactNotFoundError)) throw error
+          }
+        }
+        if (taskIds.length) artifacts.journal.changed()
+      },
+      error => app.log.error({ err: error }, 'Could not complete agent asks')
+    )
+    const wake = new WakeScheduler(bus, error =>
+      app.log.error({ err: error }, 'Could not deliver agent inbox')
+    )
+    artifacts.onLifecycleInbox = (sessionId, type, id, state) => {
+      try {
+        bus.enqueueLifecycle(sessionId, type, id, artifacts.storeId, state)
+      } catch (error) {
+        app.log.error({ err: error }, 'Could not queue lifecycle event')
+      }
+    }
+    bus.recover()
+    const busMaintenance = setInterval(() => {
+      try {
+        bus.cleanup()
+      } catch (error) {
+        app.log.error({ err: error }, 'Could not clean up agent bus')
+      }
+    }, BUS_CLEANUP_INTERVAL_MS)
+    busMaintenance.unref()
+    app.addHook('onClose', async () => {
+      clearInterval(busMaintenance)
+      wake.close()
+      bus.close()
+    })
     capabilities.attach({
       presets: () => registry.listPresets(),
       openProbe: presetId => registry.openProbe(presetId)
@@ -402,7 +458,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       await handoffs.close()
     })
     agentRegistry = registry
-    app.register(artifactAgentRoutes, { storage: artifacts, registry })
+    app.register(artifactAgentRoutes, { storage: artifacts, registry, bus })
     artifacts.tasks.attachSessions(registry)
     artifacts.journal.attachSessions(registry)
     artifacts.lifecycle.attachSessions(registry)
@@ -410,6 +466,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     artifacts.lifecycle.attachTemplates(templates)
     app.register(agentTemplateRoutes, { templates, capabilities })
     app.register(agentRoutes, {
+      wake,
       artifacts,
       notes,
       registry,

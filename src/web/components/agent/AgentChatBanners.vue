@@ -7,16 +7,35 @@ defineProps<{
   reviewStale: boolean
   closed: boolean
   error: string | null
+  busPaused?: boolean
 }>()
 
 const emit = defineEmits<{
   'disable-auto-approve': []
+  'deliver-inbox': []
 }>()
 
 const { t } = useI18n()
 </script>
 
 <template>
+  <q-banner
+    v-if="busPaused"
+    dense
+    inline-actions
+    class="agent-chat-banners__banner"
+  >
+    {{ t('agent.bus.paused') }}
+    <template #action>
+      <q-btn
+        flat
+        dense
+        no-caps
+        :label="t('agent.bus.deliver')"
+        @click="emit('deliver-inbox')"
+      />
+    </template>
+  </q-banner>
   <q-banner
     v-if="autoApprovesEdits && !autoApprove"
     dense

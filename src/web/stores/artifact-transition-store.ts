@@ -6,6 +6,7 @@ import { errorMessage } from '@/utils/error-message'
 import { requestAttempt, type RequestAttempt } from '@/utils/request-attempt'
 import { safeStorage } from '@/utils/safe-storage'
 import { isTerminalTransitionStage } from '../../shared/artifact-transitions/transitions.ts'
+import { TRANSITION_STAGES } from '../../shared/artifact-transitions/constants.ts'
 import type {
   AgentStartChoice,
   ArtifactTransitionOperation,
@@ -157,6 +158,40 @@ export const useArtifactTransitionStore = defineStore(
       })
     }
 
+    /**
+     * Moves a shown operation to the stage that the server announced. A late or
+     * repeated event never moves it back; the read after it adds the details.
+     */
+    function applyStage(operationId: string, stage: string) {
+      const to = TRANSITION_STAGES.find(item => item === stage)
+      if (!to) {
+        return
+      }
+      const next = TRANSITION_STAGES.indexOf(to)
+      for (const [artifactId, value] of entries) {
+        const current = value.operation
+        if (current?.id !== operationId) continue
+        const known = TRANSITION_STAGES.indexOf(current.stage)
+        if (next <= known || isTerminalTransitionStage(current.stage)) return
+        const operation = {
+          ...current,
+          stage: to,
+          // The server refuses a cancel once it applies the change.
+          canCancel:
+            current.canCancel &&
+            to !== 'applying' &&
+            !isTerminalTransitionStage(to)
+        }
+        patch(artifactId, {
+          operation,
+          ...(value.options && isTerminalTransitionStage(operation.stage)
+            ? { options: { ...value.options, activeOperationId: null } }
+            : {})
+        })
+        return
+      }
+    }
+
     function lastPreset(): string | null {
       return safeStorage.get(PRESET_KEY)
     }
@@ -215,7 +250,8 @@ export const useArtifactTransitionStore = defineStore(
       lastPreset,
       begin,
       cancel,
-      dismiss
+      dismiss,
+      applyStage
     }
   }
 )

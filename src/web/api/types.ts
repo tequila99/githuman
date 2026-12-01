@@ -60,6 +60,7 @@ export {
   DEFAULT_VALIDATOR_ROLE
 } from '../../shared/agent-templates/constants.ts'
 export type { AgentTemplateRole } from '../../shared/agent-templates/constants.ts'
+export type { BusMessage, BusPreview } from '../../shared/bus/types.ts'
 export type {
   AgentPresetInfo,
   AgentSessionStatus,
@@ -76,6 +77,7 @@ export type {
   AgentPermissionRequest,
   AgentStreamEnvelope,
   AgentSetAutoApproveRequest,
+  AgentChainStopRequest,
   AgentFileSearchResponse,
   AgentPermissionAnswer,
   AgentConfigOption,
@@ -84,7 +86,12 @@ export type {
 } from '../../shared/agents/types.ts'
 
 // A value export can't keep the .ts extension (only `export type` can).
-export { SERVER_EVENT_TYPES } from '../../shared/events/types'
+export {
+  SERVER_EVENT_TYPES,
+  ARTIFACT_ACTION_EVENT_TYPES,
+  ARTIFACT_TRANSITION_EVENT_TYPES,
+  ARTIFACT_VALIDATION_EVENT_TYPES
+} from '../../shared/events/types'
 export { MAX_AGENT_SESSIONS } from '../../shared/agents/constants'
 export { uniqueChatName } from '../../shared/agents/chat-names'
 export { addressUrl } from '../../shared/network/address-url'

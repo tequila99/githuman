@@ -1,3 +1,9 @@
+import { isRecord } from '../../shared/utils/guards.ts'
+import {
+  BusMessageSchema,
+  BusMessageParamsSchema
+} from '../../shared/bus/schemas.ts'
+import type { BusService } from '../services/bus.service.ts'
 import { artifactSessionId } from '../services/artifact-lifecycle.service.ts'
 import type { FastifyInstance } from 'fastify'
 import type { Static, TSchema } from '@sinclair/typebox'
@@ -35,13 +41,62 @@ export async function artifactAgentRoutes(
   app: FastifyInstance,
   {
     storage,
-    registry
-  }: { storage: ArtifactStorageService; registry: AgentSessionRegistry }
+    registry,
+    bus
+  }: {
+    storage: ArtifactStorageService
+    registry: AgentSessionRegistry
+    bus: BusService
+  }
 ): Promise<void> {
+  app.get<{ Params: { id: string } }>(
+    '/api/agent/bus/messages/:id',
+    {
+      schema: {
+        tags: ['agents'],
+        summary: 'Read a bus body for the chat feed',
+        params: BusMessageParamsSchema,
+        response: {
+          200: BusMessageSchema,
+          403: ERROR_RESPONSES['4xx'],
+          ...ERROR_RESPONSES
+        }
+      }
+    },
+    request => bus.getForUi(request.params.id)
+  )
   const operations = new Map<
     string,
     (input: unknown, actor: ArtifactActor) => unknown
   >([
+    [
+      'bus.list',
+      checked(ArtifactToolSchemas['bus.list'], (_p, a) => bus.list(a.id))
+    ],
+    [
+      'bus.send',
+      checked(ArtifactToolSchemas['bus.send'], (p, a) => bus.send(a.id, p))
+    ],
+    [
+      'bus.ask',
+      checked(ArtifactToolSchemas['bus.ask'], (p, a) => bus.ask(a.id, p))
+    ],
+    [
+      'bus.reply',
+      checked(ArtifactToolSchemas['bus.reply'], (p, a) => bus.reply(a.id, p))
+    ],
+    [
+      'bus.inbox_pending',
+      checked(ArtifactToolSchemas['bus.inbox_pending'], (_p, a) =>
+        bus.pending(a.id)
+      )
+    ],
+    [
+      'bus.inbox_read',
+      checked(ArtifactToolSchemas['bus.inbox_read'], (p, a) =>
+        bus.read(a.id, p.id)
+      )
+    ],
     [
       'artifacts.search',
       checked(ArtifactToolSchemas['artifacts.search'], p =>
@@ -74,9 +129,9 @@ export async function artifactAgentRoutes(
     ],
     [
       'validations.prepare',
-      checked(ArtifactToolSchemas['validations.prepare'], p =>
+      checked(ArtifactToolSchemas['validations.prepare'], (p, a) =>
         storage.lifecycle.jobs.get(
-          storage.lifecycle.prepare(p.changeSetId, p.version).id
+          storage.lifecycle.prepare(p.changeSetId, p.version, a.id).id
         )
       )
     ],
@@ -325,7 +380,7 @@ export async function artifactAgentRoutes(
         }
       }
     },
-    request => {
+    async request => {
       // The access hook checked the key before parsing. Check again: the session may close during parsing.
       const sessionId = registry.authenticateArtifactKey(
         request.headers.authorization
@@ -342,7 +397,14 @@ export async function artifactAgentRoutes(
       if (!operation) {
         throw new ArtifactInputError('Artifact operation is unavailable.')
       }
-      return operation(request.body, { kind: 'agent', id: sessionId })
+      const result = await operation(request.body, {
+        kind: 'agent',
+        id: sessionId
+      })
+      return {
+        ...(isRecord(result) ? result : {}),
+        busUnread: bus.count(sessionId)
+      }
     }
   )
 }

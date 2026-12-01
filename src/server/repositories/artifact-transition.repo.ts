@@ -72,6 +72,15 @@ export class ArtifactTransitionRepository {
       .all(this.storeId) as { payload_json: string }[]
     return rows.map(row => JSON.parse(row.payload_json) as StoredTransition)
   }
+  /** Stage of the latest record, or undefined for an unknown operation. */
+  stage(id: string): ArtifactTransitionStage | undefined {
+    const row = this.db
+      .prepare(
+        "SELECT json_extract(payload_json,'$.stage') stage FROM artifact_transition_current WHERE store_id=? AND id=?"
+      )
+      .get(this.storeId, id) as { stage: ArtifactTransitionStage } | undefined
+    return row?.stage
+  }
   append(value: StoredTransition): void {
     const payload = JSON.stringify(value)
     this.db

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { buildApp } from '../../../src/server/app.ts'
+import { createEventBus } from '../../../src/server/event-bus.ts'
 import { DatabaseSync } from 'node:sqlite'
 import type { FastifyInstance } from 'fastify'
 import {
@@ -34,10 +35,28 @@ async function setup(
   const path = join(root, '.githuman/ght-reviews.db')
   const db = options.file ? createFileDatabase(path) : createTestDatabase()
   let now = Date.now()
+  // Lifecycle events that listeners of the server stream receive.
+  const eventBus = createEventBus()
+  const lifecycleEvents: {
+    type: string
+    storeId?: string
+    id: string
+    state: string
+  }[] = []
+  eventBus.subscribe(event => {
+    if (event.lifecycle) {
+      lifecycleEvents.push({
+        type: event.type,
+        storeId: event.storeId,
+        ...event.lifecycle
+      })
+    }
+  })
   const storage = new ArtifactStorageService({
     db,
     repositoryPath: root,
     prefix: 'ght-',
+    eventBus,
     now: () => now
   })
   const sessions = new Map<string, { id: string; status: string }>()
@@ -153,6 +172,7 @@ async function setup(
   return {
     path,
     db,
+    lifecycleEvents,
     created,
     templates,
     now: () => now,
@@ -1053,4 +1073,47 @@ test('a preset start still sends no launch', async t => {
   const { created, begin, create } = await setup(t)
   begin(create('draft'), 'archived')
   assert.equal(created[0]?.[6], undefined)
+})
+
+test('each stage of an operation is announced once, after its commit', async t => {
+  const {
+    storage,
+    transitions,
+    create,
+    begin,
+    submit,
+    settle,
+    lifecycleEvents
+  } = await setup(t)
+  const { operation } = begin(create('draft'), 'accepted')
+  const stages = () =>
+    lifecycleEvents
+      .filter(event => event.id === operation.id)
+      .map(event => event.state)
+  assert.deepEqual(stages(), ['preparing', 'validating'])
+  transitions.cancel(operation.id)
+  const second = begin(create('draft'), 'accepted').operation
+  submit(second.validationId!)
+  await settle()
+  const own = lifecycleEvents.filter(event => event.id === second.id)
+  assert.deepEqual(
+    own.map(event => event.state),
+    ['preparing', 'validating', 'applying', 'succeeded']
+  )
+  for (const event of own) {
+    assert.equal(event.type, `artifact-transition:${event.state}`)
+    assert.equal(event.storeId, storage.storeId)
+  }
+  // A cancel request keeps the stage and the cancel itself ends it once.
+  assert.deepEqual(stages(), ['preparing', 'validating', 'cancelled'])
+})
+
+test('a shutdown announces the interrupted stage', async t => {
+  const { transitions, create, begin, lifecycleEvents } = await setup(t)
+  const { operation } = begin(create('draft'), 'accepted')
+  transitions.stop()
+  assert.equal(
+    lifecycleEvents.filter(event => event.id === operation.id).at(-1)?.state,
+    'interrupted'
+  )
 })

@@ -133,6 +133,8 @@ export function journalIcon(entry: JournalEntry): string {
       : mdiCogOutline
   }
   switch (entry.eventType) {
+    case 'bus_message':
+      return mdiMessageTextOutline
     case 'turn_finished':
       return mdiCheckCircleOutline
     case 'turn_failed':

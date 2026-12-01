@@ -11,6 +11,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { FastifyInstance } from 'fastify'
 import type { AgentPreset } from '../../../src/shared/agents/types.ts'
 import { buildApp } from '../../../src/server/app.ts'
+import { BusRepository } from '../../../src/server/repositories/bus.repo.ts'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
 import { ArtifactStorageService } from '../../../src/server/services/artifact-storage.service.ts'
 import { MAX_ARTIFACT_BODY_BYTES } from '../../../src/shared/artifacts/constants.ts'
@@ -33,6 +34,19 @@ const PRESET = {
   autoApprovesEdits: false
 }
 
+async function waitReady(app: FastifyInstance, sessionId: string) {
+  let state: { status: string; error: string | null } = {
+    status: 'starting',
+    error: null
+  }
+  const deadline = Date.now() + 20_000
+  while (state.status === 'starting' && Date.now() < deadline) {
+    await delay(20)
+    state = (await app.inject(`/api/agent/sessions/${sessionId}`)).json()
+  }
+  assert.equal(state.status, 'ready', state.error ?? 'agent timeout')
+}
+
 /** Starts a fake agent session and returns the key the server gave to its MCP process. */
 async function startSession(app: FastifyInstance) {
   let authorization: string | undefined
@@ -49,18 +63,40 @@ async function startSession(app: FastifyInstance) {
   })
   assert.equal(created.statusCode, 201, created.body)
   const sessionId = created.json<{ id: string }>().id
-  let state: { status: string; error: string | null } = {
-    status: 'starting',
-    error: null
-  }
-  const deadline = Date.now() + 20_000
-  while (state.status === 'starting' && Date.now() < deadline) {
-    await delay(20)
-    state = (await app.inject(`/api/agent/sessions/${sessionId}`)).json()
-  }
-  assert.equal(state.status, 'ready', state.error ?? 'agent timeout')
+  await waitReady(app, sessionId)
   assert.ok(authorization)
   return { url, sessionId, authorization }
+}
+
+/** Starts two sessions; the fake agent calls the bridge on start, so each key arrives in order. */
+async function startTwoSessions(app: FastifyInstance) {
+  const keys: string[] = []
+  app.addHook('onRequest', async request => {
+    const key = request.headers.authorization
+    if (
+      request.url.includes('/agent/artifacts/') &&
+      key &&
+      !keys.includes(key)
+    ) {
+      keys.push(key)
+    }
+  })
+  await app.listen({ host: '127.0.0.1', port: 0 })
+  const sessions = []
+  for (const index of [0, 1]) {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/agent/sessions',
+      payload: { presetId: 'fake' }
+    })
+    assert.equal(created.statusCode, 201, created.body)
+    const sessionId = created.json<{ id: string }>().id
+    await waitReady(app, sessionId)
+    const authorization = keys[index]
+    assert.ok(authorization)
+    sessions.push({ sessionId, authorization })
+  }
+  return sessions
 }
 
 function setup(
@@ -155,7 +191,7 @@ test(
     })
     assert.equal(foreignRuntime.statusCode, 403)
     const all = await bridge('artifacts.get', { id: artifact.id })
-    assert.deepEqual(await all.json(), artifact)
+    assert.deepEqual(await all.json(), { ...artifact, busUnread: 0 })
     const escaped = await bridge('artifacts.create', {
       requestId: 'escaped',
       body: '\u0001'.repeat(MAX_ARTIFACT_BODY_BYTES),
@@ -176,7 +212,10 @@ test(
     const taskResult = await task.json()
     assert.equal(task.status, 200)
     const types = await bridge('types.list', {})
-    assert.deepEqual(await types.json(), storage.types.list())
+    assert.deepEqual(await types.json(), {
+      ...storage.types.list(),
+      busUnread: 0
+    })
     const unknown = await bridge('change_sets.commit', {})
     assert.equal(unknown.status, 400)
     await unknown.arrayBuffer()
@@ -652,7 +691,8 @@ test(
   'only the requesting live agent can retrieve its user-approved action grant',
   { timeout: 30000 },
   async t => {
-    const { app, storage } = setup(t)
+    let now = Date.now()
+    const { app, storage, db } = setup(t, () => now)
     const { authorization, sessionId } = await startSession(app)
     const user = { kind: 'user' as const, id: 'local' }
     const document = storage.create(
@@ -745,6 +785,87 @@ test(
         action
       )
     )
+
+    const expiring = await app.inject({
+      method: 'POST',
+      url: '/api/agent/artifacts/actions.request',
+      headers: { authorization },
+      payload: action
+    })
+    assert.equal(expiring.statusCode, 200, expiring.body)
+    const expiringId = expiring.json().id
+    now = expiring.json().expiresAt + 1
+    storage.pollChanges()
+    const expired = await app.inject({
+      method: 'POST',
+      url: '/api/agent/artifacts/actions.status',
+      headers: { authorization },
+      payload: { id: expiringId }
+    })
+    assert.equal(expired.json().state, 'expired')
+
+    const next = await app.inject({
+      method: 'POST',
+      url: '/api/agent/artifacts/actions.request',
+      headers: { authorization },
+      payload: action
+    })
+    assert.equal(next.statusCode, 200, next.body)
+    const nextApproval = await app.inject({
+      method: 'POST',
+      url: `/api/artifact-actions/${next.json().id}/approve`,
+      payload: { sourceUserRequestId: 'explicit-commit-approval' }
+    })
+    assert.equal(nextApproval.statusCode, 200, nextApproval.body)
+    const commit = await app.inject({
+      method: 'POST',
+      url: '/api/agent/artifacts/change_sets.commit',
+      headers: { authorization },
+      payload: {
+        id: proposal.id,
+        requestId: 'notification-commit',
+        version: proposal.version,
+        validationId: prepared.id,
+        authorizationId: nextApproval.json().authorizationId
+      }
+    })
+    assert.equal(commit.statusCode, 200, commit.body)
+    const repository = new BusRepository(db)
+    const deadline = Date.now() + 10000
+    while (repository.count(sessionId)) {
+      assert.ok(Date.now() < deadline)
+      await delay(20)
+    }
+    const delivered = db
+      .prepare(
+        "SELECT json_extract(body, '$.state') AS state, status FROM bus_messages WHERE recipient_session_id=? ORDER BY seq"
+      )
+      .all(sessionId)
+    assert.deepEqual(
+      delivered.map(row => [row.state, row.status]),
+      [
+        ['authorized', 'delivered'],
+        ['revoked', 'delivered'],
+        ['expired', 'delivered'],
+        ['authorized', 'delivered']
+      ]
+    )
+    // A user decision starts a new chain; an automatic event continues the last one.
+    const chains = db
+      .prepare(
+        "SELECT json_extract(body, '$.state') AS state, chain_id AS chainId, hop FROM bus_messages WHERE recipient_session_id=? ORDER BY seq"
+      )
+      .all(sessionId) as { state: string; chainId: string; hop: number }[]
+    assert.equal(chains[0].hop, 1)
+    assert.equal(chains[1].hop, 1)
+    assert.notEqual(chains[1].chainId, chains[0].chainId)
+    // Which turn ran last depends on timing; the expiry continues one of them.
+    assert.ok(
+      [chains[0].chainId, chains[1].chainId].includes(chains[2].chainId)
+    )
+    assert.equal(chains[2].hop, 2)
+    assert.equal(chains[3].hop, 1)
+    assert.notEqual(chains[3].chainId, chains[2].chainId)
   }
 )
 
@@ -787,7 +908,7 @@ test('MCP updates metadata with server actor, version checks and intact original
   })
   assert.notEqual(result.isError, true, JSON.stringify(result.content))
   const current = storage.get(first.id)
-  assert.deepEqual(result.structuredContent, current)
+  assert.deepEqual(result.structuredContent, { ...current, busUnread: 0 })
   assert.equal(current.title, args.metadata.title)
   assert.equal(current.sourcePath, args.metadata.sourcePath)
   assert.equal(current.sha256, first.sha256)
@@ -812,7 +933,7 @@ test('MCP updates metadata with server actor, version checks and intact original
         arguments: args
       })
     ).structuredContent,
-    current
+    { ...current, busUnread: 0 }
   )
   const conflict = await client.callTool({
     name: 'artifacts_update_metadata',
@@ -1202,5 +1323,146 @@ test(
       )
       storage.lifecycle.jobs.cancel(prepared.id)
     }
+  }
+)
+
+test(
+  'bus MCP preserves full bodies, counts unread on every tool and does not wake the recipient for a terminal message',
+  { timeout: 30000 },
+  async t => {
+    const { app, storage } = setup(t)
+    const [sender, recipient] = await startTwoSessions(app)
+    const as =
+      (authorization: string) => (operation: string, payload: object) =>
+        app.inject({
+          method: 'POST',
+          url: `/api/agent/artifacts/${operation}`,
+          headers: { authorization },
+          payload
+        })
+    const send = as(sender.authorization)
+    const call = as(recipient.authorization)
+    const sessionId = recipient.sessionId
+    for (const [path, payload] of [
+      ['deliver', {}],
+      ['chain-stop', { chainId: 'stopped', resume: true }]
+    ] as const) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/agent/sessions/${sessionId}/inbox/${path}`,
+        headers: {
+          authorization: recipient.authorization,
+          origin: 'https://other.invalid'
+        },
+        payload
+      })
+      assert.ok([401, 403].includes(response.statusCode), response.body)
+    }
+    const task = storage.tasks.create(
+      'bus-task',
+      { title: 'Bus task', state: 'open', externalUrl: null },
+      { kind: 'user', id: 'local' }
+    )
+    storage.tasks.assignSession(
+      sender.sessionId,
+      { requestId: 'bus-assignment', expectedVersion: 0, taskIds: [task.id] },
+      { kind: 'user', id: 'local' }
+    )
+    const listed = (await send('bus.list', {})).json()
+    assert.deepEqual(
+      listed.items.map((item: { sessionId: string }) => item.sessionId),
+      [sessionId]
+    )
+    const self = await send('bus.send', {
+      sessionId: sender.sessionId,
+      requestId: 'self',
+      type: 'message',
+      body: 'hello'
+    })
+    assert.equal(self.statusCode, 400)
+    assert.equal(self.json().code, 'GHT_BUS_SELF_MESSAGE')
+    const body = 'я'.repeat(5000)
+    const sent = await send('bus.send', {
+      sessionId,
+      requestId: 'message',
+      type: 'result',
+      body
+    })
+    assert.equal(sent.statusCode, 200, sent.body)
+    const queued = sent.json()
+    const replay = await send('bus.send', {
+      sessionId,
+      requestId: 'message',
+      type: 'result',
+      body
+    })
+    assert.equal(replay.json().replayed, true)
+    const facts = storage.journal
+      .list(task.id, { storeId: storage.storeId })
+      .items.filter(entry => entry.eventType === 'bus_message')
+    assert.equal(facts.length, 1)
+    assert.ok(facts[0].body.includes(queued.message.id))
+    assert.equal(queued.busUnread, 0)
+    assert.equal(queued.message.truncated, true)
+    assert.equal(queued.message.bodyBytes, Buffer.byteLength(body))
+    const context = (await call('tasks.get_context', {})).json()
+    assert.equal(context.busUnread, 1)
+    const pending = (await call('bus.inbox_pending', {})).json()
+    assert.equal(pending.items.length, 1)
+    const full = await call('bus.inbox_read', { id: queued.message.uri })
+    assert.equal(full.statusCode, 200, full.body)
+    const { uri, truncated: _truncated, ...envelope } = queued.message
+    assert.deepEqual(full.json(), {
+      message: {
+        ...envelope,
+        body,
+        status: 'delivered',
+        deliveredAt: full.json().message.deliveredAt
+      },
+      uri,
+      busUnread: 0
+    })
+    const web = await app.inject(`/api/agent/bus/messages/${queued.message.id}`)
+    assert.equal(web.statusCode, 200)
+    assert.equal(web.json().body, body)
+    assert.equal(
+      (await app.inject(`/api/agent/sessions/${sessionId}`)).json().status,
+      'ready'
+    )
+    const asked = await send('bus.ask', {
+      sessionId,
+      requestId: 'question',
+      body: 'question',
+      timeoutMs: 60000
+    })
+    assert.equal(asked.statusCode, 200, asked.body)
+    const question = asked.json().message
+    assert.equal(question.type, 'ask')
+    assert.equal(question.askState, 'waiting')
+    const answerInput = {
+      askId: question.id,
+      requestId: 'answer',
+      body: 'answer'
+    }
+    const wrong = await send('bus.reply', answerInput)
+    assert.equal(wrong.statusCode, 409, wrong.body)
+    const answered = await call('bus.reply', answerInput)
+    assert.equal(answered.statusCode, 200, answered.body)
+    assert.equal(answered.json().message.causationId, question.id)
+    assert.equal((await call('bus.reply', answerInput)).json().replayed, true)
+    const questionWeb = await app.inject(
+      `/api/agent/bus/messages/${question.id}`
+    )
+    const {
+      uri: _questionUri,
+      truncated: _questionTruncated,
+      ...questionEnvelope
+    } = question
+    assert.deepEqual(questionWeb.json(), {
+      ...questionEnvelope,
+      askState: 'answered',
+      status: questionWeb.json().status,
+      deliveredAt: questionWeb.json().deliveredAt
+    } satisfies Record<string, unknown> & { uri?: string; truncated?: boolean })
   }
 )

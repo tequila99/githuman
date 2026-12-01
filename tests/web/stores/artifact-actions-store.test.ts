@@ -14,6 +14,12 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = savedFetch
 })
+function urlOf(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === 'string') {
+    return input
+  }
+  return input instanceof URL ? input.href : input.url
+}
 function inspection(): ArtifactActionInspection {
   return {
     storeId: 'store',
@@ -333,4 +339,47 @@ test('nextExpiry skips expiries in the past', async () => {
   const model = createArtifactActions('store', () => 1000)
   await model.select('pending')
   assert.equal(model.nextExpiry(), null)
+})
+
+test('a revoked or expired event removes the request without a read', async () => {
+  const value = inspection()
+  serve(value)
+  const model = createArtifactActions('store')
+  await model.list()
+  await model.select('pending')
+  assert.equal(model.state.items.length, 1)
+  const calls: string[] = []
+  globalThis.fetch = async input => {
+    calls.push(urlOf(input))
+    return new Response('{}')
+  }
+  model.applyLifecycle('other', 'revoked')
+  assert.equal(model.state.items.length, 1)
+  model.applyLifecycle('pending', 'expired')
+  assert.equal(model.state.items.length, 0)
+  assert.equal(model.state.expired, true)
+  assert.equal(model.state.stale, true)
+  model.applyLifecycle('pending', 'revoked')
+  assert.equal(model.state.unavailable, true)
+  assert.deepEqual(calls, [])
+})
+
+test('an authorized event for a listed request rereads the queue', async () => {
+  const value = inspection()
+  serve(value)
+  const model = createArtifactActions('store')
+  await model.list()
+  const calls: string[] = []
+  const original = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    calls.push(urlOf(input))
+    return original(input, init)
+  }
+  model.applyLifecycle('foreign', 'authorized')
+  await model.list()
+  assert.deepEqual(calls, ['/api/artifact-actions'])
+  calls.length = 0
+  model.applyLifecycle('pending', 'authorized')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.ok(calls.includes('/api/artifact-actions'))
 })

@@ -7,6 +7,7 @@ import type {
   ArtifactAuthorizationRequest,
   PendingArtifactAction
 } from '../../shared/artifacts/types.ts'
+import type { ARTIFACT_ACTION_STATES } from '../../shared/artifacts/constants.ts'
 import { canonicalJson } from '../../shared/utils/canonical-json.ts'
 import { sha256Hex } from '../utils/hash.ts'
 import { artifactUserActor } from '../utils/artifact-actor.ts'
@@ -16,6 +17,8 @@ import {
   ArtifactNotFoundError
 } from '../errors/artifacts.ts'
 import type { ArtifactValidationRepository } from '../repositories/artifact-validation.repo.ts'
+
+type ActionState = (typeof ARTIFACT_ACTION_STATES)[number]
 
 // Grants expire with the confirmed proposal and never survive this runtime.
 const AUTHORIZATION_TTL_MS = 15 * 60_000
@@ -38,6 +41,11 @@ export class ArtifactAuthorizationService {
   }
   private readonly live: (sessionId: string) => boolean
   private readonly changed: () => void
+  private readonly publish: (
+    id: string,
+    state: ActionState,
+    recipient?: string
+  ) => void
   constructor(
     repository: ArtifactValidationRepository,
     now: () => number,
@@ -46,13 +54,15 @@ export class ArtifactAuthorizationService {
       manifestDigest: string | null
     },
     live: (sessionId: string) => boolean,
-    changed: () => void
+    changed: () => void,
+    publish: (id: string, state: ActionState, recipient?: string) => void
   ) {
     this.repository = repository
     this.now = now
     this.check = check
     this.live = live
     this.changed = changed
+    this.publish = publish
   }
 
   request(
@@ -62,20 +72,7 @@ export class ArtifactAuthorizationService {
     if (!this.live(sessionId)) {
       throw new ForbiddenError('Action session is unavailable.')
     }
-    for (const [id, value] of this.pending) {
-      if (value.expiresAt <= this.now() || !this.live(value.sessionId)) {
-        this.pending.delete(id)
-      }
-    }
-    for (const [id, value] of this.grants) {
-      if (
-        value.expiresAt <= this.now() ||
-        !this.live(value.sessionId) ||
-        this.repository.consumed(id)
-      ) {
-        this.grants.delete(id)
-      }
-    }
+    this.sweep(true)
     if (this.pending.size >= 100 || this.grants.size >= 1000) {
       throw new ArtifactConflictError(
         'Too many pending actions or authorizations.'
@@ -90,9 +87,49 @@ export class ArtifactAuthorizationService {
       expiresAt: this.now() + AUTHORIZATION_TTL_MS
     }
     this.pending.set(value.id, value)
+    this.publish(value.id, 'pending')
     this.changed()
     return structuredClone(value)
   }
+  sweep(pruneConsumed = false): void {
+    for (const [id, value] of this.pending) {
+      if (value.expiresAt <= this.now() || !this.live(value.sessionId)) {
+        this.pending.delete(id)
+        if (value.expiresAt <= this.now()) {
+          this.expire(id, value)
+        }
+      }
+    }
+    for (const [id, value] of this.grants) {
+      const expired = value.expiresAt <= this.now()
+      // Query only when the result matters: one SQL call per grant is costly.
+      const consumed =
+        (pruneConsumed || expired) && this.repository.consumed(id)
+      if (
+        expired ||
+        !this.live(value.sessionId) ||
+        (pruneConsumed && consumed)
+      ) {
+        this.grants.delete(id)
+        if (expired && !consumed) {
+          this.expire(value.pendingActionId, value)
+        }
+      }
+    }
+  }
+
+  private expire(
+    id: string,
+    value: { sessionId: string; expiresAt: number }
+  ): void {
+    this.repository.authorizationEvent(id, 'expired', {
+      sessionId: value.sessionId,
+      expiresAt: value.expiresAt
+    })
+    this.publish(id, 'expired', value.sessionId)
+    this.changed()
+  }
+
   list(): PendingArtifactAction[] {
     return [...this.pending.values()]
       .filter(
@@ -150,6 +187,7 @@ export class ArtifactAuthorizationService {
     this.repository.appendAuthorization(grant.id, grant)
     this.grants.set(grant.id, grant)
     this.pending.delete(id)
+    this.publish(id, 'authorized', grant.sessionId)
     this.changed()
     return { authorizationId: grant.id, expiresAt: grant.expiresAt }
   }
@@ -218,13 +256,13 @@ export class ArtifactAuthorizationService {
         expiresAt: known.expiresAt
       }
     }
-    const revoked = known ? null : this.repository.revoked(id)
-    if (revoked?.sessionId === sessionId) {
+    const ended = known ? null : this.repository.endedAuthorization(id)
+    if (ended?.sessionId === sessionId) {
       return {
         id,
-        state: 'revoked' as const,
+        state: ended.state,
         authorizationId: null,
-        expiresAt: revoked.expiresAt ?? this.now()
+        expiresAt: ended.expiresAt ?? this.now()
       }
     }
     const value = this.describe(id)
@@ -249,6 +287,11 @@ export class ArtifactAuthorizationService {
   }
   consume(id: string): void {
     this.repository.authorizationEvent(id, 'consumed', { at: this.now() })
+    // The UI knows the request by its pending id, not by the grant id.
+    const grant = this.grants.get(id)
+    if (grant) {
+      this.publish(grant.pendingActionId, 'consumed')
+    }
   }
   revoke(id: string): void {
     const grant = [...this.grants.values()].find(
@@ -263,11 +306,17 @@ export class ArtifactAuthorizationService {
     const target = this.pending.get(id) ?? grant
     this.grants.delete(id)
     this.pending.delete(id)
-    this.repository.authorizationEvent(id, 'revoked', {
-      at: this.now(),
-      sessionId: target?.sessionId,
-      expiresAt: target?.expiresAt
-    })
+    if (target) {
+      this.repository.authorizationEvent(id, 'revoked', {
+        at: this.now(),
+        sessionId: target.sessionId,
+        expiresAt: target.expiresAt
+      })
+    }
+    // An id that is gone already ended as consumed or expired.
+    if (target && !(grant && this.repository.consumed(grant.id))) {
+      this.publish(id, 'revoked', target.sessionId)
+    }
     this.changed()
   }
 }

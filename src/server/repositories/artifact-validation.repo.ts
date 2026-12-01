@@ -49,6 +49,7 @@ export interface StoredValidation {
     | 'conflict'
     | 'incomplete'
     | 'cancelled'
+  initiatorSessionId?: string
   validatorSessionId: string | null
   owner: string | null
   expiresAt: number | null
@@ -126,6 +127,8 @@ export class ArtifactValidationRepository {
     if (!row) throw new ArtifactNotFoundError()
     return JSON.parse(row.payload_json) as StoredValidation
   }
+  /** Receives the new state of a validation after each change of state. */
+  onStateChange?: (value: StoredValidation) => void
   appendValidation(
     value: StoredValidation,
     eventKind = ['pass', 'conflict'].includes(value.state)
@@ -133,6 +136,7 @@ export class ArtifactValidationRepository {
       : value.state
   ): void {
     const payload = JSON.stringify({ ...value, eventKind })
+    const before = this.currentState(value.id)
     this.db
       .prepare(
         'INSERT INTO artifact_validation_events(store_id,id,payload_json) VALUES(?,?,?)'
@@ -143,6 +147,18 @@ export class ArtifactValidationRepository {
         'INSERT INTO artifact_validation_current VALUES(?,?,?) ON CONFLICT(store_id,id) DO UPDATE SET payload_json=excluded.payload_json'
       )
       .run(this.storeId, value.id, payload)
+    // A report or a rebase keeps the state: it is not a new event for the UI.
+    if (before !== value.state) {
+      this.onStateChange?.(value)
+    }
+  }
+  private currentState(id: string): StoredValidation['state'] | undefined {
+    const row = this.db
+      .prepare(
+        "SELECT json_extract(payload_json,'$.state') state FROM artifact_validation_current WHERE store_id=? AND id=?"
+      )
+      .get(this.storeId, id) as { state: StoredValidation['state'] } | undefined
+    return row?.state
   }
   /** Updates the current row only: progress writes must not grow the event log. */
   updateCurrent(value: StoredValidation): void {
@@ -276,18 +292,24 @@ export class ArtifactValidationRepository {
       )
       .run(this.storeId, id, kind, JSON.stringify(data))
   }
-  /** What the revoke of a pending action left behind: who asked and when it would expire. */
-  revoked(id: string): { sessionId?: string; expiresAt?: number } | null {
+  endedAuthorization(id: string): {
+    state: 'expired' | 'revoked'
+    sessionId?: string
+    expiresAt?: number
+  } | null {
     const row = this.db
       .prepare(
-        "SELECT payload_json FROM artifact_authorization_events WHERE store_id=? AND id=? AND kind='revoked' ORDER BY seq DESC LIMIT 1"
+        "SELECT kind AS state,payload_json FROM artifact_authorization_events WHERE store_id=? AND id=? AND kind IN ('expired','revoked') ORDER BY seq DESC LIMIT 1"
       )
-      .get(this.storeId, id) as { payload_json: string } | undefined
-    if (!row) {
-      return null
+      .get(this.storeId, id) as
+      | { state: 'expired' | 'revoked'; payload_json: string }
+      | undefined
+    if (!row) return null
+    const value = JSON.parse(row.payload_json) as {
+      sessionId?: string
+      expiresAt?: number
     }
-    const value: unknown = JSON.parse(row.payload_json)
-    return typeof value === 'object' && value !== null ? value : {}
+    return { ...value, state: row.state }
   }
   consumed(id: string): boolean {
     return Boolean(

@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import type { ChatItem } from '@/utils/agent-chat'
+import AgentBusMessage from './AgentBusMessage.vue'
 import AgentUserMessage from './AgentUserMessage.vue'
 import AgentAssistantMessage from './AgentAssistantMessage.vue'
 import AgentToolCard from './AgentToolCard.vue'
@@ -13,12 +15,21 @@ defineProps<{
   /** Offer to continue only after the error that ended the turn. */
   canContinue?: boolean
 }>()
+const { t } = useI18n()
 const emit = defineEmits<{ (e: 'continue'): void }>()
 </script>
 
 <template>
+  <AgentBusMessage
+    v-if="item.kind === 'bus'"
+    :message="item.message"
+    :chat-id="chatId"
+  />
+  <p v-else-if="item.kind === 'bus-turn'" class="q-ma-sm text-caption">
+    {{ t('agent.bus.turn', { senders: item.senders.join(', ') }) }}
+  </p>
   <AgentUserMessage
-    v-if="item.kind === 'user'"
+    v-else-if="item.kind === 'user'"
     :item="item"
     :chat-id="chatId"
   />

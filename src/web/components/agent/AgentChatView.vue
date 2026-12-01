@@ -6,6 +6,7 @@ import { useAgentStore } from '@/stores/agent-store'
 import AgentSessionTasks from './AgentSessionTasks.vue'
 import AgentChatItem from './AgentChatItem.vue'
 import AgentChatBanners from './AgentChatBanners.vue'
+import AgentChainStopCard from './AgentChainStopCard.vue'
 import AgentComposer from './AgentComposer.vue'
 import AgentPermissionCard from './AgentPermissionCard.vue'
 import { useNotifyError } from '@/composables/use-notify-error'
@@ -115,6 +116,18 @@ watch(
   }
 )
 
+async function changeInbox(stop?: { chainId: string; resume: boolean }) {
+  try {
+    if (stop) {
+      await store.answerChainStop(props.chatId, stop.chainId, stop.resume)
+    } else {
+      await store.deliverInbox(props.chatId)
+    }
+  } catch (error) {
+    notifyError(t('agent.bus.updateFailed'), error)
+  }
+}
+
 async function resume() {
   try {
     await store.send('Continue', [], props.chatId)
@@ -126,12 +139,18 @@ async function resume() {
 
 <template>
   <div v-if="entry && chat" class="agent-view column no-wrap">
+    <div v-if="chat.busPending" class="q-px-sm q-py-xs text-caption">
+      {{ t('agent.bus.inbox') }}
+      <q-badge color="primary">{{ chat.busPending }}</q-badge>
+    </div>
     <AgentChatBanners
       :auto-approves-edits="preset?.autoApprovesEdits ?? false"
       :auto-approve="chat.autoApprove"
       :review-stale="entry.reviewStale"
       :closed="chat.status === 'closed'"
       :error="entry.error"
+      :bus-paused="chat.busPaused && !locked && chat.status !== 'closed'"
+      @deliver-inbox="changeInbox()"
       @disable-auto-approve="store.setAutoApprove(false, chatId)"
     />
 
@@ -169,6 +188,14 @@ async function resume() {
           :chat-id="chatId"
           :can-continue="canContinue && item === lastItem"
           @continue="resume"
+        />
+        <AgentChainStopCard
+          v-for="stop in chat.status !== 'closed' && !locked
+            ? chat.busStops
+            : []"
+          :key="stop.chainId"
+          :reason="stop.reason"
+          @answer="changeInbox({ chainId: stop.chainId, resume: $event })"
         />
         <AgentPermissionCard
           v-for="permission in chat.permissions"

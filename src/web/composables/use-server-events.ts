@@ -7,7 +7,12 @@ import {
 import { parseServerHello } from '@/utils/parse-server-hello'
 import { reportAccessProblem } from '@/utils/access-problem'
 
-type Subscriber = { eventTypes: Set<ServerEventType>; onChange: () => void }
+/** Parsed `data` of the event; absent after a reconnect, where only a catch-up is due. */
+type EventData = unknown
+type Subscriber = {
+  eventTypes: Set<ServerEventType>
+  onChange: (data?: EventData) => void
+}
 
 // A browser only gives up on an EventSource for good (readyState CLOSED)
 // after an HTTP error, e.g. the dev proxy answering 500 while the backend
@@ -22,15 +27,29 @@ let source: EventSource | null = null
 let missedEvents = false
 const reconnect = debounce(connect, RECONNECT_DELAY_MS)
 
-function notify(matches: (subscriber: Subscriber) => boolean) {
+function notify(
+  matches: (subscriber: Subscriber) => boolean,
+  data?: EventData
+) {
   for (const subscriber of subscribers) {
     if (!matches(subscriber)) continue
     // One subscriber throwing must not keep the others from being notified.
     try {
-      subscriber.onChange()
+      subscriber.onChange(data)
     } catch (err) {
       console.error(err)
     }
+  }
+}
+
+function parseEventData(event: Event): EventData {
+  if (!(event instanceof MessageEvent) || typeof event.data !== 'string') {
+    return undefined
+  }
+  try {
+    return JSON.parse(event.data)
+  } catch {
+    return undefined
   }
 }
 
@@ -41,7 +60,9 @@ function connect() {
   // These listeners live exactly as long as this EventSource — subscribers
   // come and go through the `subscribers` set instead.
   for (const type of SERVER_EVENT_TYPES) {
-    es.addEventListener(type, () => notify(s => s.eventTypes.has(type)))
+    es.addEventListener(type, event => {
+      notify(s => s.eventTypes.has(type), parseEventData(event))
+    })
   }
   es.addEventListener('connected', event => {
     if (!(event instanceof MessageEvent)) return
@@ -83,7 +104,8 @@ export function onServerHello(handler: (hello: ServerHello) => void): void {
 
 /**
  * Subscribes to the backend's SSE stream (`GET /api/events`), calling
- * `onChange` whenever one of `eventTypes` arrives — and once after a
+ * `onChange` whenever one of `eventTypes` arrives, with the parsed event
+ * data (none for a catch-up) — and once after a
  * reconnect, to catch up on anything missed while the connection was down.
  * Not on the first connect: callers do their own initial fetch on mount. A
  * subscriber added while a reconnect is pending gets that catch-up call too.
@@ -93,7 +115,7 @@ export function onServerHello(handler: (hello: ServerHello) => void): void {
  */
 export function useServerEvents(
   eventTypes: ServerEventType[],
-  onChange: () => void
+  onChange: (data?: EventData) => void
 ): { close: () => void } {
   // `source` stays set (to the dead EventSource) while a reconnect is
   // pending, so this doesn't open a second connection alongside it.

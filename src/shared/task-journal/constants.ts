@@ -13,6 +13,7 @@ export const HANDOFF_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 // Server facts of the journal; the event type is data, not entry text.
 export const JOURNAL_EVENT_TYPES = [
   'agent_event',
+  'bus_message',
   'turn_finished',
   'turn_cancelled',
   'turn_failed',

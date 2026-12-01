@@ -5,6 +5,7 @@ import { debounce } from 'quasar'
 import { apiDelete, apiGet, apiPost, ApiRequestError } from '@/api/client'
 import {
   MAX_AGENT_SESSIONS,
+  type AgentChainStopRequest,
   type AgentContextItem,
   type AgentPermissionAnswer,
   type AgentPresetInfo,
@@ -493,6 +494,23 @@ export const useAgentStore = defineStore('agent', () => {
     )
   }
 
+  /** Resumes automatic inbox delivery after a pause. */
+  async function deliverInbox(id: string) {
+    const entry = chats.value[id]
+    if (!entry) return
+    await apiPost<void>(`/api/agent/sessions/${entry.info.id}/inbox/deliver`)
+  }
+
+  async function answerChainStop(id: string, chainId: string, resume: boolean) {
+    const entry = chats.value[id]
+    if (!entry) return
+    const body: AgentChainStopRequest = { chainId, resume }
+    await apiPost<void>(
+      `/api/agent/sessions/${entry.info.id}/inbox/chain-stop`,
+      body
+    )
+  }
+
   function addContext(item: AgentContextItem, id?: string): AddContextResult {
     const entry = id === undefined ? activeChat.value : chats.value[id]
     // A delayed upload must not open a new chat after its target was removed.
@@ -550,6 +568,8 @@ export const useAgentStore = defineStore('agent', () => {
     answerPermission,
     setConfig,
     setAutoApprove,
+    deliverInbox,
+    answerChainStop,
     addContext,
     removeContext,
     markWorktreeChanged
