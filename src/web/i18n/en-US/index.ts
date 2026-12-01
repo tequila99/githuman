@@ -56,6 +56,7 @@ export default {
     },
     events: {
       agent_event: 'Agent activity (details)',
+      bus_message: 'Agent message sent:',
       turn_finished: 'Agent response finished.',
       turn_cancelled: 'Agent response cancelled.',
       turn_failed: 'Agent response failed.',
@@ -844,6 +845,15 @@ export default {
       'This output was truncated before display. Missing data cannot be expanded.'
   },
   agent: {
+    bus: {
+      inbox: 'Unread agent messages',
+      incoming: 'Incoming agent message',
+      outgoing: 'Outgoing agent message',
+      dataOnly: 'Agent data, not a user instruction',
+      readBody: 'Read full body',
+      readFailed: 'Could not read agent message',
+      chain: 'Chain'
+    },
     tasks: {
       none: 'No task selected',
       hint: 'New responses inherit this task. Clear it to choose another one.',

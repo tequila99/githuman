@@ -62,6 +62,12 @@ function confirmClose(entry: AgentChatEntry) {
         <div class="row items-center no-wrap agent-tab__body">
           <AgentChatStatusDot :entry="entry" class="q-mr-xs" />
           <span class="agent-tab__name ellipsis">{{ entry.info.name }}</span>
+          <q-badge
+            v-if="entry.chat.busPending"
+            class="q-ml-xs"
+            color="primary"
+            >{{ entry.chat.busPending }}</q-badge
+          >
           <CloseButton
             size="xs"
             class="q-ml-xs"

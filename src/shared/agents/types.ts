@@ -1,3 +1,4 @@
+import type { BusPreview } from '../bus/types.ts'
 import type { Static } from '@sinclair/typebox'
 import type {
   CreateSessionBody,
@@ -73,6 +74,8 @@ export interface AgentPermissionOption {
  * by `toolCallId` (only fields that changed are present on updates).
  */
 export type AgentChatEvent =
+  | { type: 'bus-message'; message: BusPreview }
+  | { type: 'bus-inbox'; pending: number }
   | { type: 'status'; status: AgentSessionStatus; error?: string }
   /** The full, current set of settings; each event replaces the previous one. */
   | { type: 'config'; options: AgentConfigOption[] }
@@ -119,6 +122,7 @@ export type AgentPermissionRequest = Extract<
  * old ones. The stream sends this before it replays events (ADR 0031).
  */
 export interface AgentSessionState {
+  busPending?: number
   sessionId: string
   status: AgentSessionStatus
   autoApprove: boolean

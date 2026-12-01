@@ -33,6 +33,19 @@ const PRESET = {
   autoApprovesEdits: false
 }
 
+async function waitReady(app: FastifyInstance, sessionId: string) {
+  let state: { status: string; error: string | null } = {
+    status: 'starting',
+    error: null
+  }
+  const deadline = Date.now() + 20_000
+  while (state.status === 'starting' && Date.now() < deadline) {
+    await delay(20)
+    state = (await app.inject(`/api/agent/sessions/${sessionId}`)).json()
+  }
+  assert.equal(state.status, 'ready', state.error ?? 'agent timeout')
+}
+
 /** Starts a fake agent session and returns the key the server gave to its MCP process. */
 async function startSession(app: FastifyInstance) {
   let authorization: string | undefined
@@ -49,18 +62,40 @@ async function startSession(app: FastifyInstance) {
   })
   assert.equal(created.statusCode, 201, created.body)
   const sessionId = created.json<{ id: string }>().id
-  let state: { status: string; error: string | null } = {
-    status: 'starting',
-    error: null
-  }
-  const deadline = Date.now() + 20_000
-  while (state.status === 'starting' && Date.now() < deadline) {
-    await delay(20)
-    state = (await app.inject(`/api/agent/sessions/${sessionId}`)).json()
-  }
-  assert.equal(state.status, 'ready', state.error ?? 'agent timeout')
+  await waitReady(app, sessionId)
   assert.ok(authorization)
   return { url, sessionId, authorization }
+}
+
+/** Starts two sessions; the fake agent calls the bridge on start, so each key arrives in order. */
+async function startTwoSessions(app: FastifyInstance) {
+  const keys: string[] = []
+  app.addHook('onRequest', async request => {
+    const key = request.headers.authorization
+    if (
+      request.url.includes('/agent/artifacts/') &&
+      key &&
+      !keys.includes(key)
+    ) {
+      keys.push(key)
+    }
+  })
+  await app.listen({ host: '127.0.0.1', port: 0 })
+  const sessions = []
+  for (const index of [0, 1]) {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/agent/sessions',
+      payload: { presetId: 'fake' }
+    })
+    assert.equal(created.statusCode, 201, created.body)
+    const sessionId = created.json<{ id: string }>().id
+    await waitReady(app, sessionId)
+    const authorization = keys[index]
+    assert.ok(authorization)
+    sessions.push({ sessionId, authorization })
+  }
+  return sessions
 }
 
 function setup(
@@ -155,7 +190,7 @@ test(
     })
     assert.equal(foreignRuntime.statusCode, 403)
     const all = await bridge('artifacts.get', { id: artifact.id })
-    assert.deepEqual(await all.json(), artifact)
+    assert.deepEqual(await all.json(), { ...artifact, busUnread: 0 })
     const escaped = await bridge('artifacts.create', {
       requestId: 'escaped',
       body: '\u0001'.repeat(MAX_ARTIFACT_BODY_BYTES),
@@ -176,7 +211,10 @@ test(
     const taskResult = await task.json()
     assert.equal(task.status, 200)
     const types = await bridge('types.list', {})
-    assert.deepEqual(await types.json(), storage.types.list())
+    assert.deepEqual(await types.json(), {
+      ...storage.types.list(),
+      busUnread: 0
+    })
     const unknown = await bridge('change_sets.commit', {})
     assert.equal(unknown.status, 400)
     await unknown.arrayBuffer()
@@ -787,7 +825,7 @@ test('MCP updates metadata with server actor, version checks and intact original
   })
   assert.notEqual(result.isError, true, JSON.stringify(result.content))
   const current = storage.get(first.id)
-  assert.deepEqual(result.structuredContent, current)
+  assert.deepEqual(result.structuredContent, { ...current, busUnread: 0 })
   assert.equal(current.title, args.metadata.title)
   assert.equal(current.sourcePath, args.metadata.sourcePath)
   assert.equal(current.sha256, first.sha256)
@@ -812,7 +850,7 @@ test('MCP updates metadata with server actor, version checks and intact original
         arguments: args
       })
     ).structuredContent,
-    current
+    { ...current, busUnread: 0 }
   )
   const conflict = await client.callTool({
     name: 'artifacts_update_metadata',
@@ -1202,5 +1240,96 @@ test(
       )
       storage.lifecycle.jobs.cancel(prepared.id)
     }
+  }
+)
+
+test(
+  'bus MCP preserves full bodies, counts unread on every tool and never wakes the recipient',
+  { timeout: 30000 },
+  async t => {
+    const { app, storage } = setup(t)
+    const [sender, recipient] = await startTwoSessions(app)
+    const as =
+      (authorization: string) => (operation: string, payload: object) =>
+        app.inject({
+          method: 'POST',
+          url: `/api/agent/artifacts/${operation}`,
+          headers: { authorization },
+          payload
+        })
+    const send = as(sender.authorization)
+    const call = as(recipient.authorization)
+    const sessionId = recipient.sessionId
+    const task = storage.tasks.create(
+      'bus-task',
+      { title: 'Bus task', state: 'open', externalUrl: null },
+      { kind: 'user', id: 'local' }
+    )
+    storage.tasks.assignSession(
+      sender.sessionId,
+      { requestId: 'bus-assignment', expectedVersion: 0, taskIds: [task.id] },
+      { kind: 'user', id: 'local' }
+    )
+    const listed = (await send('bus.list', {})).json()
+    assert.deepEqual(
+      listed.items.map((item: { sessionId: string }) => item.sessionId),
+      [sessionId]
+    )
+    const self = await send('bus.send', {
+      sessionId: sender.sessionId,
+      requestId: 'self',
+      type: 'message',
+      body: 'hello'
+    })
+    assert.equal(self.statusCode, 400)
+    assert.equal(self.json().code, 'GHT_BUS_SELF_MESSAGE')
+    const body = 'я'.repeat(5000)
+    const sent = await send('bus.send', {
+      sessionId,
+      requestId: 'message',
+      type: 'message',
+      body
+    })
+    assert.equal(sent.statusCode, 200, sent.body)
+    const queued = sent.json()
+    const replay = await send('bus.send', {
+      sessionId,
+      requestId: 'message',
+      type: 'message',
+      body
+    })
+    assert.equal(replay.json().replayed, true)
+    const facts = storage.journal
+      .list(task.id, { storeId: storage.storeId })
+      .items.filter(entry => entry.eventType === 'bus_message')
+    assert.equal(facts.length, 1)
+    assert.ok(facts[0].body.includes(queued.message.id))
+    assert.equal(queued.busUnread, 0)
+    assert.equal(queued.message.truncated, true)
+    assert.equal(queued.message.bodyBytes, Buffer.byteLength(body))
+    const context = (await call('tasks.get_context', {})).json()
+    assert.equal(context.busUnread, 1)
+    const pending = (await call('bus.inbox_pending', {})).json()
+    assert.equal(pending.items.length, 1)
+    const full = await call('bus.inbox_read', { id: queued.message.uri })
+    assert.equal(full.statusCode, 200, full.body)
+    const { uri, truncated: _truncated, ...envelope } = queued.message
+    assert.deepEqual(full.json(), {
+      message: {
+        ...envelope,
+        body,
+        status: 'delivered',
+        deliveredAt: full.json().message.deliveredAt
+      },
+      uri,
+      busUnread: 0
+    })
+    const web = await app.inject(`/api/agent/bus/messages/${queued.message.id}`)
+    assert.equal(web.statusCode, 200)
+    assert.equal(web.json().body, body)
+    assert.equal(
+      (await app.inject(`/api/agent/sessions/${sessionId}`)).json().status,
+      'ready'
+    )
   }
 )

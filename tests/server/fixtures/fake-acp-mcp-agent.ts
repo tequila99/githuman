@@ -35,8 +35,9 @@ const app = acp
       if (config.name === 'githuman_artifacts') {
         assert.ok(tools.tools.some(tool => tool.name === 'artifacts_create'))
         assert.ok(!tools.tools.some(tool => tool.name.includes('authorize')))
+        // Several sessions may probe one store; requestId is unique per process.
         const input = {
-          requestId: 'http-probe',
+          requestId: `http-probe-${process.pid}`,
           body: 'Текст 🧪\n"quoted"\t\\',
           metadata: { title: 'HTTP probe', tags: [] }
         }

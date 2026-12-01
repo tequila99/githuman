@@ -355,9 +355,25 @@ export class AgentSession {
     }
   }
 
+  #busPending = 0
+
+  get busVisible(): boolean {
+    return (
+      !this.kind && !this.#options.permissionPolicy && this.status !== 'closed'
+    )
+  }
+
+  publishBusEvent(
+    event: Extract<AgentChatEvent, { type: 'bus-message' | 'bus-inbox' }>
+  ): void {
+    if (event.type === 'bus-inbox') this.#busPending = event.pending
+    this.#emit(event)
+  }
+
   /** What the session is now; see `AgentSessionState`. */
   state(): AgentSessionState {
     return {
+      busPending: this.#busPending,
       sessionId: this.id,
       status: this.#status,
       autoApprove: this.#autoApprove,

@@ -193,3 +193,35 @@ test('note context deduplicates by storage and UUID after rename', async () => {
     2
   )
 })
+
+test('bus events keep the queue count and untrusted message separate from user prompts', () => {
+  const chat = createChatState()
+  const message = {
+    id: 'm',
+    seq: 1,
+    senderSessionId: 'a',
+    recipientSessionId: 'b',
+    type: 'result' as const,
+    chainId: 'chain',
+    causationId: null,
+    hop: 0,
+    body: '<script>untrusted</script>',
+    bodyBytes: 26,
+    status: 'queued' as const,
+    requestId: 'r',
+    askExpiresAt: null,
+    askId: null,
+    createdAt: '2026-12-01T00:00:00Z',
+    deliveredAt: null,
+    truncated: false,
+    uri: 'githuman://bus/message/m'
+  }
+  applyEnvelope(chat, { id: 1, event: { type: 'bus-message', message } })
+  applyEnvelope(chat, { id: 2, event: { type: 'bus-inbox', pending: 1 } })
+  applyEnvelope(chat, { id: 1, event: { type: 'bus-message', message } })
+  assert.equal(chat.items.length, 1)
+  assert.deepEqual(chat.items[0], { kind: 'bus', id: 'ev:1', message })
+  assert.equal(chat.busPending, 1)
+  applyEnvelope(chat, { id: 3, event: { type: 'bus-inbox', pending: 0 } })
+  assert.equal(chat.busPending, 0)
+})

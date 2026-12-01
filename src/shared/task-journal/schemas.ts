@@ -95,6 +95,7 @@ export const JournalEntrySchema = Type.Object(
       Type.Union(
         [
           Type.Literal('agent_event'),
+          Type.Literal('bus_message'),
           Type.Literal('turn_finished'),
           Type.Literal('turn_cancelled'),
           Type.Literal('turn_failed'),

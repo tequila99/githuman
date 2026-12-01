@@ -126,6 +126,10 @@ async function resume() {
 
 <template>
   <div v-if="entry && chat" class="agent-view column no-wrap">
+    <div v-if="chat.busPending" class="q-px-sm q-py-xs text-caption">
+      {{ t('agent.bus.inbox') }}
+      <q-badge color="primary">{{ chat.busPending }}</q-badge>
+    </div>
     <AgentChatBanners
       :auto-approves-edits="preset?.autoApprovesEdits ?? false"
       :auto-approve="chat.autoApprove"

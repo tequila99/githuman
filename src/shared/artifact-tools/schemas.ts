@@ -1,3 +1,4 @@
+import { BusEmptySchema, BusReadSchema, BusSendSchema } from '../bus/schemas.ts'
 import {
   SessionJournalQuery,
   JournalAgentAppendSchema,
@@ -37,6 +38,10 @@ import { MAX_ARTIFACT_BODY_BYTES } from '../artifacts/constants.ts'
 
 // Keep HTTP and MCP input contracts identical, including rejection of actor overrides.
 export const ArtifactToolSchemas = {
+  'bus.list': BusEmptySchema,
+  'bus.send': BusSendSchema,
+  'bus.inbox_pending': BusEmptySchema,
+  'bus.inbox_read': BusReadSchema,
   'artifacts.search': ArtifactSearchBody,
   'change_sets.preview': ArtifactChangeSetSchema,
   'change_sets.propose': ArtifactChangeSetProposeBody,

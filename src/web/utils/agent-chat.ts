@@ -1,4 +1,5 @@
 import type {
+  BusPreview,
   AgentChatEnvelope,
   AgentConfigOption,
   AgentContextItem,
@@ -13,6 +14,7 @@ import type {
 import { isRecord } from '@/utils/guards'
 
 export type ChatItem =
+  | { kind: 'bus'; id: string; message: BusPreview }
   | { kind: 'user'; id: string; text: string; context: AgentContextItem[] }
   | { kind: 'agent' | 'thought'; id: string; text: string }
   | {
@@ -38,6 +40,7 @@ export interface PendingPermission {
 }
 
 export interface ChatState {
+  busPending: number
   items: ChatItem[]
   permissions: PendingPermission[]
   status: AgentSessionStatus
@@ -57,6 +60,7 @@ function toolItemId(toolCallId: string): string {
 
 export function createChatState(): ChatState {
   return {
+    busPending: 0,
     items: [],
     permissions: [],
     status: 'starting',
@@ -86,6 +90,12 @@ export function applyEnvelope(
   const id = `ev:${envelope.id}`
 
   switch (event.type) {
+    case 'bus-inbox':
+      state.busPending = event.pending
+      break
+    case 'bus-message':
+      state.items.push({ kind: 'bus', id, message: event.message })
+      break
     case 'status':
       state.status = event.status
       break
@@ -186,6 +196,7 @@ export function applySessionState(
   state: ChatState,
   session: AgentSessionState
 ): void {
+  state.busPending = session.busPending ?? 0
   state.status = session.status
   state.autoApprove = session.autoApprove
   state.config = session.config

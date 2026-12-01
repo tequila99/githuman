@@ -60,6 +60,7 @@ export {
   DEFAULT_VALIDATOR_ROLE
 } from '../../shared/agent-templates/constants.ts'
 export type { AgentTemplateRole } from '../../shared/agent-templates/constants.ts'
+export type { BusMessage, BusPreview } from '../../shared/bus/types.ts'
 export type {
   AgentPresetInfo,
   AgentSessionStatus,

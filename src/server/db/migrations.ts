@@ -1,3 +1,4 @@
+import { applyBusMigrations } from './bus-migrations.ts'
 import { applyAgentCapabilityMigrations } from './agent-capability-migrations.ts'
 import { applyAgentTemplateMigrations } from './agent-template-migrations.ts'
 import { applyTaskJournalMigrations } from './task-journal-migrations.ts'
@@ -17,6 +18,7 @@ export function applyMigrations(db: DatabaseSync): void {
   applyTaskJournalMigrations(db)
   applyAgentTemplateMigrations(db)
   applyAgentCapabilityMigrations(db)
+  applyBusMigrations(db)
   db.exec(`
     CREATE TABLE IF NOT EXISTS note_storages (
       id TEXT PRIMARY KEY,

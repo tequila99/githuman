@@ -1,0 +1,198 @@
+import { randomUUID } from 'node:crypto'
+import {
+  BUS_INLINE_BODY_BYTES,
+  BUS_MAX_BODY_BYTES,
+  BUS_INBOX_LIMIT,
+  BUS_RETENTION_MS,
+  BUS_SUMMARY_CHARS
+} from '../../shared/bus/constants.ts'
+import type { BusMessage, BusPreview, BusSend } from '../../shared/bus/types.ts'
+import {
+  BusBodyTooLargeError,
+  BusInboxFullError,
+  BusMessageNotFoundError,
+  BusRequestConflictError,
+  BusSelfMessageError,
+  BusUnavailableError
+} from '../errors/bus.ts'
+import { BusRepository } from '../repositories/bus.repo.ts'
+import type { AgentSessionRegistry } from './agent/session-registry.ts'
+
+export function busPreview(message: BusMessage): BusPreview {
+  const truncated = message.bodyBytes > BUS_INLINE_BODY_BYTES
+  return {
+    ...message,
+    body: truncated
+      ? Array.from(message.body).slice(0, BUS_SUMMARY_CHARS).join('')
+      : message.body,
+    truncated,
+    uri: `githuman://bus/message/${message.id}`
+  }
+}
+
+export class BusService {
+  readonly #unsubscribe: () => void
+  readonly repository: BusRepository
+  readonly registry: AgentSessionRegistry
+  readonly onSend: ((message: BusMessage) => void) | undefined
+
+  constructor(
+    repository: BusRepository,
+    registry: AgentSessionRegistry,
+    onSend?: (message: BusMessage) => void
+  ) {
+    this.repository = repository
+    this.registry = registry
+    this.onSend = onSend
+    this.#unsubscribe = registry.subscribe(message => {
+      if (
+        message.type === 'event' &&
+        message.envelope.event.type === 'status' &&
+        message.envelope.event.status === 'closed'
+      ) {
+        this.markUndeliverable(message.envelope.sessionId)
+      }
+    })
+  }
+
+  close(): void {
+    this.#unsubscribe()
+  }
+
+  private assertVisible(id: string): void {
+    if (!this.registry.get(id)?.busVisible) throw new BusUnavailableError()
+  }
+  getForUi(id: string): BusMessage {
+    const message = this.repository.get(id)
+    if (!message) throw new BusMessageNotFoundError()
+    return message
+  }
+  count(id: string): number {
+    return this.repository.count(id)
+  }
+  list(sender: string) {
+    this.assertVisible(sender)
+    return {
+      items: this.registry
+        .list()
+        .filter(s => s.id !== sender && this.registry.get(s.id)?.busVisible)
+        .map(s => ({
+          sessionId: s.id,
+          title: s.name,
+          presetId: s.presetId,
+          status: s.status === 'busy' ? 'busy' : 'idle',
+          taskIds: s.taskIds ?? [],
+          pending: this.count(s.id)
+        }))
+    }
+  }
+  send(sender: string, input: BusSend) {
+    this.assertVisible(sender)
+    // A message to itself would wake its own sender in stage C without any chain guard.
+    if (input.sessionId === sender) throw new BusSelfMessageError()
+    const bodyBytes = Buffer.byteLength(input.body, 'utf8')
+    if (bodyBytes > BUS_MAX_BODY_BYTES) throw new BusBodyTooLargeError()
+    const result = this.repository.transaction(() => {
+      const existing = this.repository.byRequest(sender, input.requestId)
+      if (existing) {
+        if (
+          existing.recipientSessionId !== input.sessionId ||
+          existing.type !== input.type ||
+          existing.body !== input.body
+        ) {
+          throw new BusRequestConflictError()
+        }
+        return { message: existing, replayed: true }
+      }
+      this.assertVisible(input.sessionId)
+      if (this.count(input.sessionId) >= BUS_INBOX_LIMIT) {
+        throw new BusInboxFullError()
+      }
+      const message = this.repository.insert({
+        id: randomUUID(),
+        seq: 0,
+        senderSessionId: sender,
+        recipientSessionId: input.sessionId,
+        type: input.type,
+        chainId: randomUUID(),
+        causationId: null,
+        hop: 0,
+        body: input.body,
+        bodyBytes,
+        status: 'queued',
+        requestId: input.requestId,
+        askExpiresAt: null,
+        askId: null,
+        createdAt: new Date().toISOString(),
+        deliveredAt: null
+      })
+      // The journal fact and envelope commit together; retries cannot lose the fact.
+      this.onSend?.(message)
+      return { message, replayed: false }
+    })
+    if (!result.replayed) {
+      for (const id of [sender, input.sessionId]) {
+        this.registry.get(id)?.publishBusEvent({
+          type: 'bus-message',
+          message: busPreview(result.message)
+        })
+      }
+      this.publishCount(input.sessionId)
+    }
+    return { message: busPreview(result.message), replayed: result.replayed }
+  }
+  pending(id: string) {
+    this.assertVisible(id)
+    return { items: this.repository.pending(id).map(busPreview) }
+  }
+  read(sessionId: string, idOrUri: string) {
+    this.assertVisible(sessionId)
+    const id = idOrUri.startsWith('githuman://bus/message/')
+      ? idOrUri.slice('githuman://bus/message/'.length)
+      : idOrUri
+    const result = this.repository.transaction(() => {
+      const message = this.repository.get(id)
+      if (
+        !message ||
+        (message.recipientSessionId !== sessionId &&
+          message.senderSessionId !== sessionId)
+      ) {
+        throw new BusMessageNotFoundError()
+      }
+      if (message.recipientSessionId === sessionId) {
+        this.repository.markDelivered(id, new Date().toISOString())
+      }
+      return this.repository.get(id)!
+    })
+    this.publishCount(sessionId)
+    return { message: result, uri: `githuman://bus/message/${id}` }
+  }
+  markDelivered(id: string): void {
+    const message = this.repository.get(id)
+    if (!message) return
+    this.repository.markDelivered(id, new Date().toISOString())
+    this.publishCount(message.recipientSessionId)
+  }
+  markUndeliverable(id: string): void {
+    this.repository.markUndeliverable(id, new Date().toISOString())
+    this.publishCount(id)
+  }
+  recover(): void {
+    this.repository.recover(
+      this.registry
+        .list()
+        .filter(s => this.registry.get(s.id)?.busVisible)
+        .map(s => s.id),
+      new Date().toISOString()
+    )
+    this.cleanup()
+  }
+  cleanup(now = Date.now()): void {
+    this.repository.cleanup(new Date(now - BUS_RETENTION_MS).toISOString())
+  }
+  private publishCount(id: string): void {
+    this.registry
+      .get(id)
+      ?.publishBusEvent({ type: 'bus-inbox', pending: this.count(id) })
+  }
+}
