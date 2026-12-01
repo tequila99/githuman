@@ -1,5 +1,10 @@
 import type { Static } from '@sinclair/typebox'
-import type { BusMessageSchema, BusSendSchema } from './schemas.ts'
+import type {
+  BusMessageSchema,
+  BusSendSchema,
+  BusAskSchema,
+  BusReplySchema
+} from './schemas.ts'
 export type BusMessage = Static<typeof BusMessageSchema>
 export type BusSend = Static<typeof BusSendSchema>
 export type BusPreview = Omit<BusMessage, 'body'> & {
@@ -13,3 +18,6 @@ export interface BusChainStop {
   chainId: string
   reason: BusStopReason
 }
+
+export type BusAsk = Static<typeof BusAskSchema>
+export type BusReply = Static<typeof BusReplySchema>

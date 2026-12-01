@@ -846,6 +846,13 @@ export default {
   },
   agent: {
     bus: {
+      waitingAsk: 'Waiting for ask reply',
+      askState: {
+        waiting: 'Waiting for reply',
+        answered: 'Answered',
+        expired: 'Expired',
+        recipient_closed: 'Recipient closed'
+      },
       inbox: 'Unread agent messages',
       incoming: 'Incoming agent message',
       outgoing: 'Outgoing agent message',

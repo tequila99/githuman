@@ -47,6 +47,9 @@ async function readBody() {
       {{ chatName(message.recipientSessionId) }}</div
     >
     <div class="text-caption">{{ t('agent.bus.dataOnly') }}</div>
+    <div v-if="message.askState" class="text-caption">{{
+      t(`agent.bus.askState.${message.askState}`)
+    }}</div>
     <pre>{{ body ?? message.body }}</pre>
     <q-btn
       v-if="message.truncated && body === null"

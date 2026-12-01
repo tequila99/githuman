@@ -9,7 +9,7 @@ import {
 // Alias SQL columns so complete envelopes have one shared representation.
 const COLUMNS = `id,seq,sender_session_id AS senderSessionId,recipient_session_id AS recipientSessionId,
  type,chain_id AS chainId,causation_id AS causationId,hop,body,body_bytes AS bodyBytes,status,
- request_id AS requestId,ask_expires_at AS askExpiresAt,ask_id AS askId,
+ ask_state AS askState,request_id AS requestId,ask_expires_at AS askExpiresAt,ask_id AS askId,
  created_at AS createdAt,delivered_at AS deliveredAt`
 
 interface ChainState {
@@ -86,6 +86,29 @@ export class BusRepository {
     return row && message.seq <= row.throughSeq ? 0 : message.hop
   }
 
+  openAsks(): BusMessage[] {
+    return this.db
+      .prepare(
+        `SELECT ${COLUMNS} FROM bus_messages WHERE ask_state='waiting' ORDER BY ask_expires_at,seq`
+      )
+      .all() as BusMessage[]
+  }
+  waitingAsks(senderSessionId: string): number {
+    return (
+      this.db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM bus_messages WHERE ask_state='waiting' AND sender_session_id=?"
+        )
+        .get(senderSessionId) as { n: number }
+    ).n
+  }
+  finishAsk(id: string, state: NonNullable<BusMessage['askState']>): void {
+    this.db
+      .prepare(
+        "UPDATE bus_messages SET ask_state=? WHERE id=? AND ask_state='waiting'"
+      )
+      .run(state, id)
+  }
   requeue(id: string): void {
     this.db
       .prepare(
@@ -125,8 +148,8 @@ export class BusRepository {
   insert(message: BusMessage): BusMessage {
     this.db
       .prepare(`INSERT INTO bus_messages
-      (id,sender_session_id,recipient_session_id,type,chain_id,causation_id,hop,body,body_bytes,status,request_id,ask_expires_at,ask_id,created_at,delivered_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      (id,sender_session_id,recipient_session_id,type,chain_id,causation_id,hop,body,body_bytes,status,request_id,ask_expires_at,ask_id,created_at,delivered_at,ask_state)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(
         message.id,
         message.senderSessionId,
@@ -142,7 +165,8 @@ export class BusRepository {
         message.askExpiresAt,
         message.askId,
         message.createdAt,
-        message.deliveredAt
+        message.deliveredAt,
+        message.askState ?? null
       )
     return this.get(message.id)!
   }
@@ -170,7 +194,7 @@ export class BusRepository {
   cleanup(before: string): void {
     this.db
       .prepare(
-        "DELETE FROM bus_messages WHERE status<>'queued' AND delivered_at<?"
+        "DELETE FROM bus_messages WHERE status<>'queued' AND delivered_at<? AND COALESCE(ask_state,'')<>'waiting'"
       )
       .run(before)
     this.db

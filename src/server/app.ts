@@ -388,28 +388,33 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       taskIds: sessionId => artifacts.definitions.assignment(sessionId).taskIds,
       taskAssignment: sessionId => artifacts.definitions.assignment(sessionId)
     })
-    const bus = new BusService(new BusRepository(db), registry, message => {
-      // The frozen turn context wins, as for artifacts: a manual selection applies to the next response.
-      const turn = registry.get(message.senderSessionId)?.turnTaskContext
-      const taskIds =
-        turn?.taskIds ??
-        artifacts.definitions.assignment(message.senderSessionId).taskIds
-      for (const taskId of taskIds) {
-        try {
-          artifacts.journal.fact(
-            taskId,
-            `bus:${message.id}`,
-            'bus_message',
-            `${message.senderSessionId} → ${message.recipientSessionId} (${message.type}) githuman://bus/message/${message.id}`,
-            turn ?? { sessionId: message.senderSessionId }
-          )
-        } catch (error) {
-          // A deleted task must not reject the message or the facts of other tasks.
-          if (!(error instanceof ArtifactNotFoundError)) throw error
+    const bus = new BusService(
+      new BusRepository(db),
+      registry,
+      message => {
+        // The frozen turn context wins, as for artifacts: a manual selection applies to the next response.
+        const turn = registry.get(message.senderSessionId)?.turnTaskContext
+        const taskIds =
+          turn?.taskIds ??
+          artifacts.definitions.assignment(message.senderSessionId).taskIds
+        for (const taskId of taskIds) {
+          try {
+            artifacts.journal.fact(
+              taskId,
+              `bus:${message.id}`,
+              'bus_message',
+              `${message.senderSessionId} → ${message.recipientSessionId} (${message.type}) githuman://bus/message/${message.id}`,
+              turn ?? { sessionId: message.senderSessionId }
+            )
+          } catch (error) {
+            // A deleted task must not reject the message or the facts of other tasks.
+            if (!(error instanceof ArtifactNotFoundError)) throw error
+          }
         }
-      }
-      if (taskIds.length) artifacts.journal.changed()
-    })
+        if (taskIds.length) artifacts.journal.changed()
+      },
+      error => app.log.error({ err: error }, 'Could not complete agent asks')
+    )
     const wake = new WakeScheduler(bus, error =>
       app.log.error({ err: error }, 'Could not deliver agent inbox')
     )

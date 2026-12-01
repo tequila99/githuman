@@ -1,5 +1,5 @@
 import { Type } from '@sinclair/typebox'
-import { BUS_MAX_BODY_BYTES } from './constants.ts'
+import { BUS_MAX_BODY_BYTES, BUS_ASK_TIMEOUT_MS } from './constants.ts'
 
 export const BusMessageTypeSchema = Type.Union(
   [
@@ -55,7 +55,28 @@ export const BusMessageSchema = Type.Object(
     seq: Type.Integer({ description: 'Repository sequence.' }),
     senderSessionId: Type.String({ description: 'Server-assigned sender.' }),
     recipientSessionId: Type.String({ description: 'Recipient session.' }),
-    type: BusMessageTypeSchema,
+    type: Type.Union(
+      [
+        BusMessageTypeSchema,
+        Type.Literal('ask'),
+        Type.Literal('reply'),
+        Type.Literal('ask_timeout'),
+        Type.Literal('recipient_closed')
+      ],
+      { description: 'Envelope type.' }
+    ),
+    askState: Type.Optional(
+      Type.Union(
+        [
+          Type.Literal('waiting'),
+          Type.Literal('answered'),
+          Type.Literal('expired'),
+          Type.Literal('recipient_closed'),
+          Type.Null()
+        ],
+        { description: 'Question completion state.' }
+      )
+    ),
     chainId: Type.String({ description: 'Server-assigned chain.' }),
     causationId: Type.Union([Type.String(), Type.Null()], {
       description: 'Causal message ID.'
@@ -73,10 +94,10 @@ export const BusMessageSchema = Type.Object(
     ),
     requestId: Type.String({ description: 'Sender request ID.' }),
     askExpiresAt: Type.Union([Type.String(), Type.Null()], {
-      description: 'Reserved ask deadline.'
+      description: 'Persistent question deadline.'
     }),
     askId: Type.Union([Type.String(), Type.Null()], {
-      description: 'Reserved ask ID.'
+      description: 'Question ID for a reply or completion event.'
     }),
     createdAt: Type.String({ description: 'Creation time.' }),
     deliveredAt: Type.Union([Type.String(), Type.Null()], {
@@ -91,4 +112,37 @@ export const BusMessageParamsSchema = Type.Object(
     id: Type.String({ description: 'Bus message ID.' })
   },
   { description: 'Bus message identity.' }
+)
+
+export const BusAskSchema = Type.Object(
+  {
+    sessionId: BusSendSchema.properties.sessionId,
+    requestId: BusSendSchema.properties.requestId,
+    body: BusSendSchema.properties.body,
+    timeoutMs: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        maximum: BUS_ASK_TIMEOUT_MS,
+        description:
+          'Question timeout in milliseconds; defaults to ten minutes.'
+      })
+    )
+  },
+  {
+    additionalProperties: false,
+    description:
+      'Ask without blocking; finish the turn and receive the answer in a separate turn.'
+  }
+)
+export const BusReplySchema = Type.Object(
+  {
+    askId: Type.String({ minLength: 1, description: 'Question message ID.' }),
+    requestId: BusSendSchema.properties.requestId,
+    body: BusSendSchema.properties.body
+  },
+  {
+    additionalProperties: false,
+    description:
+      'Reply once as the question recipient. Exact request retries return the original receipt.'
+  }
 )

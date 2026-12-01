@@ -76,7 +76,7 @@ export interface AgentPermissionOption {
  */
 export type AgentChatEvent =
   | { type: 'bus-message'; message: BusPreview }
-  | { type: 'bus-inbox'; pending: number }
+  | { type: 'bus-inbox'; pending: number; waiting?: number }
   | { type: 'bus-wake-state'; paused: boolean; stops: BusChainStop[] }
   | { type: 'bus-turn'; senders: string[] }
   | { type: 'status'; status: AgentSessionStatus; error?: string }
@@ -125,6 +125,7 @@ export type AgentPermissionRequest = Extract<
  * old ones. The stream sends this before it replays events (ADR 0031).
  */
 export interface AgentSessionState {
+  busWaiting?: number
   busPending?: number
   busPaused?: boolean
   busStops?: BusChainStop[]

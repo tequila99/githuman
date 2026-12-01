@@ -68,6 +68,9 @@ function confirmClose(entry: AgentChatEntry) {
             color="primary"
             >{{ entry.chat.busPending }}</q-badge
           >
+          <span v-if="entry.chat.busWaiting" class="text-caption q-ml-xs">{{
+            t('agent.bus.waitingAsk')
+          }}</span>
           <CloseButton
             size="xs"
             class="q-ml-xs"

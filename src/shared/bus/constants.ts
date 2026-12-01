@@ -19,3 +19,14 @@ export const BUS_MESSAGE_TYPES = [
   'done',
   'terminate'
 ] as const
+// These envelope types reach the inbox but do not start a turn or count in chain guard.
+export const BUS_NON_WAKING_TYPES: readonly string[] = [
+  'result',
+  'done',
+  'terminate'
+]
+
+// Bound persisted ask deadlines and agent-selected timeouts to ten minutes.
+export const BUS_ASK_TIMEOUT_MS = 10 * 60 * 1000
+// Delay the next deadline check after a failure, so a broken database does not cause a busy loop.
+export const BUS_ASK_RETRY_MS = 1000

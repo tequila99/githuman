@@ -78,6 +78,14 @@ export async function artifactAgentRoutes(
       checked(ArtifactToolSchemas['bus.send'], (p, a) => bus.send(a.id, p))
     ],
     [
+      'bus.ask',
+      checked(ArtifactToolSchemas['bus.ask'], (p, a) => bus.ask(a.id, p))
+    ],
+    [
+      'bus.reply',
+      checked(ArtifactToolSchemas['bus.reply'], (p, a) => bus.reply(a.id, p))
+    ],
+    [
       'bus.inbox_pending',
       checked(ArtifactToolSchemas['bus.inbox_pending'], (_p, a) =>
         bus.pending(a.id)

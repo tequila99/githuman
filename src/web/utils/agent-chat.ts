@@ -41,6 +41,7 @@ export interface PendingPermission {
 }
 
 export interface ChatState {
+  busWaiting: number
   busPending: number
   busPaused: boolean
   busStops: NonNullable<AgentSessionState['busStops']>
@@ -63,6 +64,7 @@ function toolItemId(toolCallId: string): string {
 
 export function createChatState(): ChatState {
   return {
+    busWaiting: 0,
     busPending: 0,
     busPaused: false,
     busStops: [],
@@ -103,11 +105,20 @@ export function applyEnvelope(
       state.items.push({ kind: 'bus-turn', id, senders: event.senders })
       break
     case 'bus-inbox':
+      state.busWaiting = event.waiting ?? 0
       state.busPending = event.pending
       break
-    case 'bus-message':
-      state.items.push({ kind: 'bus', id, message: event.message })
+    case 'bus-message': {
+      const existing = state.items.find(
+        item => item.kind === 'bus' && item.message.id === event.message.id
+      )
+      if (existing?.kind === 'bus') {
+        existing.message = event.message
+      } else {
+        state.items.push({ kind: 'bus', id, message: event.message })
+      }
       break
+    }
     case 'status':
       state.status = event.status
       break
@@ -208,6 +219,7 @@ export function applySessionState(
   state: ChatState,
   session: AgentSessionState
 ): void {
+  state.busWaiting = session.busWaiting ?? 0
   state.busPending = session.busPending ?? 0
   state.busPaused = session.busPaused ?? false
   state.busStops = session.busStops ?? []

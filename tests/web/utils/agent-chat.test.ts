@@ -224,4 +224,35 @@ test('bus events keep the queue count and untrusted message separate from user p
   assert.equal(chat.busPending, 1)
   applyEnvelope(chat, { id: 3, event: { type: 'bus-inbox', pending: 0 } })
   assert.equal(chat.busPending, 0)
+  const question = {
+    ...message,
+    type: 'ask' as const,
+    askState: 'waiting' as const
+  }
+  applyEnvelope(chat, {
+    id: 4,
+    event: { type: 'bus-message', message: question }
+  })
+  applyEnvelope(chat, {
+    id: 5,
+    event: { type: 'bus-inbox', pending: 0, waiting: 1 }
+  })
+  assert.equal(chat.items.length, 1)
+  assert.equal(chat.busWaiting, 1)
+  const answered = { ...question, askState: 'answered' as const }
+  applyEnvelope(chat, {
+    id: 6,
+    event: { type: 'bus-message', message: answered }
+  })
+  applyEnvelope(chat, {
+    id: 7,
+    event: { type: 'bus-inbox', pending: 0, waiting: 0 }
+  })
+  assert.equal(chat.items.length, 1)
+  assert.deepEqual(chat.items[0], {
+    kind: 'bus',
+    id: 'ev:1',
+    message: answered
+  })
+  assert.equal(chat.busWaiting, 0)
 })

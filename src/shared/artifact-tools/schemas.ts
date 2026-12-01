@@ -1,4 +1,10 @@
-import { BusEmptySchema, BusReadSchema, BusSendSchema } from '../bus/schemas.ts'
+import {
+  BusAskSchema,
+  BusReplySchema,
+  BusEmptySchema,
+  BusReadSchema,
+  BusSendSchema
+} from '../bus/schemas.ts'
 import {
   SessionJournalQuery,
   JournalAgentAppendSchema,
@@ -40,6 +46,8 @@ import { MAX_ARTIFACT_BODY_BYTES } from '../artifacts/constants.ts'
 export const ArtifactToolSchemas = {
   'bus.list': BusEmptySchema,
   'bus.send': BusSendSchema,
+  'bus.ask': BusAskSchema,
+  'bus.reply': BusReplySchema,
   'bus.inbox_pending': BusEmptySchema,
   'bus.inbox_read': BusReadSchema,
   'artifacts.search': ArtifactSearchBody,

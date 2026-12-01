@@ -29,3 +29,14 @@ export const BusSelfMessageError = createError(
   'A session cannot send a bus message to itself.',
   400
 )
+
+export const BusAskClosedError = createError(
+  'GHT_BUS_ASK_CLOSED',
+  'Question is closed or this session is not its recipient.',
+  409
+)
+export const BusTimeoutError = createError(
+  'GHT_BUS_TIMEOUT',
+  'Invalid ask timeout.',
+  400
+)

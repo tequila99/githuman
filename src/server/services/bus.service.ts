@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import {
+  BUS_ASK_RETRY_MS,
+  BUS_ASK_TIMEOUT_MS,
   BUS_HOP_LIMIT,
+  BUS_NON_WAKING_TYPES,
   BUS_PING_PONG_LIMIT,
   BUS_INLINE_BODY_BYTES,
   BUS_MAX_BODY_BYTES,
@@ -9,12 +12,16 @@ import {
   BUS_SUMMARY_CHARS
 } from '../../shared/bus/constants.ts'
 import type {
+  BusAsk,
+  BusReply,
   BusMessage,
   BusPreview,
   BusSend,
   BusStopReason
 } from '../../shared/bus/types.ts'
 import {
+  BusAskClosedError,
+  BusTimeoutError,
   BusBodyTooLargeError,
   BusInboxFullError,
   BusMessageNotFoundError,
@@ -38,19 +45,23 @@ export function busPreview(message: BusMessage): BusPreview {
 }
 
 export class BusService {
+  #timer: ReturnType<typeof setTimeout> | undefined
   readonly #unsubscribe: () => void
   readonly repository: BusRepository
   readonly registry: AgentSessionRegistry
   readonly onSend: ((message: BusMessage) => void) | undefined
+  readonly onError: ((error: unknown) => void) | undefined
 
   constructor(
     repository: BusRepository,
     registry: AgentSessionRegistry,
-    onSend?: (message: BusMessage) => void
+    onSend?: (message: BusMessage) => void,
+    onError?: (error: unknown) => void
   ) {
     this.repository = repository
     this.registry = registry
     this.onSend = onSend
+    this.onError = onError
     this.#unsubscribe = registry.subscribe(message => {
       if (
         message.type === 'event' &&
@@ -63,6 +74,7 @@ export class BusService {
   }
 
   close(): void {
+    clearTimeout(this.#timer)
     this.#unsubscribe()
   }
 
@@ -94,7 +106,19 @@ export class BusService {
     }
   }
   send(sender: string, input: BusSend) {
-    this.assertVisible(sender)
+    return this.queue(sender, input)
+  }
+  private queue(
+    sender: string,
+    input: Omit<BusSend, 'type'> & { type: BusMessage['type'] },
+    question?: {
+      timeoutMs?: number
+      cause?: BusMessage
+      askId?: string
+      deferPublish?: boolean
+    }
+  ) {
+    if (sender !== 'system') this.assertVisible(sender)
     // A self message has no useful recipient handoff.
     if (input.sessionId === sender) throw new BusSelfMessageError()
     const bodyBytes = Buffer.byteLength(input.body, 'utf8')
@@ -105,22 +129,36 @@ export class BusService {
         if (
           existing.recipientSessionId !== input.sessionId ||
           existing.type !== input.type ||
-          existing.body !== input.body
+          existing.body !== input.body ||
+          existing.askId !== (question?.askId ?? null) ||
+          (input.type === 'ask' &&
+            Date.parse(existing.askExpiresAt!) -
+              Date.parse(existing.createdAt) !==
+              question?.timeoutMs)
         ) {
           throw new BusRequestConflictError()
         }
         return { message: existing, replayed: true }
       }
-      this.assertVisible(input.sessionId)
-      if (this.repository.count(input.sessionId, false) >= BUS_INBOX_LIMIT) {
+      if (sender !== 'system') this.assertVisible(input.sessionId)
+      if (
+        sender !== 'system' &&
+        this.repository.count(input.sessionId, false) >= BUS_INBOX_LIMIT
+      ) {
         throw new BusInboxFullError()
       }
       const session = this.registry.get(sender)
-      const cause = session?.busCause
-      const chainId = session?.busChainId ?? randomUUID()
-      const hop = (cause ? this.repository.effectiveHop(cause) : 0) + 1
+      const cause = question?.cause ?? session?.busCause
+      const chainId =
+        question?.cause?.chainId ?? session?.busChainId ?? randomUUID()
+      const causeHop = cause ? this.repository.effectiveHop(cause) : 0
+      // A late answer must not rewind a chain that continued after its question.
+      const hop =
+        (question?.cause
+          ? Math.max(causeHop, this.repository.chain(chainId)?.hop ?? 0)
+          : causeHop) + 1
       const now = new Date().toISOString()
-      if (input.type === 'message') {
+      if (!BUS_NON_WAKING_TYPES.includes(input.type)) {
         const pairA = sender
         const pairB = input.sessionId
         const previous = this.repository.chain(chainId)
@@ -156,8 +194,12 @@ export class BusService {
         bodyBytes,
         status: 'queued',
         requestId: input.requestId,
-        askExpiresAt: null,
-        askId: null,
+        askExpiresAt:
+          input.type === 'ask'
+            ? new Date(Date.parse(now) + question!.timeoutMs!).toISOString()
+            : null,
+        askState: input.type === 'ask' ? 'waiting' : null,
+        askId: question?.askId ?? null,
         createdAt: now,
         deliveredAt: null
       })
@@ -165,11 +207,129 @@ export class BusService {
       this.onSend?.(message)
       return { message, replayed: false }
     })
-    if (!result.replayed) {
+    if (!result.replayed && !question?.deferPublish) {
       this.publishQueued(result.message)
     }
     return { message: busPreview(result.message), replayed: result.replayed }
   }
+  ask(sender: string, input: BusAsk) {
+    const timeoutMs = input.timeoutMs ?? BUS_ASK_TIMEOUT_MS
+    if (
+      !Number.isInteger(timeoutMs) ||
+      timeoutMs < 1 ||
+      timeoutMs > BUS_ASK_TIMEOUT_MS
+    ) {
+      throw new BusTimeoutError()
+    }
+    const result = this.queue(sender, { ...input, type: 'ask' }, { timeoutMs })
+    this.scheduleTimeout()
+    return result
+  }
+
+  reply(sender: string, input: BusReply) {
+    this.assertVisible(sender)
+    this.expireAsks()
+    const result = this.repository.transaction(() => {
+      const existing = this.repository.byRequest(sender, input.requestId)
+      const ask = this.repository.get(input.askId)
+      if (!ask || ask.type !== 'ask' || ask.recipientSessionId !== sender) {
+        throw new BusAskClosedError()
+      }
+      if (!existing && ask.askState !== 'waiting') throw new BusAskClosedError()
+      // An answer read from bus.inbox_pending must not wake the recipient with the closed question later.
+      this.repository.markDelivered(ask.id, new Date().toISOString())
+      const queued = this.queue(
+        sender,
+        {
+          sessionId: ask.senderSessionId,
+          requestId: input.requestId,
+          body: input.body,
+          type: 'reply'
+        },
+        { cause: ask, askId: ask.id, deferPublish: true }
+      )
+      if (!queued.replayed) this.repository.finishAsk(ask.id, 'answered')
+      return queued
+    })
+    if (!result.replayed) {
+      this.publishQueued(this.repository.get(result.message.id)!)
+    }
+    this.publishAsk(input.askId)
+    this.scheduleTimeout()
+    return result
+  }
+
+  private publishAsk(id: string): void {
+    const ask = this.repository.get(id)
+    if (ask) this.publishQueued(ask)
+  }
+
+  private completeAsk(
+    ask: BusMessage,
+    type: 'ask_timeout' | 'recipient_closed'
+  ): void {
+    const result = this.repository.transaction(() => {
+      this.repository.finishAsk(
+        ask.id,
+        type === 'ask_timeout' ? 'expired' : 'recipient_closed'
+      )
+      const queued = this.queue(
+        'system',
+        {
+          sessionId: ask.senderSessionId,
+          requestId: `ask:${ask.id}`,
+          type,
+          body: JSON.stringify({ type, askId: ask.id })
+        },
+        { cause: ask, askId: ask.id, deferPublish: true }
+      )
+      // A closed asker never reads the notification; recovery is not the only path to this state.
+      if (!this.registry.get(ask.senderSessionId)?.busVisible) {
+        this.repository.markUndeliverable(
+          ask.senderSessionId,
+          new Date().toISOString()
+        )
+      }
+      return queued
+    })
+    if (!result.replayed) {
+      this.publishQueued(this.repository.get(result.message.id)!)
+    }
+    this.publishAsk(ask.id)
+  }
+
+  private expireAsks(): void {
+    const now = Date.now()
+    for (const ask of this.repository.openAsks()) {
+      if (Date.parse(ask.askExpiresAt!) <= now) {
+        this.completeAsk(ask, 'ask_timeout')
+      }
+    }
+  }
+
+  private scheduleTimeout(): void {
+    clearTimeout(this.#timer)
+    const next = this.repository.openAsks()[0]
+    if (!next) return
+    this.#timer = setTimeout(
+      () => this.onDeadline(),
+      Math.max(0, Date.parse(next.askExpiresAt!) - Date.now())
+    )
+    this.#timer.unref()
+  }
+
+  private onDeadline(): void {
+    try {
+      this.expireAsks()
+      this.scheduleTimeout()
+    } catch (error) {
+      // An exception in a timer callback stops the server process.
+      this.onError?.(error)
+      this.#timer = setTimeout(() => this.onDeadline(), BUS_ASK_RETRY_MS)
+      this.#timer.unref()
+    }
+  }
+
   enqueueLifecycle(
     recipient: string,
     type: string,
@@ -230,6 +390,7 @@ export class BusService {
         ?.publishBusEvent({ type: 'bus-message', message: busPreview(message) })
     }
     this.publishCount(message.recipientSessionId)
+    this.publishCount(message.senderSessionId)
   }
 
   pending(id: string) {
@@ -265,10 +426,23 @@ export class BusService {
     this.publishCount(message.recipientSessionId)
   }
   markUndeliverable(id: string): void {
+    for (const ask of this.repository.openAsks()) {
+      if (ask.recipientSessionId === id) {
+        this.completeAsk(ask, 'recipient_closed')
+      }
+    }
+    this.scheduleTimeout()
     this.repository.markUndeliverable(id, new Date().toISOString())
     this.publishCount(id)
   }
   recover(): void {
+    this.expireAsks()
+    for (const ask of this.repository.openAsks()) {
+      if (!this.registry.get(ask.recipientSessionId)?.busVisible) {
+        this.completeAsk(ask, 'recipient_closed')
+      }
+    }
+    this.scheduleTimeout()
     this.repository.recover(
       this.registry
         .list()
@@ -282,8 +456,10 @@ export class BusService {
     this.repository.cleanup(new Date(now - BUS_RETENTION_MS).toISOString())
   }
   publishCount(id: string): void {
-    this.registry
-      .get(id)
-      ?.publishBusEvent({ type: 'bus-inbox', pending: this.count(id) })
+    this.registry.get(id)?.publishBusEvent({
+      type: 'bus-inbox',
+      pending: this.count(id),
+      waiting: this.repository.waitingAsks(id)
+    })
   }
 }

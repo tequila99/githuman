@@ -1414,5 +1414,40 @@ test(
       (await app.inject(`/api/agent/sessions/${sessionId}`)).json().status,
       'ready'
     )
+    const asked = await send('bus.ask', {
+      sessionId,
+      requestId: 'question',
+      body: 'question',
+      timeoutMs: 60000
+    })
+    assert.equal(asked.statusCode, 200, asked.body)
+    const question = asked.json().message
+    assert.equal(question.type, 'ask')
+    assert.equal(question.askState, 'waiting')
+    const answerInput = {
+      askId: question.id,
+      requestId: 'answer',
+      body: 'answer'
+    }
+    const wrong = await send('bus.reply', answerInput)
+    assert.equal(wrong.statusCode, 409, wrong.body)
+    const answered = await call('bus.reply', answerInput)
+    assert.equal(answered.statusCode, 200, answered.body)
+    assert.equal(answered.json().message.causationId, question.id)
+    assert.equal((await call('bus.reply', answerInput)).json().replayed, true)
+    const questionWeb = await app.inject(
+      `/api/agent/bus/messages/${question.id}`
+    )
+    const {
+      uri: _questionUri,
+      truncated: _questionTruncated,
+      ...questionEnvelope
+    } = question
+    assert.deepEqual(questionWeb.json(), {
+      ...questionEnvelope,
+      askState: 'answered',
+      status: questionWeb.json().status,
+      deliveredAt: questionWeb.json().deliveredAt
+    } satisfies Record<string, unknown> & { uri?: string; truncated?: boolean })
   }
 )

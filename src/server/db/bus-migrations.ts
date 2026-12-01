@@ -39,4 +39,13 @@ export function applyBusMigrations(db: DatabaseSync): void {
       updated_at TEXT NOT NULL
     );
   `)
+  const columns = db.prepare('PRAGMA table_info(bus_messages)').all() as {
+    name: string
+  }[]
+  if (!columns.some(column => column.name === 'ask_state')) {
+    db.exec('ALTER TABLE bus_messages ADD COLUMN ask_state TEXT')
+  }
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS bus_messages_asks ON bus_messages(ask_expires_at) WHERE ask_state='waiting'"
+  )
 }

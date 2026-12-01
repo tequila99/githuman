@@ -356,6 +356,7 @@ export class AgentSession {
     }
   }
 
+  #busWaiting = 0
   #busPending = 0
   #busPaused = false
   #userPromptPending = 0
@@ -397,13 +398,17 @@ export class AgentSession {
   publishBusEvent(
     event: Extract<AgentChatEvent, { type: 'bus-message' | 'bus-inbox' }>
   ): void {
-    if (event.type === 'bus-inbox') this.#busPending = event.pending
+    if (event.type === 'bus-inbox') {
+      this.#busPending = event.pending
+      this.#busWaiting = event.waiting ?? 0
+    }
     this.#emit(event)
   }
 
   /** What the session is now; see `AgentSessionState`. */
   state(): AgentSessionState {
     return {
+      busWaiting: this.#busWaiting,
       busPending: this.#busPending,
       busPaused: this.#busPaused,
       busStops: this.#busStops,

@@ -336,3 +336,235 @@ test('a lifecycle event continues the recipient chain and stops at the hop limit
   assert.equal(service.repository.get(queued.id)?.status, 'queued')
   assert.equal(b.status, 'ready')
 })
+
+test('ask reply wakes the sender, is recipient-only, single-use and idempotent', async t => {
+  const { service, a, b, registry } = await setup(t)
+  const wake = new WakeScheduler(service, error => assert.fail(String(error)))
+  t.after(() => wake.close())
+  const input = { sessionId: b.id, requestId: 'ask', body: 'question' }
+  const ask = service.ask(a.id, input).message
+  assert.equal(ask.type, 'ask')
+  assert.equal(ask.askState, 'waiting')
+  assert.equal(service.ask(a.id, input).replayed, true)
+  assert.throws(() => service.ask(a.id, { ...input, timeoutMs: 1 }), {
+    code: 'GHT_BUS_REQUEST_CONFLICT'
+  })
+  await waitFor(() => b.status === 'ready' && b.busCause?.id === ask.id)
+  assert.throws(
+    () =>
+      service.reply(a.id, {
+        askId: ask.id,
+        requestId: 'wrong',
+        body: 'answer'
+      }),
+    { code: 'GHT_BUS_ASK_CLOSED' }
+  )
+  const replyInput = { askId: ask.id, requestId: 'reply', body: 'answer' }
+  const reply = service.reply(b.id, replyInput)
+  assert.equal(reply.message.causationId, ask.id)
+  assert.equal(reply.message.chainId, ask.chainId)
+  assert.equal(reply.message.hop, ask.hop + 1)
+  assert.equal(service.repository.get(ask.id)?.askState, 'answered')
+  assert.deepEqual(service.reply(b.id, replyInput), {
+    ...reply,
+    replayed: true
+  })
+  assert.throws(
+    () => service.reply(b.id, { ...replyInput, requestId: 'second' }),
+    { code: 'GHT_BUS_ASK_CLOSED' }
+  )
+  assert.throws(() => service.reply(b.id, { ...replyInput, body: 'changed' }), {
+    code: 'GHT_BUS_REQUEST_CONFLICT'
+  })
+  await waitFor(
+    () => a.status === 'ready' && a.busCause?.id === reply.message.id
+  )
+  registry.close(a.id)
+  assert.equal(service.reply(b.id, replyInput).replayed, true)
+})
+
+test('ask timeout stays queued during pause, then wakes on delivery', async t => {
+  const { service, a, b } = await setup(t)
+  const wake = new WakeScheduler(service, error => assert.fail(String(error)))
+  t.after(() => wake.close())
+  a.setBusWakeState(true)
+  const ask = service.ask(a.id, {
+    sessionId: b.id,
+    requestId: 'timeout',
+    body: '?',
+    timeoutMs: 30
+  }).message
+  await waitFor(() => service.repository.get(ask.id)?.askState === 'expired')
+  const timeout = service.repository
+    .pending(a.id)
+    .find(message => message.type === 'ask_timeout')!
+  assert.equal(timeout.askId, ask.id)
+  assert.equal(timeout.causationId, ask.id)
+  assert.equal(timeout.hop, ask.hop + 1)
+  assert.equal(a.busCause, undefined)
+  assert.throws(
+    () =>
+      service.reply(b.id, { askId: ask.id, requestId: 'late', body: 'late' }),
+    { code: 'GHT_BUS_ASK_CLOSED' }
+  )
+  a.setBusWakeState(false)
+  wake.schedule(a.id)
+  await waitFor(() => a.status === 'ready' && a.busCause?.id === timeout.id)
+})
+
+test('reply from the pending list closes delivery of the question', async t => {
+  const { service, a, b } = await setup(t)
+  const ask = service.ask(a.id, {
+    sessionId: b.id,
+    requestId: 'pending',
+    body: '?'
+  }).message
+  assert.equal(service.pending(b.id).items[0]?.id, ask.id)
+  service.reply(b.id, { askId: ask.id, requestId: 'answer', body: '!' })
+  assert.equal(service.repository.get(ask.id)?.status, 'delivered')
+  assert.equal(service.count(b.id), 0)
+})
+
+test('ask timeout for a closed asker is undeliverable at once', async t => {
+  const { service, a, b, registry } = await setup(t)
+  const ask = service.ask(a.id, {
+    sessionId: b.id,
+    requestId: 'gone',
+    body: '?',
+    timeoutMs: 30
+  }).message
+  registry.close(a.id)
+  await waitFor(() => service.repository.get(ask.id)?.askState === 'expired')
+  assert.equal(service.repository.pending(a.id).length, 0)
+  assert.equal(service.repository.waitingAsks(a.id), 0)
+})
+
+test('recipient close completes open asks exactly once', async t => {
+  const { service, a, b, registry } = await setup(t)
+  const ask = service.ask(a.id, {
+    sessionId: b.id,
+    requestId: 'closed',
+    body: '?'
+  }).message
+  service.read(b.id, ask.id)
+  registry.close(b.id)
+  assert.equal(service.repository.get(ask.id)?.askState, 'recipient_closed')
+  assert.equal(
+    service.repository
+      .pending(a.id)
+      .filter(message => message.type === 'recipient_closed').length,
+    1
+  )
+  service.recover()
+  assert.equal(
+    service.repository
+      .pending(a.id)
+      .filter(message => message.type === 'recipient_closed').length,
+    1
+  )
+})
+
+test('recovery reloads persisted deadlines and closes missing recipients', async t => {
+  const { service, a, b, registry } = await setup(t)
+  const root = mkdtempSync(join(tmpdir(), 'ght-ask-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const path = join(root, 'bus.db')
+  const overdue = service.ask(a.id, {
+    sessionId: b.id,
+    requestId: 'overdue',
+    body: '?'
+  }).message
+  const future = service.ask(a.id, {
+    sessionId: b.id,
+    requestId: 'future',
+    body: '?'
+  }).message
+  const missing = service.ask(a.id, {
+    sessionId: b.id,
+    requestId: 'missing',
+    body: '?'
+  }).message
+  let db = createFileDatabase(path)
+  let repo = new BusRepository(db)
+  repo.insert({
+    ...overdue,
+    askExpiresAt: new Date(Date.now() - 100).toISOString()
+  })
+  repo.insert({
+    ...future,
+    askExpiresAt: new Date(Date.now() + 100).toISOString()
+  })
+  repo.insert({ ...missing, recipientSessionId: 'missing-session' })
+  db.close()
+  db = createFileDatabase(path)
+  repo = new BusRepository(db)
+  const recovered = new BusService(repo, registry)
+  t.after(() => {
+    recovered.close()
+    db.close()
+  })
+  recovered.recover()
+  assert.equal(repo.get(overdue.id)?.askState, 'expired')
+  assert.equal(repo.get(missing.id)?.askState, 'recipient_closed')
+  assert.equal(repo.get(future.id)?.askState, 'waiting')
+  await waitFor(() => repo.get(future.id)?.askState === 'expired')
+  assert.equal(
+    repo.pending(a.id).filter(message => message.type === 'ask_timeout').length,
+    2
+  )
+})
+
+test('a delayed reply cannot rewind the question chain or bypass its guard', async t => {
+  const { service, a, b } = await setup(t)
+  const ask = service.ask(a.id, {
+    sessionId: b.id,
+    requestId: 'old-question',
+    body: '?'
+  }).message
+  service.repository.saveChain(
+    ask.chainId,
+    {
+      hop: BUS_HOP_LIMIT - 1,
+      pairA: a.id,
+      pairB: b.id,
+      pairTurns: 1,
+      reason: null
+    },
+    new Date().toISOString()
+  )
+  const reply = service.reply(b.id, {
+    askId: ask.id,
+    requestId: 'late-answer',
+    body: 'answer'
+  }).message
+  assert.equal(reply.hop, BUS_HOP_LIMIT)
+  assert.equal(service.repository.chain(ask.chainId)?.reason, 'hop_limit')
+  const wake = new WakeScheduler(service, error => assert.fail(String(error)))
+  t.after(() => wake.close())
+  wake.schedule(a.id)
+  await waitFor(() => a.state().busStops?.[0]?.reason === 'hop_limit')
+  assert.equal(service.repository.get(reply.id)?.status, 'queued')
+})
+
+test('recovery persists completion events even when all original sessions are absent', async t => {
+  const { service, a, b, registry } = await setup(t)
+  const ask = service.ask(a.id, {
+    sessionId: b.id,
+    requestId: 'restart',
+    body: '?'
+  }).message
+  service.close()
+  registry.closeAll()
+  const recovered = new BusService(service.repository, registry)
+  t.after(() => recovered.close())
+  recovered.recover()
+  assert.equal(service.repository.get(ask.id)?.askState, 'recipient_closed')
+  const event = service.repository.byRequest('system', `ask:${ask.id}`)!
+  assert.equal(event.type, 'recipient_closed')
+  assert.equal(event.status, 'undeliverable')
+  recovered.recover()
+  assert.equal(
+    service.repository.byRequest('system', `ask:${ask.id}`)?.id,
+    event.id
+  )
+})
