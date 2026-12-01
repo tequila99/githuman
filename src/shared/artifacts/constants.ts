@@ -41,3 +41,21 @@ export const MAX_SEARCH_TOKENS = 8
 export const MAX_SEARCH_VARIANTS = 8
 // A candidate can add at most two codepoints to a maximum-length query token.
 export const MAX_SEARCH_WORD_CODEPOINTS = MAX_SEARCH_QUERY_CODEPOINTS + 2
+
+// States of an action request, in the order a request moves through them.
+export const ARTIFACT_ACTION_STATES = [
+  'pending',
+  'authorized',
+  'consumed',
+  'revoked',
+  'expired'
+] as const
+// States of a validation job. The schema in `schemas.ts` must list the same values.
+export const ARTIFACT_VALIDATION_STATES = [
+  'prepared',
+  'running',
+  'pass',
+  'conflict',
+  'incomplete',
+  'cancelled'
+] as const

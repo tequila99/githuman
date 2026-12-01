@@ -305,6 +305,29 @@ export function createArtifactActions(
       state.busy = false
     }
   }
+  /**
+   * Applies an announced state of a request. An end without a commit needs no
+   * read; any other change rereads the queue and the selected request.
+   */
+  function applyLifecycle(id: string, phase: string) {
+    const listed = state.items.some(item => item.id === id)
+    const selected = state.selectedId === id
+    if (phase === 'revoked' || phase === 'expired') {
+      if (listed) {
+        state.items = state.items.filter(item => item.id !== id)
+      }
+      // The own revoke sets its outcome itself, and the server confirms it later.
+      if (selected && id !== revoking && state.outcome === null) {
+        state.unavailable = phase === 'revoked'
+        state.expired = phase === 'expired'
+        reset()
+      }
+      return
+    }
+    if (phase === 'pending' || listed || selected) {
+      void invalidate()
+    }
+  }
   /** Takes the list that the bootstrap already read, or reads it again. */
   function start(initial?: ArtifactActionList) {
     ++lifetime
@@ -331,6 +354,7 @@ export function createArtifactActions(
     state.listLoading = false
   }
   return {
+    storeId,
     state,
     list,
     refresh,
@@ -342,6 +366,7 @@ export function createArtifactActions(
     approve,
     execute,
     revoke,
+    applyLifecycle,
     start,
     stop
   }

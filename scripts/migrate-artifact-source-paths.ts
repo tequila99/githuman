@@ -14,6 +14,18 @@ import {
   ARTIFACT_AGENT_URL_ENV
 } from '../src/shared/artifacts/mcp-constants.ts'
 
+function artifactResponse(value: unknown): Artifact {
+  assert.ok(isRecord(value), 'Invalid artifact response')
+  const { busUnread, ...artifact } = value
+  assert.ok(
+    busUnread === undefined ||
+      (typeof busUnread === 'number' && busUnread >= 0),
+    'Invalid bus count'
+  )
+  assert.ok(Value.Check(ArtifactSchema, artifact), 'Invalid artifact response')
+  return artifact
+}
+
 export async function migrateArtifactSourcePaths(
   client: Client,
   manifest: unknown,
@@ -53,11 +65,7 @@ export async function migrateArtifactSourcePaths(
       arguments: { id: original.id }
     })
     assert.notEqual(result.isError, true, JSON.stringify(result.content))
-    assert.ok(
-      Value.Check(ArtifactSchema, result.structuredContent),
-      'Invalid artifact response'
-    )
-    const artifact = result.structuredContent
+    const artifact = artifactResponse(result.structuredContent)
     assert.equal(
       artifact.storeId,
       original.storeId,
@@ -98,11 +106,7 @@ export async function migrateArtifactSourcePaths(
         }
       })
       assert.notEqual(result.isError, true, JSON.stringify(result.content))
-      assert.ok(
-        Value.Check(ArtifactSchema, result.structuredContent),
-        'Invalid artifact response'
-      )
-      const updated = result.structuredContent
+      const updated = artifactResponse(result.structuredContent)
       assert.equal(updated.title, title)
       assert.equal(updated.sourcePath, sourcePath)
       assert.equal(updated.sha256, artifact.sha256)

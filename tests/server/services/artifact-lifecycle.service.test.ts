@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { buildApp } from '../../../src/server/app.ts'
+import { createEventBus } from '../../../src/server/event-bus.ts'
 import {
   createTestDatabase,
   createFileDatabase
@@ -36,10 +37,28 @@ async function setup(
   const path = join(root, '.githuman/ght-reviews.db')
   const db = file ? createFileDatabase(path) : createTestDatabase()
   let now = Date.now()
+  // Lifecycle events that listeners of the server stream receive.
+  const eventBus = createEventBus()
+  const lifecycleEvents: {
+    type: string
+    storeId?: string
+    id: string
+    state: string
+  }[] = []
+  eventBus.subscribe(event => {
+    if (event.lifecycle) {
+      lifecycleEvents.push({
+        type: event.type,
+        storeId: event.storeId,
+        ...event.lifecycle
+      })
+    }
+  })
   const storage = new ArtifactStorageService({
     db,
     repositoryPath: root,
     prefix: 'ght-',
+    eventBus,
     checkpoint,
     now: () => now
   })
@@ -187,7 +206,8 @@ async function setup(
   }
   async function authorize(
     proposal: ReturnType<typeof propose>,
-    validationId: string
+    validationId: string,
+    ids?: { actionId?: string }
   ) {
     const pending = await app.inject({
       method: 'POST',
@@ -200,6 +220,9 @@ async function setup(
       }
     })
     assert.equal(pending.statusCode, 200, pending.body)
+    if (ids) {
+      ids.actionId = pending.json().id
+    }
     const approved = await app.inject({
       method: 'POST',
       url: `/api/artifact-actions/${pending.json().id}/approve`,
@@ -219,6 +242,7 @@ async function setup(
     pass,
     authorize,
     registry,
+    lifecycleEvents,
     advance: (ms: number) => {
       now += ms
     },
@@ -2106,4 +2130,104 @@ test('0113: a failed batch after rebase keeps new content and manifest changes p
   assert.equal(retry.items[0].key, added.id)
   assert.equal(retry.items[0].offset, 0)
   assert.ok(retry.changes?.added.some(item => item.id === added.id))
+})
+
+test('validation and action states are announced once each, after commit', async t => {
+  const { storage, create, propose, pass, authorize, lifecycleEvents } =
+    await setup(t)
+  const proposal = propose([create('draft')])
+  const validation = pass(proposal)
+  validation.submit('pass', '# Report')
+  const ids: { actionId?: string } = {}
+  const authorizationId = await authorize(proposal, validation.prepared.id, ids)
+  storage.lifecycle.commit(
+    proposal.id,
+    {
+      version: 1,
+      validationId: validation.prepared.id,
+      authorizationId,
+      requestId: 'commit-1'
+    },
+    USER
+  )
+  const states = (prefix: string, id: string) =>
+    lifecycleEvents
+      .filter(event => event.type.startsWith(prefix) && event.id === id)
+      .map(event => event.state)
+  assert.deepEqual(states('artifact-validation:', validation.prepared.id), [
+    'prepared',
+    'running',
+    'pass'
+  ])
+  assert.deepEqual(states('artifact-action:', ids.actionId!), [
+    'pending',
+    'authorized',
+    'consumed'
+  ])
+  for (const event of lifecycleEvents) {
+    assert.equal(event.type, `${event.type.split(':')[0]}:${event.state}`)
+    assert.equal(event.storeId, storage.storeId)
+  }
+})
+
+test('a revoked or expired request is announced, a consumed one is not revoked', async t => {
+  const {
+    storage,
+    create,
+    propose,
+    pass,
+    authorize,
+    advance,
+    lifecycleEvents
+  } = await setup(t)
+  const proposal = propose([create('draft')])
+  const validation = pass(proposal)
+  validation.submit('pass', '# Report')
+  const revoked: { actionId?: string } = {}
+  await authorize(proposal, validation.prepared.id, revoked)
+  storage.lifecycle.authorization.revoke(revoked.actionId!)
+  const expired: { actionId?: string } = {}
+  await authorize(proposal, validation.prepared.id, expired)
+  advance(15 * 60_000 + 1)
+  // Expiry has no write of its own: the next request finds it and announces it.
+  storage.lifecycle.authorization.request(
+    {
+      kind: 'lifecycle',
+      changeSetId: proposal.id,
+      version: proposal.version,
+      validationId: validation.prepared.id
+    },
+    'user:local'
+  )
+  const of = (id: string) =>
+    lifecycleEvents
+      .filter(event => event.type.startsWith('artifact-action:'))
+      .filter(event => event.id === id)
+      .map(event => event.state)
+  assert.deepEqual(of(revoked.actionId!), ['pending', 'authorized', 'revoked'])
+  assert.deepEqual(of(expired.actionId!), ['pending', 'authorized', 'expired'])
+})
+
+test('an event waits for the commit and a rollback drops it', async t => {
+  const { storage, lifecycleEvents } = await setup(t)
+  storage.catalog.transaction(() => {
+    storage.publishLifecycle('artifact-validation:running', 'one', 'running')
+    assert.equal(lifecycleEvents.length, 0)
+  })
+  assert.deepEqual(
+    lifecycleEvents.map(event => event.id),
+    ['one']
+  )
+  assert.throws(() =>
+    storage.catalog.transaction(() => {
+      storage.publishLifecycle('artifact-validation:pass', 'two', 'pass')
+      throw new Error('rollback')
+    })
+  )
+  assert.deepEqual(
+    lifecycleEvents.map(event => event.id),
+    ['one']
+  )
+  storage.publishLifecycle('artifact-validation:pass', 'three', 'pass')
+  assert.equal(lifecycleEvents.at(-1)?.id, 'three')
 })

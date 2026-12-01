@@ -1,4 +1,5 @@
 import type {
+  BusPreview,
   AgentChatEnvelope,
   AgentConfigOption,
   AgentContextItem,
@@ -13,6 +14,8 @@ import type {
 import { isRecord } from '@/utils/guards'
 
 export type ChatItem =
+  | { kind: 'bus-turn'; id: string; senders: string[] }
+  | { kind: 'bus'; id: string; message: BusPreview }
   | { kind: 'user'; id: string; text: string; context: AgentContextItem[] }
   | { kind: 'agent' | 'thought'; id: string; text: string }
   | {
@@ -38,6 +41,10 @@ export interface PendingPermission {
 }
 
 export interface ChatState {
+  busWaiting: number
+  busPending: number
+  busPaused: boolean
+  busStops: NonNullable<AgentSessionState['busStops']>
   items: ChatItem[]
   permissions: PendingPermission[]
   status: AgentSessionStatus
@@ -57,6 +64,10 @@ function toolItemId(toolCallId: string): string {
 
 export function createChatState(): ChatState {
   return {
+    busWaiting: 0,
+    busPending: 0,
+    busPaused: false,
+    busStops: [],
     items: [],
     permissions: [],
     status: 'starting',
@@ -86,6 +97,28 @@ export function applyEnvelope(
   const id = `ev:${envelope.id}`
 
   switch (event.type) {
+    case 'bus-wake-state':
+      state.busPaused = event.paused
+      state.busStops = event.stops
+      break
+    case 'bus-turn':
+      state.items.push({ kind: 'bus-turn', id, senders: event.senders })
+      break
+    case 'bus-inbox':
+      state.busWaiting = event.waiting ?? 0
+      state.busPending = event.pending
+      break
+    case 'bus-message': {
+      const existing = state.items.find(
+        item => item.kind === 'bus' && item.message.id === event.message.id
+      )
+      if (existing?.kind === 'bus') {
+        existing.message = event.message
+      } else {
+        state.items.push({ kind: 'bus', id, message: event.message })
+      }
+      break
+    }
     case 'status':
       state.status = event.status
       break
@@ -186,6 +219,10 @@ export function applySessionState(
   state: ChatState,
   session: AgentSessionState
 ): void {
+  state.busWaiting = session.busWaiting ?? 0
+  state.busPending = session.busPending ?? 0
+  state.busPaused = session.busPaused ?? false
+  state.busStops = session.busStops ?? []
   state.status = session.status
   state.autoApprove = session.autoApprove
   state.config = session.config

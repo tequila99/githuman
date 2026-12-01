@@ -35,8 +35,9 @@ const app = acp
       if (config.name === 'githuman_artifacts') {
         assert.ok(tools.tools.some(tool => tool.name === 'artifacts_create'))
         assert.ok(!tools.tools.some(tool => tool.name.includes('authorize')))
+        // Several sessions may probe one store; requestId is unique per process.
         const input = {
-          requestId: 'http-probe',
+          requestId: `http-probe-${process.pid}`,
           body: 'Текст 🧪\n"quoted"\t\\',
           metadata: { title: 'HTTP probe', tags: [] }
         }
@@ -163,6 +164,10 @@ const app = acp
       )
     }
   })
+  // Inbox delivery starts turns; a failed turn returns the messages to the queue.
+  .onRequest(acp.methods.agent.session.prompt, () => ({
+    stopReason: 'end_turn' as const
+  }))
 const connection = app.connect(
   acp.ndJsonStream(
     Writable.toWeb(process.stdout),

@@ -49,6 +49,8 @@ export class ArtifactCatalogRepository {
   onMetadata?: (artifact: Artifact) => void
   readonly storeId: string
   private readonly db: DatabaseSync
+  // Callbacks of the open transaction; null when no transaction is open.
+  private deferred: (() => void)[] | null = null
 
   constructor(db: DatabaseSync, root: string, namespace: string) {
     this.db = db
@@ -94,13 +96,46 @@ export class ArtifactCatalogRepository {
     return this.runTransaction(run, 'deferred')
   }
 
+  /**
+   * Runs `run` after the open transaction commits, or at once when none is
+   * open. A rollback drops it, so a listener never sees an uncommitted change.
+   */
+  afterCommit(run: () => void): void {
+    if (this.deferred) {
+      this.deferred.push(run)
+    } else {
+      run()
+    }
+  }
+
   private runTransaction<T>(
     run: SyncCallback<T>,
     mode: 'deferred' | 'immediate'
   ): T {
+    // The database refuses a nested BEGIN, so a set queue means a caller bug.
+    const owner = this.deferred === null
+    if (owner) {
+      this.deferred = []
+    }
     try {
-      return withTransaction(this.db, run, { mode })
+      const result = withTransaction(this.db, run, { mode })
+      const callbacks = owner ? this.deferred : null
+      if (owner) {
+        this.deferred = null
+      }
+      for (const callback of callbacks ?? []) {
+        // A listener that throws must not fail a commit that has succeeded.
+        try {
+          callback()
+        } catch (error) {
+          console.error(error)
+        }
+      }
+      return result
     } catch (error) {
+      if (owner) {
+        this.deferred = null
+      }
       if (isSqliteBusyError(error)) {
         throw artifactBusyError(
           'Artifact database is busy. Retry the operation.'

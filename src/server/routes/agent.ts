@@ -1,4 +1,5 @@
 import type { ArtifactStorageService } from '../services/artifact-storage.service.ts'
+import type { WakeScheduler } from '../services/agent/wake-scheduler.ts'
 import type { NotesService } from '../services/notes.service.ts'
 import type { DeviceConnections } from '../services/device-connections.ts'
 import { BadRequestError, NotFoundError } from '../errors/http.ts'
@@ -6,6 +7,7 @@ import type { AgentTemplateService } from '../services/agent-template.service.ts
 import { Type } from '@sinclair/typebox'
 import {
   SessionParams,
+  ChainStopBody,
   PermissionParams,
   CreateSessionBody,
   AutoApproveBody,
@@ -57,6 +59,7 @@ const AGENT_ERROR_RESPONSES = {
 }
 
 export interface AgentRoutesOptions {
+  wake?: WakeScheduler
   notes?: NotesService
   artifacts?: ArtifactStorageService
   registry: AgentSessionRegistry
@@ -248,19 +251,72 @@ export async function agentRoutes(
         throw new NotFoundError('Session not found')
       }
 
-      session.assertCanPrompt()
-      const blocks = await buildPromptBlocks(request.body, {
-        notes: opts.notes,
-        artifacts: opts.artifacts,
-        db,
-        repositoryPath,
-        embeddedContext: session.supportsEmbeddedContext,
-        image: session.supportsImages,
-        attachmentDir: session.attachmentDir
-      })
-      session.prompt(blocks, request.body)
+      const release = session.reserveUserPrompt()
+      try {
+        const blocks = await buildPromptBlocks(request.body, {
+          notes: opts.notes,
+          artifacts: opts.artifacts,
+          db,
+          repositoryPath,
+          embeddedContext: session.supportsEmbeddedContext,
+          image: session.supportsImages,
+          attachmentDir: session.attachmentDir
+        })
+        session.prompt(blocks, request.body)
+      } finally {
+        release()
+        opts.wake?.schedule(session.id)
+      }
 
       return reply.code(202).send()
+    }
+  )
+
+  typedApp.post(
+    '/api/agent/sessions/:id/inbox/deliver',
+    {
+      schema: {
+        tags: TAGS,
+        summary: 'Resume automatic inbox delivery',
+        params: SessionParams,
+        response: { 204: NoContentSchema, ...AGENT_ERROR_RESPONSES }
+      }
+    },
+    (request, reply) => {
+      const session = registry.get(request.params.id)
+      if (!session?.busVisible || !opts.wake) {
+        throw new NotFoundError('Inbox not found')
+      }
+      session.assertWritable()
+      session.setBusWakeState(false)
+      opts.wake.schedule(session.id)
+      reply.code(204).send(null)
+    }
+  )
+
+  typedApp.post(
+    '/api/agent/sessions/:id/inbox/chain-stop',
+    {
+      schema: {
+        tags: TAGS,
+        summary: 'Answer a chain stop request',
+        params: SessionParams,
+        body: ChainStopBody,
+        response: { 204: NoContentSchema, ...AGENT_ERROR_RESPONSES }
+      }
+    },
+    (request, reply) => {
+      const session = registry.get(request.params.id)
+      if (!session?.busVisible || !opts.wake) {
+        throw new NotFoundError('Inbox not found')
+      }
+      session.assertWritable()
+      if (
+        !opts.wake.answer(session, request.body.chainId, request.body.resume)
+      ) {
+        throw new NotFoundError('Chain stop not found')
+      }
+      reply.code(204).send(null)
     }
   )
 

@@ -8,6 +8,8 @@ export interface ServerEvent {
   reviewId?: string
   storeId?: string
   storeEpoch?: number
+  /** Present for lifecycle events: the object and its new state. */
+  lifecycle?: { id: string; state: string }
 }
 
 export type ServerEventListener = (event: ServerEvent) => void

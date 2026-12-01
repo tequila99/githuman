@@ -15,6 +15,13 @@ import {
 } from '../../../src/shared/artifact-tools/instructions.ts'
 import { isRecord } from '../../../src/shared/utils/guards.ts'
 
+function operationData(value: unknown) {
+  assert.ok(isRecord(value))
+  const { busUnread, ...result } = value
+  assert.equal(typeof busUnread, 'number')
+  return result
+}
+
 const client = new Client({ name: 'task-activation-probe', version: '1.0.0' })
 async function context() {
   const value = await client.callTool({
@@ -22,8 +29,9 @@ async function context() {
     arguments: {}
   })
   assert.equal(value.isError, false)
-  assert.ok(Value.Check(TaskContextSchema, value.structuredContent))
-  return value.structuredContent
+  const result = operationData(value.structuredContent)
+  assert.ok(Value.Check(TaskContextSchema, result))
+  return result
 }
 const app = acp
   .agent({ name: 'task-activation-probe' })
@@ -75,7 +83,9 @@ const app = acp
           }
         })
         assert.equal(created.isError, false)
-        assert.ok(Value.Check(TaskSchema, created.structuredContent))
+        assert.ok(
+          Value.Check(TaskSchema, operationData(created.structuredContent))
+        )
       }
       assert.deepEqual(await context(), before)
       if (input.mode === 'ambiguous') {
@@ -109,10 +119,9 @@ const app = acp
         arguments: args
       })
       assert.equal(activated.isError, false, JSON.stringify(activated.content))
-      assert.ok(
-        Value.Check(TaskActivationResultSchema, activated.structuredContent)
-      )
-      const taskId = activated.structuredContent.task.id
+      const activation = operationData(activated.structuredContent)
+      assert.ok(Value.Check(TaskActivationResultSchema, activation))
+      const taskId = activation.task.id
       assert.deepEqual((await context()).taskIds, [taskId])
       for (const [suffix, taskIds] of [
         ['inherited', undefined],

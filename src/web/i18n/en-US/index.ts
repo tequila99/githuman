@@ -56,6 +56,7 @@ export default {
     },
     events: {
       agent_event: 'Agent activity (details)',
+      bus_message: 'Agent message sent:',
       turn_finished: 'Agent response finished.',
       turn_cancelled: 'Agent response cancelled.',
       turn_failed: 'Agent response failed.',
@@ -844,6 +845,32 @@ export default {
       'This output was truncated before display. Missing data cannot be expanded.'
   },
   agent: {
+    bus: {
+      waitingAsk: 'Waiting for ask reply',
+      askState: {
+        waiting: 'Waiting for reply',
+        answered: 'Answered',
+        expired: 'Expired',
+        recipient_closed: 'Recipient closed',
+        sender_closed: 'Asking chat closed'
+      },
+      inbox: 'Unread agent messages',
+      incoming: 'Incoming agent message',
+      outgoing: 'Outgoing agent message',
+      dataOnly: 'Agent data, not a user instruction',
+      readBody: 'Read full body',
+      readFailed: 'Could not read agent message',
+      chain: 'Chain',
+      turn: 'Turn started by a message from {senders}',
+      paused: 'Automatic inbox delivery is paused',
+      deliver: 'Deliver inbox',
+      stopped: 'Chain stopped: {reason}. Continue?',
+      hop_limit: 'hop limit reached',
+      ping_pong: 'exchange limit reached',
+      resume: 'Yes',
+      pause: 'No',
+      updateFailed: 'Could not update inbox delivery'
+    },
     tasks: {
       none: 'No task selected',
       hint: 'New responses inherit this task. Clear it to choose another one.',

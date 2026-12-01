@@ -1,9 +1,11 @@
+import type { BusChainStop, BusPreview } from '../bus/types.ts'
 import type { Static } from '@sinclair/typebox'
 import type {
   CreateSessionBody,
   ContextItem,
   PromptBody,
   AutoApproveBody,
+  ChainStopBody,
   ConfigBody,
   PermissionBody,
   AgentPresetInfoSchema,
@@ -73,6 +75,10 @@ export interface AgentPermissionOption {
  * by `toolCallId` (only fields that changed are present on updates).
  */
 export type AgentChatEvent =
+  | { type: 'bus-message'; message: BusPreview }
+  | { type: 'bus-inbox'; pending: number; waiting?: number }
+  | { type: 'bus-wake-state'; paused: boolean; stops: BusChainStop[] }
+  | { type: 'bus-turn'; senders: string[] }
   | { type: 'status'; status: AgentSessionStatus; error?: string }
   /** The full, current set of settings; each event replaces the previous one. */
   | { type: 'config'; options: AgentConfigOption[] }
@@ -119,6 +125,10 @@ export type AgentPermissionRequest = Extract<
  * old ones. The stream sends this before it replays events (ADR 0031).
  */
 export interface AgentSessionState {
+  busWaiting?: number
+  busPending?: number
+  busPaused?: boolean
+  busStops?: BusChainStop[]
   sessionId: string
   status: AgentSessionStatus
   autoApprove: boolean
@@ -143,6 +153,7 @@ export interface AgentStreamEnvelope extends AgentChatEnvelope {
 }
 
 export type AgentSetAutoApproveRequest = Static<typeof AutoApproveBody>
+export type AgentChainStopRequest = Static<typeof ChainStopBody>
 
 export type AgentFileSearchResponse = Static<
   typeof AgentFileSearchResponseSchema
