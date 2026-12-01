@@ -852,7 +852,16 @@ export default {
       dataOnly: 'Agent data, not a user instruction',
       readBody: 'Read full body',
       readFailed: 'Could not read agent message',
-      chain: 'Chain'
+      chain: 'Chain',
+      turn: 'Turn started by a message from {senders}',
+      paused: 'Automatic inbox delivery is paused',
+      deliver: 'Deliver inbox',
+      stopped: 'Chain stopped: {reason}. Continue?',
+      hop_limit: 'hop limit reached',
+      ping_pong: 'exchange limit reached',
+      resume: 'Yes',
+      pause: 'No',
+      updateFailed: 'Could not update inbox delivery'
     },
     tasks: {
       none: 'No task selected',

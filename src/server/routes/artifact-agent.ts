@@ -121,9 +121,9 @@ export async function artifactAgentRoutes(
     ],
     [
       'validations.prepare',
-      checked(ArtifactToolSchemas['validations.prepare'], p =>
+      checked(ArtifactToolSchemas['validations.prepare'], (p, a) =>
         storage.lifecycle.jobs.get(
-          storage.lifecycle.prepare(p.changeSetId, p.version).id
+          storage.lifecycle.prepare(p.changeSetId, p.version, a.id).id
         )
       )
     ],

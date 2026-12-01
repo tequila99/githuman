@@ -1,12 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import {
+  BUS_HOP_LIMIT,
+  BUS_PING_PONG_LIMIT,
   BUS_INLINE_BODY_BYTES,
   BUS_MAX_BODY_BYTES,
   BUS_INBOX_LIMIT,
   BUS_RETENTION_MS,
   BUS_SUMMARY_CHARS
 } from '../../shared/bus/constants.ts'
-import type { BusMessage, BusPreview, BusSend } from '../../shared/bus/types.ts'
+import type {
+  BusMessage,
+  BusPreview,
+  BusSend,
+  BusStopReason
+} from '../../shared/bus/types.ts'
 import {
   BusBodyTooLargeError,
   BusInboxFullError,
@@ -88,7 +95,7 @@ export class BusService {
   }
   send(sender: string, input: BusSend) {
     this.assertVisible(sender)
-    // A message to itself would wake its own sender in stage C without any chain guard.
+    // A self message has no useful recipient handoff.
     if (input.sessionId === sender) throw new BusSelfMessageError()
     const bodyBytes = Buffer.byteLength(input.body, 'utf8')
     if (bodyBytes > BUS_MAX_BODY_BYTES) throw new BusBodyTooLargeError()
@@ -105,8 +112,36 @@ export class BusService {
         return { message: existing, replayed: true }
       }
       this.assertVisible(input.sessionId)
-      if (this.count(input.sessionId) >= BUS_INBOX_LIMIT) {
+      if (this.repository.count(input.sessionId, false) >= BUS_INBOX_LIMIT) {
         throw new BusInboxFullError()
+      }
+      const session = this.registry.get(sender)
+      const cause = session?.busCause
+      const chainId = session?.busChainId ?? randomUUID()
+      const hop = (cause ? this.repository.effectiveHop(cause) : 0) + 1
+      const now = new Date().toISOString()
+      if (input.type === 'message') {
+        const pairA = sender
+        const pairB = input.sessionId
+        const previous = this.repository.chain(chainId)
+        let pairTurns = 1
+        if (previous?.pairA === pairB && previous.pairB === pairA) {
+          pairTurns = previous.pairTurns + 1
+        } else if (previous?.pairA === pairA && previous.pairB === pairB) {
+          pairTurns = previous.pairTurns
+        }
+        const reason: BusStopReason | null =
+          previous?.reason ??
+          (hop >= BUS_HOP_LIMIT
+            ? 'hop_limit'
+            : pairTurns >= BUS_PING_PONG_LIMIT
+              ? 'ping_pong'
+              : null)
+        this.repository.saveChain(
+          chainId,
+          { hop, pairA, pairB, pairTurns, reason },
+          now
+        )
       }
       const message = this.repository.insert({
         id: randomUUID(),
@@ -114,16 +149,16 @@ export class BusService {
         senderSessionId: sender,
         recipientSessionId: input.sessionId,
         type: input.type,
-        chainId: randomUUID(),
-        causationId: null,
-        hop: 0,
+        chainId,
+        causationId: cause?.id ?? null,
+        hop,
         body: input.body,
         bodyBytes,
         status: 'queued',
         requestId: input.requestId,
         askExpiresAt: null,
         askId: null,
-        createdAt: new Date().toISOString(),
+        createdAt: now,
         deliveredAt: null
       })
       // The journal fact and envelope commit together; retries cannot lose the fact.
@@ -131,16 +166,72 @@ export class BusService {
       return { message, replayed: false }
     })
     if (!result.replayed) {
-      for (const id of [sender, input.sessionId]) {
-        this.registry.get(id)?.publishBusEvent({
-          type: 'bus-message',
-          message: busPreview(result.message)
-        })
-      }
-      this.publishCount(input.sessionId)
+      this.publishQueued(result.message)
     }
     return { message: busPreview(result.message), replayed: result.replayed }
   }
+  enqueueLifecycle(
+    recipient: string,
+    type: string,
+    id: string,
+    storeId: string,
+    state: string
+  ): void {
+    const session = this.registry.get(recipient)
+    if (!session?.busVisible) return
+    const body = JSON.stringify({ type, id, storeId, state })
+    // The event continues the chain of the recipient's last turn.
+    // Thus the hop limit also stops automatic turns that the agent's own actions start.
+    const cause = session.busCause
+    const chainId = session.busChainId
+    const hop = (cause ? this.repository.effectiveHop(cause) : 0) + 1
+    const now = new Date().toISOString()
+    const message = this.repository.transaction(() => {
+      const previous = this.repository.chain(chainId)
+      if (hop >= BUS_HOP_LIMIT && !previous?.reason) {
+        this.repository.saveChain(
+          chainId,
+          {
+            hop,
+            pairA: previous?.pairA ?? null,
+            pairB: previous?.pairB ?? null,
+            pairTurns: previous?.pairTurns ?? 0,
+            reason: 'hop_limit'
+          },
+          now
+        )
+      }
+      return this.repository.insert({
+        id: randomUUID(),
+        seq: 0,
+        senderSessionId: 'system',
+        recipientSessionId: recipient,
+        type: 'message',
+        chainId,
+        causationId: cause?.id ?? null,
+        hop,
+        body,
+        bodyBytes: Buffer.byteLength(body),
+        status: 'queued',
+        requestId: randomUUID(),
+        askExpiresAt: null,
+        askId: null,
+        createdAt: now,
+        deliveredAt: null
+      })
+    })
+    this.publishQueued(message)
+  }
+
+  private publishQueued(message: BusMessage): void {
+    for (const id of [message.senderSessionId, message.recipientSessionId]) {
+      this.registry
+        .get(id)
+        ?.publishBusEvent({ type: 'bus-message', message: busPreview(message) })
+    }
+    this.publishCount(message.recipientSessionId)
+  }
+
   pending(id: string) {
     this.assertVisible(id)
     return { items: this.repository.pending(id).map(busPreview) }
@@ -190,7 +281,7 @@ export class BusService {
   cleanup(now = Date.now()): void {
     this.repository.cleanup(new Date(now - BUS_RETENTION_MS).toISOString())
   }
-  private publishCount(id: string): void {
+  publishCount(id: string): void {
     this.registry
       .get(id)
       ?.publishBusEvent({ type: 'bus-inbox', pending: this.count(id) })

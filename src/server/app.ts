@@ -1,3 +1,4 @@
+import { WakeScheduler } from './services/agent/wake-scheduler.ts'
 import { BusService } from './services/bus.service.ts'
 import { ArtifactNotFoundError } from './errors/artifacts.ts'
 import { BusRepository } from './repositories/bus.repo.ts'
@@ -409,11 +410,22 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       }
       if (taskIds.length) artifacts.journal.changed()
     })
+    const wake = new WakeScheduler(bus, error =>
+      app.log.error({ err: error }, 'Could not deliver agent inbox')
+    )
+    artifacts.onLifecycleInbox = (sessionId, type, id, state) => {
+      try {
+        bus.enqueueLifecycle(sessionId, type, id, artifacts.storeId, state)
+      } catch (error) {
+        app.log.error({ err: error }, 'Could not queue lifecycle event')
+      }
+    }
     bus.recover()
     const busMaintenance = setInterval(() => bus?.cleanup(), 60 * 60 * 1000)
     busMaintenance.unref()
     app.addHook('onClose', async () => {
       clearInterval(busMaintenance)
+      wake.close()
       bus.close()
     })
     capabilities.attach({
@@ -442,6 +454,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     artifacts.lifecycle.attachTemplates(templates)
     app.register(agentTemplateRoutes, { templates, capabilities })
     app.register(agentRoutes, {
+      wake,
       artifacts,
       notes,
       registry,

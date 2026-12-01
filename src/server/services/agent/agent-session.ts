@@ -1,4 +1,5 @@
 import { JournalEventBuffer } from './journal-event.ts'
+import type { BusMessage } from '../../../shared/bus/types.ts'
 import { journalProvenance } from '../../../shared/task-journal/provenance.ts'
 import type {
   JournalContext,
@@ -356,6 +357,36 @@ export class AgentSession {
   }
 
   #busPending = 0
+  #busPaused = false
+  #userPromptPending = 0
+  #busStops: NonNullable<AgentSessionState['busStops']> = []
+  busCause?: Pick<BusMessage, 'id' | 'chainId' | 'hop' | 'seq'>
+  busChainId: string = randomUUID()
+
+  get canWake(): boolean {
+    return (
+      this.busVisible &&
+      this.canUseTools &&
+      this.status === 'ready' &&
+      !this.#initialContext &&
+      !this.#busPaused &&
+      this.#userPromptPending === 0
+    )
+  }
+
+  reserveUserPrompt(): () => void {
+    this.assertCanPrompt()
+    this.#userPromptPending++
+    return () => {
+      this.#userPromptPending--
+    }
+  }
+
+  setBusWakeState(paused: boolean, stops = this.#busStops): void {
+    this.#busPaused = paused
+    this.#busStops = stops
+    this.#emit({ type: 'bus-wake-state', paused, stops })
+  }
 
   get busVisible(): boolean {
     return (
@@ -374,6 +405,8 @@ export class AgentSession {
   state(): AgentSessionState {
     return {
       busPending: this.#busPending,
+      busPaused: this.#busPaused,
+      busStops: this.#busStops,
       sessionId: this.id,
       status: this.#status,
       autoApprove: this.#autoApprove,
@@ -738,7 +771,14 @@ export class AgentSession {
    * Sends a prompt and returns immediately; progress arrives as events and the
    * turn ends with a `stop` event (or `error`). One prompt at a time.
    */
-  prompt(blocks: ContentBlock[], display: AgentPromptRequest): void {
+  prompt(
+    blocks: ContentBlock[],
+    display: AgentPromptRequest,
+    incoming?: {
+      cause: NonNullable<AgentSession['busCause']>
+      senders: string[]
+    }
+  ): void {
     const { connection, sessionId } = this.#readyChannel()
     if (this.#initialContext && !this.#initialContext.valid()) {
       throw new AgentSessionStateError(
@@ -784,11 +824,18 @@ export class AgentSession {
       references: this.#journalContext.references
     })
     this.#setStatus('busy')
-    this.#emit({
-      type: 'user',
-      text: display.text,
-      context: display.context ?? []
-    })
+    this.busCause = incoming?.cause
+    this.busChainId = incoming?.cause.chainId ?? randomUUID()
+    if (incoming) {
+      this.#emit({ type: 'bus-turn', senders: incoming.senders })
+    } else {
+      if (this.#busPaused) this.setBusWakeState(false)
+      this.#emit({
+        type: 'user',
+        text: display.text,
+        context: display.context ?? []
+      })
+    }
     const initial = this.#initialContext
     this.#initialContext = undefined
     if (initial) this.#options.onAccessChanged?.()
@@ -912,6 +959,7 @@ export class AgentSession {
   }
 
   async cancel(): Promise<void> {
+    if (this.busVisible && this.canUseTools) this.setBusWakeState(true)
     if (this.#status !== 'busy' || !this.#connection || !this.#acpSessionId) {
       return
     }

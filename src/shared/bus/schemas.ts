@@ -30,7 +30,7 @@ export const BusSendSchema = Type.Object(
   },
   {
     additionalProperties: false,
-    description: 'Queue an agent message without starting a turn.'
+    description: 'Queue an agent message for delivery to another session.'
   }
 )
 export const BusReadSchema = Type.Object(

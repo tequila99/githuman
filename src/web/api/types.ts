@@ -77,6 +77,7 @@ export type {
   AgentPermissionRequest,
   AgentStreamEnvelope,
   AgentSetAutoApproveRequest,
+  AgentChainStopRequest,
   AgentFileSearchResponse,
   AgentPermissionAnswer,
   AgentConfigOption,

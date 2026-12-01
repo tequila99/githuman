@@ -946,17 +946,42 @@ export class ArtifactStorageService {
    * Tells the UI that an action, a transition or a validation changed state.
    * The event leaves after the open transaction commits (ADR 0142).
    */
-  publishLifecycle(type: LifecycleEventType, id: string, state: string): void {
+  publishLifecycle(
+    type: LifecycleEventType,
+    id: string,
+    state: string,
+    recipient?: string
+  ): void {
     this.catalog.afterCommit(() => {
       this.options.eventBus?.publish({
         type,
         storeId: this.storeId,
         lifecycle: { id, state }
       })
+      if (recipient) this.onLifecycleInbox?.(recipient, type, id, state)
     })
   }
 
+  publishLifecycleInbox(
+    recipient: string,
+    type: 'artifact-change-set:succeeded',
+    id: string,
+    state: 'succeeded'
+  ): void {
+    this.catalog.afterCommit(() =>
+      this.onLifecycleInbox?.(recipient, type, id, state)
+    )
+  }
+
+  onLifecycleInbox?: (
+    recipient: string,
+    type: LifecycleEventType | 'artifact-change-set:succeeded',
+    id: string,
+    state: string
+  ) => void
+
   pollChanges(): void {
+    this.lifecycle.authorization.sweep()
     const epoch = this.catalog.epoch()
     if (epoch === this.observedEpoch) return
     this.observedEpoch = epoch

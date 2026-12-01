@@ -91,7 +91,10 @@ export class ArtifactLifecycleService {
       storage.publishLifecycle(
         `artifact-validation:${value.state}`,
         value.id,
-        value.state
+        value.state,
+        value.state === 'prepared' || value.state === 'running'
+          ? undefined
+          : value.initiatorSessionId
       )
     this.authorization = new ArtifactAuthorizationService(
       this.repository,
@@ -106,8 +109,13 @@ export class ArtifactLifecycleService {
         )
       },
       () => this.registry?.notifyArtifactActionsChanged?.(),
-      (id, state) =>
-        storage.publishLifecycle(`artifact-action:${state}`, id, state)
+      (id, state, recipient) =>
+        storage.publishLifecycle(
+          `artifact-action:${state}`,
+          id,
+          state,
+          recipient
+        )
     )
     this.jobs = new ArtifactValidationJobsService(this, now)
     this.transitions = new ArtifactTransitionService(
@@ -335,13 +343,21 @@ export class ArtifactLifecycleService {
       this.storage.catalog.supersededArtifactIds()
     )
   }
-  prepare(changeSetId: string, version: number): StoredValidation {
+  prepare(
+    changeSetId: string,
+    version: number,
+    initiatorSessionId?: string
+  ): StoredValidation {
     return this.storage.catalog.transaction(() =>
-      this.prepareInTransaction(changeSetId, version)
+      this.prepareInTransaction(changeSetId, version, initiatorSessionId)
     )
   }
   /** Prepares inside a transaction owned by the caller. */
-  prepareInTransaction(changeSetId: string, version: number): StoredValidation {
+  prepareInTransaction(
+    changeSetId: string,
+    version: number,
+    initiatorSessionId?: string
+  ): StoredValidation {
     const proposal = this.repository.proposal(changeSetId)
     if (proposal.version !== version) {
       throw new ArtifactConflictError('Change set version changed.')
@@ -354,6 +370,7 @@ export class ArtifactLifecycleService {
       manifest,
       manifestDigest: setDigest(manifest),
       state: 'prepared',
+      ...(initiatorSessionId ? { initiatorSessionId } : {}),
       validatorSessionId: null,
       owner: null,
       expiresAt: null
@@ -517,6 +534,14 @@ export class ArtifactLifecycleService {
         actor
       )
       this.authorization.consume(input.authorizationId)
+      if (actor.kind === 'agent') {
+        this.storage.publishLifecycleInbox(
+          actor.id,
+          'artifact-change-set:succeeded',
+          id,
+          'succeeded'
+        )
+      }
       return value
     })
     this.storage.pollChanges()

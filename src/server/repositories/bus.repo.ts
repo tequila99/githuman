@@ -1,12 +1,24 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusMessage } from '../../shared/bus/types.ts'
-import { withTransaction, type SyncCallback } from '../db/transaction.ts'
+import type { BusMessage, BusStopReason } from '../../shared/bus/types.ts'
+import {
+  withSavepoint,
+  withTransaction,
+  type SyncCallback
+} from '../db/transaction.ts'
 
 // Alias SQL columns so complete envelopes have one shared representation.
 const COLUMNS = `id,seq,sender_session_id AS senderSessionId,recipient_session_id AS recipientSessionId,
  type,chain_id AS chainId,causation_id AS causationId,hop,body,body_bytes AS bodyBytes,status,
  request_id AS requestId,ask_expires_at AS askExpiresAt,ask_id AS askId,
  created_at AS createdAt,delivered_at AS deliveredAt`
+
+interface ChainState {
+  hop: number
+  pairA: string | null
+  pairB: string | null
+  pairTurns: number
+  reason: BusStopReason | null
+}
 
 export class BusRepository {
   readonly db: DatabaseSync
@@ -16,8 +28,72 @@ export class BusRepository {
   }
 
   transaction<T>(run: SyncCallback<T>): T {
-    return withTransaction(this.db, run, { mode: 'immediate' })
+    // A lifecycle event can arrive inside a transaction of another repository on this database.
+    return this.db.isTransaction
+      ? withSavepoint(this.db, run)
+      : withTransaction(this.db, run, { mode: 'immediate' })
   }
+  chain(id: string): ChainState | undefined {
+    return this.db
+      .prepare(
+        'SELECT hop, pair_a AS pairA, pair_b AS pairB, pair_turns AS pairTurns, stopped_reason AS reason FROM bus_chains WHERE id=?'
+      )
+      .get(id) as ChainState | undefined
+  }
+
+  saveChain(id: string, state: ChainState, now: string): void {
+    this.db
+      .prepare(`
+      INSERT INTO bus_chains (id,hop,pair_a,pair_b,pair_turns,stopped_reason,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET hop=excluded.hop, pair_a=excluded.pair_a,
+        pair_b=excluded.pair_b, pair_turns=excluded.pair_turns,
+        stopped_reason=excluded.stopped_reason, updated_at=excluded.updated_at
+    `)
+      .run(
+        id,
+        state.hop,
+        state.pairA,
+        state.pairB,
+        state.pairTurns,
+        state.reason,
+        now,
+        now
+      )
+  }
+
+  resetChain(id: string): void {
+    this.db
+      .prepare(`
+      INSERT INTO bus_chain_resets (chain_id,through_seq)
+      SELECT ?, COALESCE(MAX(seq),0) FROM bus_messages WHERE chain_id=?
+      ON CONFLICT(chain_id) DO UPDATE SET through_seq=excluded.through_seq
+    `)
+      .run(id, id)
+    this.saveChain(
+      id,
+      { hop: 0, pairA: null, pairB: null, pairTurns: 0, reason: null },
+      new Date().toISOString()
+    )
+  }
+
+  effectiveHop(message: Pick<BusMessage, 'chainId' | 'seq' | 'hop'>): number {
+    const row = this.db
+      .prepare(
+        'SELECT through_seq AS throughSeq FROM bus_chain_resets WHERE chain_id=?'
+      )
+      .get(message.chainId) as { throughSeq: number } | undefined
+    return row && message.seq <= row.throughSeq ? 0 : message.hop
+  }
+
+  requeue(id: string): void {
+    this.db
+      .prepare(
+        "UPDATE bus_messages SET status='queued',delivered_at=NULL WHERE id=? AND status='delivered'"
+      )
+      .run(id)
+  }
+
   get(id: string): BusMessage | undefined {
     return this.db
       .prepare(`SELECT ${COLUMNS} FROM bus_messages WHERE id=?`)
@@ -37,13 +113,13 @@ export class BusRepository {
       )
       .all(sessionId) as BusMessage[]
   }
-  count(sessionId: string): number {
+  count(sessionId: string, includeSystem = true): number {
     return (
       this.db
         .prepare(
-          "SELECT COUNT(*) AS n FROM bus_messages WHERE recipient_session_id=? AND status='queued'"
+          "SELECT COUNT(*) AS n FROM bus_messages WHERE recipient_session_id=? AND status='queued' AND (? OR sender_session_id<>'system')"
         )
-        .get(sessionId) as { n: number }
+        .get(sessionId, Number(includeSystem)) as { n: number }
     ).n
   }
   insert(message: BusMessage): BusMessage {
@@ -97,5 +173,13 @@ export class BusRepository {
         "DELETE FROM bus_messages WHERE status<>'queued' AND delivered_at<?"
       )
       .run(before)
+    this.db
+      .prepare(
+        'DELETE FROM bus_chains WHERE updated_at<? AND NOT EXISTS (SELECT 1 FROM bus_messages WHERE chain_id=bus_chains.id)'
+      )
+      .run(before)
+    this.db.exec(
+      'DELETE FROM bus_chain_resets WHERE NOT EXISTS (SELECT 1 FROM bus_chains WHERE id=chain_id)'
+    )
   }
 }

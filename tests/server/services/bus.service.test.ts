@@ -9,9 +9,12 @@ import {
   createFileDatabase
 } from '../../../src/server/db/index.ts'
 import { BusRepository } from '../../../src/server/repositories/bus.repo.ts'
+import { WakeScheduler } from '../../../src/server/services/agent/wake-scheduler.ts'
 import { BusService } from '../../../src/server/services/bus.service.ts'
 import { createSessionRegistry } from '../../../src/server/services/agent/session-registry.ts'
 import {
+  BUS_HOP_LIMIT,
+  BUS_PING_PONG_LIMIT,
   BUS_MAX_BODY_BYTES,
   BUS_RETENTION_MS
 } from '../../../src/shared/bus/constants.ts'
@@ -175,4 +178,161 @@ test('file persistence retains queued envelopes and recovery only completes miss
   assert.equal(repo.get(input.id)?.status, 'queued')
   repo.recover([], new Date().toISOString())
   assert.equal(repo.get(input.id)?.status, 'undeliverable')
+})
+
+async function waitFor(check: () => boolean): Promise<void> {
+  const deadline = Date.now() + 10000
+  while (!check()) {
+    assert.ok(Date.now() < deadline, 'Timed out waiting for inbox delivery')
+    await delay(20)
+  }
+}
+
+test('scheduler wakes after a busy turn, skips terminal types and delivers each envelope once', async t => {
+  const { service, a, b } = await setup(t)
+  const errors: unknown[] = []
+  const wake = new WakeScheduler(service, error => errors.push(error))
+  t.after(() => wake.close())
+  const send = (requestId: string, type: 'message' | 'done') =>
+    service.send(a.id, { sessionId: b.id, requestId, type, body: 'hello' })
+  const terminal = send('terminal', 'done').message
+  await delay(20)
+  assert.equal(b.status, 'ready')
+  b.prompt([{ type: 'text', text: 'echo:previous turn' }], {
+    text: 'previous turn'
+  })
+  const received = send('message', 'message').message
+  assert.equal(service.repository.get(received.id)?.status, 'queued')
+  await waitFor(
+    () =>
+      b.status === 'ready' &&
+      service.repository.get(received.id)?.status === 'delivered'
+  )
+  assert.equal(service.repository.get(terminal.id)?.status, 'queued')
+  assert.equal(send('message', 'message').replayed, true)
+  wake.schedule(b.id)
+  await delay(20)
+  const events = b.replay(0).envelopes.map(envelope => envelope.event.type)
+  assert.equal(events.filter(type => type === 'bus-turn').length, 1)
+  assert.ok(events.indexOf('stop') < events.indexOf('bus-turn'))
+  assert.deepEqual(errors, [])
+})
+
+test('cancel pauses inbox delivery and the next user prompt runs before the queued turn', async t => {
+  const { service, a, b } = await setup(t)
+  const wake = new WakeScheduler(service, error => assert.fail(String(error)))
+  t.after(() => wake.close())
+  b.prompt([{ type: 'text', text: 'slow' }], { text: 'slow' })
+  const { message } = service.send(a.id, {
+    sessionId: b.id,
+    requestId: 'paused',
+    type: 'message',
+    body: 'queued'
+  })
+  await b.cancel()
+  await waitFor(() => b.status === 'ready')
+  assert.equal(b.state().busPaused, true)
+  assert.equal(service.repository.get(message.id)?.status, 'queued')
+  const oldChain = b.busChainId
+  b.prompt([{ type: 'text', text: 'echo:user first' }], { text: 'user first' })
+  assert.notEqual(b.busChainId, oldChain)
+  assert.equal(b.busCause, undefined)
+  assert.equal(b.state().busPaused, false)
+  assert.equal(service.repository.get(message.id)?.status, 'queued')
+  await waitFor(
+    () =>
+      b.status === 'ready' &&
+      service.repository.get(message.id)?.status === 'delivered'
+  )
+})
+
+test('guard stops an alternating pair, resets on approval and changes pair at a third participant', async t => {
+  const { service, a, b, registry } = await setup(t)
+  const c = registry.create('fake', null)
+  await waitFor(() => c.status === 'ready')
+  const wake = new WakeScheduler(service, error => assert.fail(String(error)))
+  t.after(() => wake.close())
+  const send = (from: typeof a, to: typeof a, requestId: string) =>
+    service.send(from.id, {
+      sessionId: to.id,
+      requestId,
+      type: 'message',
+      body: 'hello'
+    }).message
+  for (let index = 0; index < BUS_PING_PONG_LIMIT - 1; index++) {
+    const [from, to] = index % 2 === 0 ? [a, b] : [b, a]
+    const message = send(from, to, String(index))
+    await waitFor(() => to.status === 'ready' && to.busCause?.id === message.id)
+  }
+  const stopped = send(a, b, 'stopped')
+  await waitFor(() => b.state().busStops?.[0]?.reason === 'ping_pong')
+  assert.equal(service.repository.get(stopped.id)?.status, 'queued')
+  assert.equal(b.status, 'ready')
+  assert.equal(wake.answer(b, stopped.chainId, true), true)
+  await waitFor(() => b.status === 'ready' && b.busCause?.id === stopped.id)
+  assert.equal(service.repository.effectiveHop(stopped), 0)
+  assert.equal(service.repository.chain(stopped.chainId)?.pairTurns, 0)
+  const reply = send(b, a, 'after-reset')
+  assert.equal(reply.hop, 1)
+  await waitFor(() => a.status === 'ready' && a.busCause?.id === reply.id)
+  const third = send(a, c, 'third')
+  assert.equal(service.repository.chain(third.chainId)?.pairTurns, 1)
+  await waitFor(() => c.status === 'ready' && c.busCause?.id === third.id)
+})
+
+test('hop 25 leaves the envelope queued and No pauses waking', async t => {
+  const { service, a, b } = await setup(t)
+  const wake = new WakeScheduler(service, error => assert.fail(String(error)))
+  t.after(() => wake.close())
+  a.busCause = {
+    id: 'previous',
+    chainId: a.busChainId,
+    seq: 1,
+    hop: BUS_HOP_LIMIT - 1
+  }
+  const { message } = service.send(a.id, {
+    sessionId: b.id,
+    requestId: 'last-hop',
+    type: 'message',
+    body: 'hello'
+  })
+  await waitFor(() => b.state().busStops?.[0]?.reason === 'hop_limit')
+  assert.equal(message.hop, BUS_HOP_LIMIT)
+  assert.equal(b.status, 'ready')
+  assert.equal(service.repository.get(message.id)?.status, 'queued')
+  assert.equal(wake.answer(b, message.chainId, false), true)
+  assert.equal(b.state().busPaused, true)
+  await delay(20)
+  assert.deepEqual(b.state().busStops, [])
+  assert.equal(service.repository.get(message.id)?.status, 'queued')
+  service.send(a.id, {
+    sessionId: b.id,
+    requestId: 'while-paused',
+    type: 'message',
+    body: 'hello'
+  })
+  await delay(20)
+  assert.deepEqual(b.state().busStops, [])
+  b.setBusWakeState(false)
+  wake.schedule(b.id)
+  await waitFor(() => b.state().busStops?.[0]?.chainId === message.chainId)
+})
+
+test('a lifecycle event continues the recipient chain and stops at the hop limit', async t => {
+  const { service, b } = await setup(t)
+  const wake = new WakeScheduler(service, error => assert.fail(String(error)))
+  t.after(() => wake.close())
+  b.busCause = {
+    id: 'previous',
+    chainId: b.busChainId,
+    seq: 1,
+    hop: BUS_HOP_LIMIT - 1
+  }
+  service.enqueueLifecycle(b.id, 'artifact-validation:pass', 'v', 's', 'pass')
+  const [queued] = service.repository.pending(b.id)
+  assert.equal(queued?.chainId, b.busChainId)
+  assert.equal(queued?.hop, BUS_HOP_LIMIT)
+  await waitFor(() => b.state().busStops?.[0]?.reason === 'hop_limit')
+  assert.equal(service.repository.get(queued.id)?.status, 'queued')
+  assert.equal(b.status, 'ready')
 })

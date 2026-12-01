@@ -327,7 +327,8 @@ export class ArtifactTransitionService {
       )
       const validation = this.lifecycle.prepareInTransaction(
         proposal.id,
-        proposal.version
+        proposal.version,
+        actor.kind === 'agent' ? actor.id : undefined
       )
       const now = this.now()
       this.repository.appendConsent({
@@ -634,7 +635,13 @@ export class ArtifactTransitionService {
       this.lifecycle.storage.publishLifecycle(
         `artifact-transition:${value.stage}`,
         value.id,
-        value.stage
+        value.stage,
+        value.actor.kind === 'agent' &&
+          ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(
+            value.stage
+          )
+          ? value.actor.id
+          : undefined
       )
     }
     this.lifecycle.storage.catalog.recordChange(

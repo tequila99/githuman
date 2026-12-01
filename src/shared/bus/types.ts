@@ -7,3 +7,9 @@ export type BusPreview = Omit<BusMessage, 'body'> & {
   uri: string
   truncated: boolean
 }
+
+export type BusStopReason = 'hop_limit' | 'ping_pong'
+export interface BusChainStop {
+  chainId: string
+  reason: BusStopReason
+}

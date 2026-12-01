@@ -49,6 +49,7 @@ export interface StoredValidation {
     | 'conflict'
     | 'incomplete'
     | 'cancelled'
+  initiatorSessionId?: string
   validatorSessionId: string | null
   owner: string | null
   expiresAt: number | null
@@ -291,18 +292,24 @@ export class ArtifactValidationRepository {
       )
       .run(this.storeId, id, kind, JSON.stringify(data))
   }
-  /** What the revoke of a pending action left behind: who asked and when it would expire. */
-  revoked(id: string): { sessionId?: string; expiresAt?: number } | null {
+  endedAuthorization(id: string): {
+    state: 'expired' | 'revoked'
+    sessionId?: string
+    expiresAt?: number
+  } | null {
     const row = this.db
       .prepare(
-        "SELECT payload_json FROM artifact_authorization_events WHERE store_id=? AND id=? AND kind='revoked' ORDER BY seq DESC LIMIT 1"
+        "SELECT kind AS state,payload_json FROM artifact_authorization_events WHERE store_id=? AND id=? AND kind IN ('expired','revoked') ORDER BY seq DESC LIMIT 1"
       )
-      .get(this.storeId, id) as { payload_json: string } | undefined
-    if (!row) {
-      return null
+      .get(this.storeId, id) as
+      | { state: 'expired' | 'revoked'; payload_json: string }
+      | undefined
+    if (!row) return null
+    const value = JSON.parse(row.payload_json) as {
+      sessionId?: string
+      expiresAt?: number
     }
-    const value: unknown = JSON.parse(row.payload_json)
-    return typeof value === 'object' && value !== null ? value : {}
+    return { ...value, state: row.state }
   }
   consumed(id: string): boolean {
     return Boolean(

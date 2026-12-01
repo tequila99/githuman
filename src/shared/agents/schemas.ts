@@ -327,3 +327,16 @@ export const AgentStreamSchema = Type.String({
   description:
     'Server-sent events: connected, then agent (AgentStreamEnvelope, SSE id = event id), state (AgentSessionState), gap ({ sessionId }) and sessions (reread the list).'
 })
+
+export const ChainStopBody = Type.Object(
+  {
+    chainId: Type.String({ description: 'Stopped chain ID.' }),
+    resume: Type.Boolean({
+      description: 'Reset counters and resume the chain.'
+    })
+  },
+  {
+    additionalProperties: false,
+    description: 'Decision about a stopped agent chain.'
+  }
+)

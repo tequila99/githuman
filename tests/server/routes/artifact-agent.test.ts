@@ -11,6 +11,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { FastifyInstance } from 'fastify'
 import type { AgentPreset } from '../../../src/shared/agents/types.ts'
 import { buildApp } from '../../../src/server/app.ts'
+import { BusRepository } from '../../../src/server/repositories/bus.repo.ts'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
 import { ArtifactStorageService } from '../../../src/server/services/artifact-storage.service.ts'
 import { MAX_ARTIFACT_BODY_BYTES } from '../../../src/shared/artifacts/constants.ts'
@@ -690,7 +691,8 @@ test(
   'only the requesting live agent can retrieve its user-approved action grant',
   { timeout: 30000 },
   async t => {
-    const { app, storage } = setup(t)
+    let now = Date.now()
+    const { app, storage, db } = setup(t, () => now)
     const { authorization, sessionId } = await startSession(app)
     const user = { kind: 'user' as const, id: 'local' }
     const document = storage.create(
@@ -782,6 +784,72 @@ test(
         sessionId,
         action
       )
+    )
+
+    const expiring = await app.inject({
+      method: 'POST',
+      url: '/api/agent/artifacts/actions.request',
+      headers: { authorization },
+      payload: action
+    })
+    assert.equal(expiring.statusCode, 200, expiring.body)
+    const expiringId = expiring.json().id
+    now = expiring.json().expiresAt + 1
+    storage.pollChanges()
+    const expired = await app.inject({
+      method: 'POST',
+      url: '/api/agent/artifacts/actions.status',
+      headers: { authorization },
+      payload: { id: expiringId }
+    })
+    assert.equal(expired.json().state, 'expired')
+
+    const next = await app.inject({
+      method: 'POST',
+      url: '/api/agent/artifacts/actions.request',
+      headers: { authorization },
+      payload: action
+    })
+    assert.equal(next.statusCode, 200, next.body)
+    const nextApproval = await app.inject({
+      method: 'POST',
+      url: `/api/artifact-actions/${next.json().id}/approve`,
+      payload: { sourceUserRequestId: 'explicit-commit-approval' }
+    })
+    assert.equal(nextApproval.statusCode, 200, nextApproval.body)
+    const commit = await app.inject({
+      method: 'POST',
+      url: '/api/agent/artifacts/change_sets.commit',
+      headers: { authorization },
+      payload: {
+        id: proposal.id,
+        requestId: 'notification-commit',
+        version: proposal.version,
+        validationId: prepared.id,
+        authorizationId: nextApproval.json().authorizationId
+      }
+    })
+    assert.equal(commit.statusCode, 200, commit.body)
+    const repository = new BusRepository(db)
+    const deadline = Date.now() + 10000
+    while (repository.count(sessionId)) {
+      assert.ok(Date.now() < deadline)
+      await delay(20)
+    }
+    const delivered = db
+      .prepare(
+        "SELECT json_extract(body, '$.state') AS state, status FROM bus_messages WHERE recipient_session_id=? ORDER BY seq"
+      )
+      .all(sessionId)
+    assert.deepEqual(
+      delivered.map(row => [row.state, row.status]),
+      [
+        ['authorized', 'delivered'],
+        ['revoked', 'delivered'],
+        ['expired', 'delivered'],
+        ['authorized', 'delivered'],
+        ['succeeded', 'delivered']
+      ]
     )
   }
 )
@@ -1244,7 +1312,7 @@ test(
 )
 
 test(
-  'bus MCP preserves full bodies, counts unread on every tool and never wakes the recipient',
+  'bus MCP preserves full bodies, counts unread on every tool and does not wake the recipient for a terminal message',
   { timeout: 30000 },
   async t => {
     const { app, storage } = setup(t)
@@ -1260,6 +1328,21 @@ test(
     const send = as(sender.authorization)
     const call = as(recipient.authorization)
     const sessionId = recipient.sessionId
+    for (const [path, payload] of [
+      ['deliver', {}],
+      ['chain-stop', { chainId: 'stopped', resume: true }]
+    ] as const) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/agent/sessions/${sessionId}/inbox/${path}`,
+        headers: {
+          authorization: recipient.authorization,
+          origin: 'https://other.invalid'
+        },
+        payload
+      })
+      assert.ok([401, 403].includes(response.statusCode), response.body)
+    }
     const task = storage.tasks.create(
       'bus-task',
       { title: 'Bus task', state: 'open', externalUrl: null },
@@ -1287,7 +1370,7 @@ test(
     const sent = await send('bus.send', {
       sessionId,
       requestId: 'message',
-      type: 'message',
+      type: 'result',
       body
     })
     assert.equal(sent.statusCode, 200, sent.body)
@@ -1295,7 +1378,7 @@ test(
     const replay = await send('bus.send', {
       sessionId,
       requestId: 'message',
-      type: 'message',
+      type: 'result',
       body
     })
     assert.equal(replay.json().replayed, true)

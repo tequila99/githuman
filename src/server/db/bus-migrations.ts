@@ -23,6 +23,11 @@ export function applyBusMigrations(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS bus_messages_inbox ON bus_messages(recipient_session_id,status,seq);
     CREATE INDEX IF NOT EXISTS bus_messages_retention ON bus_messages(delivered_at) WHERE status <> 'queued';
+    CREATE TABLE IF NOT EXISTS bus_chain_resets (
+      chain_id TEXT PRIMARY KEY,
+      through_seq INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS bus_messages_chain ON bus_messages(chain_id,seq);
     CREATE TABLE IF NOT EXISTS bus_chains (
       id TEXT PRIMARY KEY,
       hop INTEGER NOT NULL DEFAULT 0,

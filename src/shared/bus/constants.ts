@@ -8,6 +8,10 @@ export const BUS_INBOX_LIMIT = 100
 export const BUS_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 // Keep previews short for large bodies.
 export const BUS_SUMMARY_CHARS = 500
+// Bound automatic turns in one chain.
+export const BUS_HOP_LIMIT = 25
+// Bound consecutive exchanges between two sessions.
+export const BUS_PING_PONG_LIMIT = 5
 // Reserve terminal types for delivery without waking in stage C.
 export const BUS_MESSAGE_TYPES = [
   'message',
