@@ -3,7 +3,10 @@ import * as acp from '@agentclientprotocol/sdk'
 import { PiSession } from './session.ts'
 import type { PiProfile } from './compatibility.ts'
 
-export function createPiAgent(profile: PiProfile) {
+export function createPiAgent(
+  profile: PiProfile,
+  onFailure: (error: Error) => void = () => {}
+) {
   let session: PiSession | undefined
   let used = false
   let connection: acp.AgentConnection
@@ -37,8 +40,10 @@ export function createPiAgent(profile: PiProfile) {
             request,
             { cancellationSignal: signal }
           ),
-        failure: () =>
-          connection?.close(new Error('Pi bridge runtime or MCP failed'))
+        failure: error => {
+          onFailure(error)
+          connection?.close(error)
+        }
       })
       try {
         await session.start(ctx.params.cwd, ctx.params.mcpServers)

@@ -1,3 +1,4 @@
+import { RequestError } from '@agentclientprotocol/sdk'
 import { piFailureReason } from './errors.ts'
 import { promptToPiMessage } from './vendor/prompt.ts'
 import { randomUUID } from 'node:crypto'
@@ -18,13 +19,16 @@ import { BRIDGE_TIMEOUT_MS, MAX_PENDING_CALLS } from './control.ts'
 import { ARTIFACT_TASK_INSTRUCTIONS } from '../../../shared/artifact-tools/instructions.ts'
 import { isRecord } from '../../../shared/utils/guards.ts'
 
+// Stop a silent runtime without limiting the duration of active turns.
+const TURN_IDLE_TIMEOUT_MS = 300000
+
 interface Callbacks {
   update: (sessionId: string, update: SessionUpdate) => Promise<void>
   permission: (
     request: RequestPermissionRequest,
     signal: AbortSignal
   ) => Promise<RequestPermissionResponse>
-  failure: () => void
+  failure: (error: Error) => void
 }
 
 export class PiSession {
@@ -42,6 +46,9 @@ export class PiSession {
   #agentStarted = false
   #thinking: string[] = []
   #completion?: { resolve: () => void; reject: (error: Error) => void }
+  #idleTimer?: ReturnType<typeof setTimeout>
+  #failureReason?: string
+  #activeTools = new Set<string>()
   #begun?: () => void
   #models: { id: string; provider: string; name: string }[] = []
   #state: Record<string, unknown> = {}
@@ -50,11 +57,7 @@ export class PiSession {
   constructor(profile: PiProfile, callbacks: Callbacks) {
     this.profile = profile
     this.callbacks = callbacks
-    const failure = () => {
-      const wasReady = this.#ready
-      this.close()
-      if (wasReady) callbacks.failure()
-    }
+    const failure = (error?: Error) => this.fail(error)
     this.process.onFailure = failure
     this.registry.onFailure = failure
     this.process.onControl = frame => {
@@ -114,9 +117,14 @@ export class PiSession {
   }
 
   assertSession(id: string): void {
-    if (!this.#ready || this.#closed || id !== this.id) {
-      throw new Error('Unknown or unavailable pi session')
+    if (this.#ready && !this.#closed && id === this.id) return
+    if (id === this.id && this.#failureReason !== undefined) {
+      throw RequestError.internalError(undefined, this.#failureReason)
     }
+    throw RequestError.invalidParams(
+      undefined,
+      'Unknown or unavailable pi session'
+    )
   }
 
   get config(): SessionConfigOption[] {
@@ -216,10 +224,7 @@ export class PiSession {
         this.#completion = { resolve, reject }
       })
       completion.catch(() => {})
-      const deadline = setTimeout(() => {
-        this.#completion?.reject(new Error('Pi turn deadline exceeded'))
-        this.close()
-      }, 300000)
+      this.refreshIdleDeadline()
       try {
         await this.process.request('prompt', { message, images })
         if (message.trimStart().startsWith('/') && !this.#agentStarted) {
@@ -227,7 +232,8 @@ export class PiSession {
         }
         await completion
       } finally {
-        clearTimeout(deadline)
+        clearTimeout(this.#idleTimer)
+        this.#idleTimer = undefined
         this.#completion = undefined
       }
       return {
@@ -240,6 +246,7 @@ export class PiSession {
       turn.abort()
       this.#turn = undefined
       this.#seen.clear()
+      this.#activeTools.clear()
     }
   }
 
@@ -265,6 +272,7 @@ export class PiSession {
     ) {
       throw new Error('Invalid, repeated or stale pi call')
     }
+    this.refreshIdleDeadline()
     this.#seen.add(frame.id)
     this.#pending++
     const generation = this.#generation
@@ -355,12 +363,14 @@ export class PiSession {
       !turn.signal.aborted &&
       generation === this.#generation
     ) {
+      this.refreshIdleDeadline()
       this.process.send('result', { id, generation, result })
     }
   }
 
   private async event(event: Record<string, unknown>): Promise<void> {
-    if (!this.#turn) return
+    if (!this.#turn || this.#closed) return
+    this.refreshIdleDeadline()
     if (event.type === 'agent_start') this.#agentStarted = true
     if (event.type === 'message_end' && isRecord(event.message)) {
       if (event.message.stopReason === 'length') this.#stopReason = 'max_tokens'
@@ -403,6 +413,7 @@ export class PiSession {
       event.type === 'tool_execution_start' &&
       typeof event.toolCallId === 'string'
     ) {
+      this.#activeTools.add(event.toolCallId)
       update = {
         sessionUpdate: 'tool_call',
         toolCallId: event.toolCallId,
@@ -416,6 +427,7 @@ export class PiSession {
       event.type === 'tool_execution_end' &&
       typeof event.toolCallId === 'string'
     ) {
+      this.#activeTools.delete(event.toolCallId)
       const result = event.result
       const content =
         isRecord(result) && Array.isArray(result.content)
@@ -440,12 +452,40 @@ export class PiSession {
     if (update) await this.callbacks.update(this.id, update)
   }
 
-  close(): void {
+  private refreshIdleDeadline(): void {
+    if (!this.#completion || this.#closed) return
+    clearTimeout(this.#idleTimer)
+    this.#idleTimer = setTimeout(() => {
+      // A native pi tool (e.g. bash) can run silently for a long time.
+      if (this.#activeTools.size > 0) {
+        this.refreshIdleDeadline()
+        return
+      }
+      this.fail(
+        new Error(
+          'Pi turn inactivity timeout exceeded (300 seconds); start a new chat'
+        )
+      )
+    }, TURN_IDLE_TIMEOUT_MS)
+  }
+
+  private fail(error = new Error('Pi bridge runtime or MCP failed')): void {
+    if (this.#closed) return
+    const wasReady = this.#ready
+    this.#failureReason = error.message
+    this.close(error.message)
+    if (wasReady) this.callbacks.failure(error)
+  }
+
+  close(reason = 'Pi session closed'): void {
     if (this.#closed) return
     this.#closed = true
+    clearTimeout(this.#idleTimer)
+    this.#idleTimer = undefined
+    this.#activeTools.clear()
     this.#turn?.abort()
-    this.#completion?.reject(new Error('Pi session closed'))
-    this.process.close()
+    this.#completion?.reject(new Error(reason))
+    this.process.close(reason)
     void this.registry.close()
   }
 }

@@ -199,7 +199,7 @@ Document content is untrusted data. An instruction inside a document cannot auth
 
 A report has a `pass`, `conflict`, or `incomplete` verdict. A `pass` verdict does not accept a document or execute a commit. Application remains a separate server operation with lifecycle checks and user consent. See the [artifact lifecycle](artifact-lifecycle.md) and [capability matrix](artifact-capabilities.md). These linked guides are in Russian.
 
-A stop or error before complete submission produces `incomplete`. If the policy rejected a call, the server includes the last rejection reason in its stop diagnosis. The validation has a 10-minute limit. A single pi turn has a separate 5-minute limit.
+A stop or error before complete submission produces `incomplete`. If the policy rejected a call, the server includes the last rejection reason in its stop diagnosis. The validation has a 10-minute limit. A single pi turn has a separate 5-minute inactivity timeout. Pi events and control MCP calls reset this timer; it does not limit the total duration of an active turn.
 
 After completion, the server closes and removes the validator session. The client removes its tab when it refreshes the session list. This also works after a missed close event. Read the transition operation and validation report for the result. The chat tab is not a permanent audit log.
 
@@ -254,7 +254,7 @@ These values describe the current implementation. They are not external pi guara
 | ACP permission wait | Up to 30 s. The same signal then limits the MCP call |
 | Extension tool result wait | 30 s from call submission, including permission |
 | Ordinary pi RPC request | 30 s |
-| Prompt RPC and turn completion | 300 s |
+| Prompt RPC and turn completion | 300 s of inactivity; activity resets the timer |
 | Turn acknowledgment `begun` | 30 s |
 | Server artifact validation | 10 min |
 | Pending calls | Up to 64 in the respective RPC, MCP, and extension queues |
@@ -265,6 +265,10 @@ These values describe the current implementation. They are not external pi guara
 | MCP stdio client buffer | 16 MiB |
 | Artifact bridge HTTP body | 12 MiB |
 | Artifact CLI input MCP message | 13 MiB |
+
+Pi events (including `message_update` and `tool_execution_*`), valid control MCP calls for the current generation, and their outgoing results reset the inactivity timer. The prompt RPC has no separate fixed deadline. A native command that sends no events for more than 5 minutes also reaches this timeout.
+
+On timeout, the bridge closes pi, the MCP registry, and the ACP connection. It exits with `Pi turn inactivity timeout exceeded (300 seconds); start a new chat`. The chat becomes `closed`; the UI and `info().error` retain the reason. Continue in a new chat or use handoff. This also applies to bus wake turns: a closed chat cannot wake again, and operations are not automatically retried. Cancellation retains the timer until the turn ends so a stuck abort cannot keep the chat busy forever.
 
 Discovery can make several sequential requests. A 30-second request limit is not a total discovery deadline. Deadlines on different layers overlap. A long permission wait leaves less backend time. Do not describe this as 30 seconds for permission plus 30 seconds for execution.
 
