@@ -48,6 +48,7 @@ export class PiSession {
   #completion?: { resolve: () => void; reject: (error: Error) => void }
   #idleTimer?: ReturnType<typeof setTimeout>
   #failureReason?: string
+  #activeTools = new Set<string>()
   #begun?: () => void
   #models: { id: string; provider: string; name: string }[] = []
   #state: Record<string, unknown> = {}
@@ -116,12 +117,14 @@ export class PiSession {
   }
 
   assertSession(id: string): void {
-    if (!this.#ready || this.#closed || id !== this.id) {
-      throw new RequestError(
-        -32602,
-        this.#failureReason ?? 'Unknown or unavailable pi session'
-      )
+    if (this.#ready && !this.#closed && id === this.id) return
+    if (id === this.id && this.#failureReason !== undefined) {
+      throw RequestError.internalError(undefined, this.#failureReason)
     }
+    throw RequestError.invalidParams(
+      undefined,
+      'Unknown or unavailable pi session'
+    )
   }
 
   get config(): SessionConfigOption[] {
@@ -243,6 +246,7 @@ export class PiSession {
       turn.abort()
       this.#turn = undefined
       this.#seen.clear()
+      this.#activeTools.clear()
     }
   }
 
@@ -409,6 +413,7 @@ export class PiSession {
       event.type === 'tool_execution_start' &&
       typeof event.toolCallId === 'string'
     ) {
+      this.#activeTools.add(event.toolCallId)
       update = {
         sessionUpdate: 'tool_call',
         toolCallId: event.toolCallId,
@@ -422,6 +427,7 @@ export class PiSession {
       event.type === 'tool_execution_end' &&
       typeof event.toolCallId === 'string'
     ) {
+      this.#activeTools.delete(event.toolCallId)
       const result = event.result
       const content =
         isRecord(result) && Array.isArray(result.content)
@@ -450,6 +456,11 @@ export class PiSession {
     if (!this.#completion || this.#closed) return
     clearTimeout(this.#idleTimer)
     this.#idleTimer = setTimeout(() => {
+      // A native pi tool (e.g. bash) can run silently for a long time.
+      if (this.#activeTools.size > 0) {
+        this.refreshIdleDeadline()
+        return
+      }
       this.fail(
         new Error(
           'Pi turn inactivity timeout exceeded (300 seconds); start a new chat'
@@ -471,6 +482,7 @@ export class PiSession {
     this.#closed = true
     clearTimeout(this.#idleTimer)
     this.#idleTimer = undefined
+    this.#activeTools.clear()
     this.#turn?.abort()
     this.#completion?.reject(new Error(reason))
     this.process.close(reason)

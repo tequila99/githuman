@@ -782,10 +782,7 @@ export class AgentSession {
     await delay(EXIT_GRACE_MS, undefined, { ref: false })
     if (!this.#isClosed() && this.#error === null) {
       // A bridge can write its failure reason and exit after the grace time.
-      const tail = this.#redact(this.#stderrTail.trim())
-      this.#error =
-        'Agent closed the connection' +
-        (tail === '' ? '' : `: ${tail.slice(-400)}`)
+      this.#error = this.#withStderrTail('Agent closed the connection')
       this.#emit({ type: 'error', message: this.#error })
     }
     this.#markClosed()
@@ -800,11 +797,13 @@ export class AgentSession {
   }
 
   #exitMessage(code: number | null, signal: NodeJS.Signals | null): string {
-    const tail = this.#redact(this.#stderrTail.trim())
-    return (
-      `Agent exited (${signal ?? `code ${code}`})` +
-      (tail === '' ? '' : `: ${tail.slice(-400)}`)
-    )
+    return this.#withStderrTail(`Agent exited (${signal ?? `code ${code}`})`)
+  }
+
+  // #stderrTail is already redacted when written.
+  #withStderrTail(prefix: string): string {
+    const tail = this.#stderrTail.trim()
+    return prefix + (tail === '' ? '' : `: ${tail.slice(-400)}`)
   }
 
   /**

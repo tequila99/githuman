@@ -68,7 +68,7 @@ for (const pendingPrompt of [false, true]) {
       () => session.assertSession(session.id),
       error =>
         error instanceof RequestError &&
-        error.code === -32602 &&
+        error.code === -32603 &&
         /inactivity/.test(error.message)
     )
     session.process.onFailure()
@@ -105,6 +105,29 @@ for (const type of [
   })
 }
 
+test('pi silent long-running tool execution keeps the turn alive', async t => {
+  const { session, failures, prompt } = await readySession(t)
+  const turn = prompt()
+  await Promise.resolve()
+  session.process.onEvent({
+    type: 'tool_execution_start',
+    toolCallId: 'tool-1',
+    toolName: 'bash'
+  })
+  // No events at all while the native tool runs: the deadline must slide.
+  for (let i = 0; i < 4; i++) t.mock.timers.tick(300000)
+  assert.equal(failures.length, 0)
+  session.process.onEvent({ type: 'tool_execution_end', toolCallId: 'tool-1' })
+  session.process.onEvent({ type: 'agent_end' })
+  assert.deepEqual(await turn, { stopReason: 'end_turn' })
+  const next = prompt()
+  await Promise.resolve()
+  // After the tool finished, silence again leads to the inactivity timeout.
+  t.mock.timers.tick(300000)
+  await assert.rejects(next, /Pi turn inactivity timeout/)
+  assert.equal(failures.length, 1)
+})
+
 test('pi cancellation retains the inactivity safeguard if abort never completes the turn', async t => {
   const { session, failures, prompt } = await readySession(t)
   const turn = prompt()
@@ -139,7 +162,10 @@ test('pi process failure keeps its specific reason', async t => {
   )
   assert.throws(
     () => session.assertSession(session.id),
-    error => error instanceof RequestError && error.message === reason
+    error =>
+      error instanceof RequestError &&
+      error.code === -32603 &&
+      error.message === `Internal error: ${reason}`
   )
 })
 
