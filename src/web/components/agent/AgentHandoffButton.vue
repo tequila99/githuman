@@ -8,6 +8,10 @@ import AgentPresetSelect from './AgentPresetSelect.vue'
 import AgentTemplatePicker from './AgentTemplatePicker.vue'
 import { useAgentStore } from '@/stores/agent-store'
 import { useTaskHandoff } from '@/composables/tasks/use-task-handoff'
+import {
+  presetOptions as buildPresetOptions,
+  templateCaption
+} from '@/utils/agent-preset-options'
 import { formatDateTime } from '@/utils/date'
 import { TOOLTIP_DELAY_MS } from '@/utils/tooltip'
 import DialogButton from '@/components/buttons/DialogButton.vue'
@@ -62,11 +66,7 @@ const handoff = useTaskHandoff({
 })
 const { busy, error, slotsFull, operation } = handoff
 const options = computed(() =>
-  agent.presets.map(p => ({
-    value: p.id,
-    label: p.available ? p.title : `${p.title} (${t('agent.unavailable')})`,
-    disable: !p.available
-  }))
+  buildPresetOptions(agent.presets, t('agent.unavailable'))
 )
 const terminal = computed(
   () =>
@@ -104,7 +104,7 @@ async function submit(withoutPreview: boolean) {
     frozen.value = {
       presetId: selected.presetId,
       label: selected.name,
-      caption: `${title ?? selected.presetId} · ${selected.modelId} · ${selected.level}`
+      caption: templateCaption(title, selected)
     }
   }
   continuing.value = withoutPreview

@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
 import { ArtifactStorageService } from '../../../src/server/services/artifact-storage.service.ts'
 import { createSessionRegistry } from '../../../src/server/services/agent/session-registry.ts'
+import { AgentTemplateService } from '../../../src/server/services/agent-template.service.ts'
 import { TaskHandoffService } from '../../../src/server/services/task-handoff.service.ts'
 import { createTempGitRepo } from '../helpers/git-fixture.ts'
 
@@ -62,7 +63,8 @@ async function setup(
     storage,
     registry,
     fixture.dir,
-    () => true
+    () => true,
+    new AgentTemplateService(db, () => registry.listPresets())
   )
   const task = storage.tasks.create(
     randomUUID(),
@@ -357,7 +359,7 @@ test('handoff context cannot leak into a different or closed task before first p
 })
 
 test('two handoff services claim a preview only once and set the claiming owner', async t => {
-  const { storage, registry, task, handoffs } = await setup(t)
+  const { storage, registry, task, handoffs, db } = await setup(t)
   const preview = await handoffs.preview(
     task.id,
     { requestId: randomUUID(), storeId: storage.storeId, presetId: 'fake' },
@@ -368,7 +370,13 @@ test('two handoff services claim a preview only once and set the claiming owner'
     Date.now(),
     60_000
   )
-  const competing = new TaskHandoffService(storage, registry, '.', () => true)
+  const competing = new TaskHandoffService(
+    storage,
+    registry,
+    '.',
+    () => true,
+    new AgentTemplateService(db, () => registry.listPresets())
+  )
   handoffs.confirm(preview.id, preview.digest, USER)
   competing.confirm(preview.id, preview.digest, USER)
   await until(() => handoffs.get(preview.id, USER).state === 'ready')

@@ -27,6 +27,12 @@ function openForm(template: AgentTemplate | null) {
 }
 
 onMounted(() => void store.load())
+
+function roleLabel(template: AgentTemplate): string | undefined {
+  return (
+    template.roles.map(role => t(ROLE_LABELS[role])).join(', ') || undefined
+  )
+}
 </script>
 
 <template>
@@ -60,14 +66,8 @@ onMounted(() => void store.load())
           <q-icon
             :class="template.roles.length ? 'text-primary' : 'app-icon-neutral'"
             :size="template.roles.length ? '18px' : '14px'"
-            :title="
-              template.roles.map(role => t(ROLE_LABELS[role])).join(', ') ||
-              undefined
-            "
-            :aria-label="
-              template.roles.map(role => t(ROLE_LABELS[role])).join(', ') ||
-              undefined
-            "
+            :title="roleLabel(template)"
+            :aria-label="roleLabel(template)"
             :aria-hidden="template.roles.length ? 'false' : 'true'"
             :role="template.roles.length ? 'img' : undefined"
             :name="

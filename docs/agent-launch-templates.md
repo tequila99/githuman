@@ -89,11 +89,11 @@
   сохранении шаблона список не сверяет, актуальность проверяется при запуске.
 - Обмен шаблонами между репозиториями не реализован.
 
+## Передача задачи (handoff)
 
-## Handoff
-
-Choose a saved template or a manual preset when continuing in a new chat.
-Both handoff preview endpoints accept either `presetId` or `templateId` with
-`templateRevision`. An accepted preview records the template's preset, model
-and level. Confirm uses those captured settings even if the template is later
-edited or deleted. The successor applies the settings before it continues.
+При продолжении работы в новом чате можно выбрать сохранённый шаблон или
+пресет вручную. Обе конечные точки предпросмотра handoff принимают либо
+`presetId`, либо `templateId` вместе с `templateRevision`. Принятый
+предпросмотр фиксирует пресет, модель и уровень шаблона. Подтверждение
+использует эти зафиксированные настройки, даже если шаблон потом изменили или
+удалили. Преемник применяет настройки до продолжения работы.

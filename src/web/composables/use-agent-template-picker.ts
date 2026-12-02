@@ -1,6 +1,7 @@
 import { computed, onMounted, type Ref } from 'vue'
 import { useAgentStore } from '@/stores/agent-store'
 import { useAgentTemplateStore } from '@/stores/agent-template-store'
+import { templateCaption } from '@/utils/agent-preset-options'
 
 /** Coordinates template selection and the template list. */
 export function useAgentTemplatePicker(selected: Ref<string | null>) {
@@ -14,7 +15,7 @@ export function useAgentTemplatePicker(selected: Ref<string | null>) {
         value: template.id,
         isDefaultValidator: template.isDefaultValidator,
         label: template.name,
-        caption: `${preset?.title ?? template.presetId} · ${template.modelId} · ${template.level}`
+        caption: templateCaption(preset?.title, template)
       }
     })
   )

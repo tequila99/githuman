@@ -1,5 +1,3 @@
-import { assertArtifactStartChoice } from '../utils/agent-start-choice.ts'
-import type { AgentTemplateService } from './agent-template.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { ArtifactActor } from '../../shared/artifacts/types.ts'
 import {
@@ -27,8 +25,10 @@ import {
   otherReceiptTables
 } from '../repositories/request-ids.ts'
 import { sha256Hex } from '../utils/hash.ts'
+import { assertArtifactStartChoice } from '../utils/agent-start-choice.ts'
 import type { StoredHandoff } from '../repositories/task-journal.repo.ts'
 import type { ArtifactStorageService } from './artifact-storage.service.ts'
+import type { AgentTemplateService } from './agent-template.service.ts'
 import type { AgentSessionRegistry } from './agent/session-registry.ts'
 import type { AgentSession } from './agent/agent-session.ts'
 import { buildSessionHandoffContext } from './agent/session-handoff-context-builder.ts'
@@ -59,13 +59,13 @@ export class TaskHandoffService {
   private readonly registry: AgentSessionRegistry
   private readonly repositoryPath: string
   private readonly actorActive: (actor: ArtifactActor) => boolean
-  private readonly templates: AgentTemplateService | undefined
+  private readonly templates: AgentTemplateService
   constructor(
     storage: ArtifactStorageService,
     registry: AgentSessionRegistry,
     repositoryPath: string,
     actorActive: (actor: ArtifactActor) => boolean,
-    templates?: AgentTemplateService
+    templates: AgentTemplateService
   ) {
     this.templates = templates
     this.storage = storage
@@ -194,12 +194,9 @@ export class TaskHandoffService {
     }
     assertArtifactStartChoice(input)
     const launch =
-      input.templateId !== undefined && input.templateRevision !== undefined
-        ? this.templates?.resolve(input.templateId, input.templateRevision)
+      input.templateId !== undefined
+        ? this.templates.resolve(input.templateId, input.templateRevision!)
         : undefined
-    if (input.templateId !== undefined && !launch) {
-      throw new ArtifactInputError('Templates are not available.')
-    }
     const sessionTaskIds =
       taskId === null
         ? [

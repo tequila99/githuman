@@ -1,4 +1,3 @@
-import { agentStartChoiceIssue } from '../utils/agent-start-choice.ts'
 import type { ArtifactStorageService } from '../services/artifact-storage.service.ts'
 import type { WakeScheduler } from '../services/agent/wake-scheduler.ts'
 import type { NotesService } from '../services/notes.service.ts'
@@ -39,6 +38,7 @@ import {
 import type { RepositoryState } from '../services/repository-state.ts'
 import { createFileIndex } from '../services/agent/file-index.ts'
 import { safeSend } from '../utils/sse.ts'
+import { agentStartChoiceIssue } from '../utils/agent-start-choice.ts'
 import { requireLocalOrigin } from '../hooks/agents/local-origin.ts'
 import { type AgentSessionRegistry } from '../services/agent/session-registry.ts'
 import { findReviewById } from '../repositories/review.repo.ts'
