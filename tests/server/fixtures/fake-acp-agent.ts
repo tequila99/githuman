@@ -117,16 +117,17 @@ function configOptions(): acp.SessionConfigOption[] {
 }
 
 // `ctx.request(...)` of the agent side reaches the client; see the SDK's agent example.
+let mcpServerNames: string[] = []
 const app = acp
   .agent({ name: 'fake-agent' })
   .onRequest(acp.methods.agent.initialize, () => ({
     protocolVersion: acp.PROTOCOL_VERSION,
     agentCapabilities: { promptCapabilities: { embeddedContext, image } }
   }))
-  .onRequest(acp.methods.agent.session.new, () => ({
-    sessionId: 'fake-session',
-    configOptions: configOptions()
-  }))
+  .onRequest(acp.methods.agent.session.new, ({ params }) => {
+    mcpServerNames = params.mcpServers.map(server => server.name)
+    return { sessionId: 'fake-session', configOptions: configOptions() }
+  })
   .onRequest(acp.methods.agent.session.setConfigOption, ctx => {
     if (ctx.params.configId === 'fail') {
       throw new acp.RequestError(-32602, 'agent refused')
@@ -182,6 +183,12 @@ const app = acp
         }
       })
 
+    // The session appends a workflow hint block when MCP servers are present.
+    const firstBlock = prompt[0]
+    if (firstBlock?.type === 'text' && firstBlock.text === 'mcp-server-names') {
+      await say(JSON.stringify(mcpServerNames))
+      return { stopReason: 'end_turn' }
+    }
     if (text.startsWith('json-preview:')) {
       const output = JSON.stringify({
         marker: text,

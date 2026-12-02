@@ -29,6 +29,7 @@ import {
 } from '../../../shared/agents/types.ts'
 import { uniqueChatName } from '../../../shared/agents/chat-names.ts'
 import { AgentSession, type AgentPermissionPolicy } from './agent-session.ts'
+import { isLocalPiLaunch } from '../../adapters/pi-acp/launch.ts'
 import { describePreset } from '../../config/agents.ts'
 import type { AgentLaunch } from '../../../shared/agent-templates/types.ts'
 
@@ -89,6 +90,15 @@ export interface AgentSessionRegistry {
    * delivers live messages. Returns an unsubscribe function.
    */
   subscribe: (listener: AgentStreamListener, afterId?: number) => () => void
+}
+
+export function startsWithAutoApprove(
+  preset: AgentPreset,
+  permissionPolicy?: AgentPermissionPolicy,
+  kind?: AgentSessionKind
+): boolean {
+  // Require a normal chat even if a future session kind has no policy.
+  return isLocalPiLaunch(preset) && !permissionPolicy && kind === undefined
 }
 
 export function createSessionRegistry(options: {
@@ -268,6 +278,7 @@ export function createSessionRegistry(options: {
         onJournalError: options.onJournalError,
         onAccessChanged: () => broadcast({ type: 'sessions' }),
         permissionPolicy,
+        autoApprove: startsWithAutoApprove(preset, permissionPolicy, kind),
         mcpServers,
         // Open chats are told apart by name: a taken one gets "(1)", "(2)", …
         name: uniqueChatName(
@@ -291,14 +302,10 @@ export function createSessionRegistry(options: {
       unsubscribeSession.set(
         session.id,
         session.onEvent(envelope => {
-          if (
+          const closed =
             envelope.event.type === 'status' &&
             envelope.event.status === 'closed'
-          ) {
-            revoke(session.id)
-            releaseSource(session.id)
-            broadcast({ type: 'sessions' })
-          }
+          if (closed) revoke(session.id)
           if (envelope.event.type === 'config') {
             options.onConfig?.(preset.id, envelope.event.options)
           }
@@ -306,6 +313,11 @@ export function createSessionRegistry(options: {
             type: 'event',
             envelope: { ...envelope, sessionId: session.id }
           })
+          if (closed) {
+            // Restoring the source can emit an event with a higher ID.
+            releaseSource(session.id)
+            broadcast({ type: 'sessions' })
+          }
         })
       )
       if (deviceId !== undefined) {
