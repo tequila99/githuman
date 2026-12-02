@@ -1,3 +1,5 @@
+import { assertArtifactStartChoice } from '../utils/agent-start-choice.ts'
+import type { AgentTemplateService } from './agent-template.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { ArtifactActor } from '../../shared/artifacts/types.ts'
 import {
@@ -57,12 +59,15 @@ export class TaskHandoffService {
   private readonly registry: AgentSessionRegistry
   private readonly repositoryPath: string
   private readonly actorActive: (actor: ArtifactActor) => boolean
+  private readonly templates: AgentTemplateService | undefined
   constructor(
     storage: ArtifactStorageService,
     registry: AgentSessionRegistry,
     repositoryPath: string,
-    actorActive: (actor: ArtifactActor) => boolean
+    actorActive: (actor: ArtifactActor) => boolean,
+    templates?: AgentTemplateService
   ) {
+    this.templates = templates
     this.storage = storage
     this.registry = registry
     this.repositoryPath = repositoryPath
@@ -187,6 +192,14 @@ export class TaskHandoffService {
     if (taskId !== null && this.storage.tasks.get(taskId).state !== 'open') {
       throw new TaskClosedError('A closed task cannot be continued.')
     }
+    assertArtifactStartChoice(input)
+    const launch =
+      input.templateId !== undefined && input.templateRevision !== undefined
+        ? this.templates?.resolve(input.templateId, input.templateRevision)
+        : undefined
+    if (input.templateId !== undefined && !launch) {
+      throw new ArtifactInputError('Templates are not available.')
+    }
     const sessionTaskIds =
       taskId === null
         ? [
@@ -230,6 +243,7 @@ export class TaskHandoffService {
       expiresAt: Date.now() + HANDOFF_PREVIEW_TTL_MS,
       error: null,
       input,
+      ...(launch ? { launch } : {}),
       taskVersion: content.taskVersion,
       ...(sessionTaskIds
         ? { sessionTaskIds, sourceThroughSeq: sessionContent!.throughSeq }
@@ -300,11 +314,18 @@ export class TaskHandoffService {
         return this.get(id, actor)
       }
       this.pending.add(id)
+      const presetId = value.launch?.presetId ?? value.input.presetId
+      if (presetId === undefined) {
+        throw new ArtifactInputError('Target agent preset is missing.')
+      }
       const target = this.registry.create(
-        value.input.presetId,
+        presetId,
         null,
         value.input.name,
-        actor.id === 'local' ? undefined : actor.id
+        actor.id === 'local' ? undefined : actor.id,
+        undefined,
+        undefined,
+        value.launch
       )
       target.setReserved(true)
       this.targets.set(id, target.id)
@@ -501,7 +522,11 @@ export class TaskHandoffService {
         if (target.status === 'ready') {
           resolve()
         } else {
-          reject(new ArtifactConflictError('Target agent failed to start.'))
+          reject(
+            new ArtifactConflictError(
+              target.info().error ?? 'Target agent failed to start.'
+            )
+          )
         }
       }
       controls.unsubscribe = target.onEvent(() => check())

@@ -88,3 +88,12 @@
 - Кэш может устареть (агент добавил или убрал модель). Сервер при
   сохранении шаблона список не сверяет, актуальность проверяется при запуске.
 - Обмен шаблонами между репозиториями не реализован.
+
+
+## Handoff
+
+Choose a saved template or a manual preset when continuing in a new chat.
+Both handoff preview endpoints accept either `presetId` or `templateId` with
+`templateRevision`. An accepted preview records the template's preset, model
+and level. Confirm uses those captured settings even if the template is later
+edited or deleted. The successor applies the settings before it continues.

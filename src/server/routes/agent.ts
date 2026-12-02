@@ -1,3 +1,4 @@
+import { agentStartChoiceIssue } from '../utils/agent-start-choice.ts'
 import type { ArtifactStorageService } from '../services/artifact-storage.service.ts'
 import type { WakeScheduler } from '../services/agent/wake-scheduler.ts'
 import type { NotesService } from '../services/notes.service.ts'
@@ -152,13 +153,14 @@ export async function agentRoutes(
       if (reviewId !== undefined && !findReviewById(db, reviewId)) {
         throw new NotFoundError(`Review ${reviewId} not found`)
       }
-      if ((presetId === undefined) === (templateId === undefined)) {
+      const issue = agentStartChoiceIssue(request.body)
+      if (issue === 'exclusive') {
         throw new BadRequestError('Give either presetId or templateId.')
       }
-      if (templateId !== undefined && templateRevision === undefined) {
+      if (issue === 'missingRevision') {
         throw new BadRequestError('templateId needs templateRevision.')
       }
-      if (templateId === undefined && templateRevision !== undefined) {
+      if (issue === 'missingTemplate') {
         throw new BadRequestError('templateRevision needs templateId.')
       }
       // The server fixes the launch here; later edits of the template do not change it.

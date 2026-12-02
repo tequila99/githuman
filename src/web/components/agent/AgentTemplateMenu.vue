@@ -59,7 +59,17 @@ onMounted(() => void store.load())
         <q-item-section avatar class="agent-templates__icon">
           <q-icon
             :class="template.roles.length ? 'text-primary' : 'app-icon-neutral'"
-            size="14px"
+            :size="template.roles.length ? '18px' : '14px'"
+            :title="
+              template.roles.map(role => t(ROLE_LABELS[role])).join(', ') ||
+              undefined
+            "
+            :aria-label="
+              template.roles.map(role => t(ROLE_LABELS[role])).join(', ') ||
+              undefined
+            "
+            :aria-hidden="template.roles.length ? 'false' : 'true'"
+            :role="template.roles.length ? 'img' : undefined"
             :name="
               template.roles.length ? mdiFileStarOutline : mdiFileCogOutline
             "
@@ -72,9 +82,6 @@ onMounted(() => void store.load())
             :class="{ 'text-weight-bold': template.roles.length > 0 }"
             >{{ template.name }}</q-item-label
           >
-          <q-item-label v-for="role in template.roles" :key="role" caption>
-            {{ t(ROLE_LABELS[role]) }}
-          </q-item-label>
         </q-item-section>
         <q-item-section side>
           <div class="row no-wrap items-center">

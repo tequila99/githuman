@@ -1,4 +1,5 @@
 import { Type } from '@sinclair/typebox'
+import { templateChoiceFields } from '../agent-templates/schemas.ts'
 import { ArtifactActorSchema } from '../artifacts/schemas.ts'
 import { Nullable } from '../utils/schemas.ts'
 import { MAX_JOURNAL_ENTRY_BYTES } from './constants.ts'
@@ -316,10 +317,10 @@ export const HandoffPreviewBody = Type.Object(
       description: 'Stable preview command identifier.'
     }),
     storeId: Type.String({ description: 'Expected store identity.' }),
-    presetId: Type.String({
-      minLength: 1,
-      description: 'Target agent preset.'
-    }),
+    presetId: Type.Optional(
+      Type.String({ minLength: 1, description: 'Target agent preset.' })
+    ),
+    ...templateChoiceFields,
     name: Type.Optional(
       Type.String({ maxLength: 60, description: 'Optional target chat name.' })
     ),

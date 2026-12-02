@@ -26,10 +26,14 @@ export function useAgentTemplatePicker(selected: Ref<string | null>) {
   function onSaved(template: { id: string }) {
     selected.value = template.id
   }
-  async function refresh() {
+  async function refresh(keepMissing = false) {
     await store.load()
     // A template that disappeared cannot stay chosen.
-    if (selected.value !== null && !store.byId(selected.value)) {
+    if (
+      !keepMissing &&
+      selected.value !== null &&
+      !store.byId(selected.value)
+    ) {
       selected.value = null
     }
   }

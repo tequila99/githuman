@@ -1,3 +1,4 @@
+import { assertArtifactStartChoice } from '../utils/agent-start-choice.ts'
 import { randomUUID } from 'node:crypto'
 import { Value } from '@sinclair/typebox/value'
 import { errorMessage } from '../../shared/utils/error-message.ts'
@@ -234,17 +235,7 @@ export class ArtifactTransitionService {
     if (this.stopped) {
       throw new ArtifactConflictError('The server is stopping.')
     }
-    if ((input.presetId === undefined) === (input.templateId === undefined)) {
-      throw new ArtifactInputError('Give either presetId or templateId.')
-    }
-    if (
-      (input.templateId === undefined) !==
-      (input.templateRevision === undefined)
-    ) {
-      throw new ArtifactInputError(
-        'templateId and templateRevision go together.'
-      )
-    }
+    assertArtifactStartChoice(input)
     const requestDigest = sha256Hex(
       canonicalJson({
         previewId: input.previewId,
