@@ -29,7 +29,7 @@ async function until(predicate: () => boolean) {
   }
 }
 
-function session(policy?: AgentPermissionPolicy) {
+function session(policy?: AgentPermissionPolicy, autoApprove = false) {
   return new AgentSession({
     preset: {
       id: 'probe',
@@ -42,6 +42,7 @@ function session(policy?: AgentPermissionPolicy) {
     },
     name: 'Probe',
     cwd: process.cwd(),
+    autoApprove,
     permissionPolicy: policy
   })
 }
@@ -58,7 +59,11 @@ async function prompt(
 }
 
 test('fixed policies never queue manual permissions and only grant allow_once', async t => {
-  const agent = session(() => ({ allow: true, reason: 'Assigned operation' }))
+  const agent = session(
+    () => ({ allow: true, reason: 'Assigned operation' }),
+    true
+  )
+  assert.equal(agent.state().autoApprove, false)
   t.after(() => agent.close())
   await agent.start()
   assert.throws(() => agent.setAutoApprove(true), /fixed permission policy/)
@@ -201,4 +206,67 @@ test('ordinary chats continue to wait for an explicit permission answer', async 
   assert.equal(agent.status, 'busy')
   assert.equal(agent.answerPermission(pending.requestId, 'no'), true)
   await until(() => agent.status === 'ready')
+})
+
+test('initial auto-approve grants allow_once until the user switches it off', async t => {
+  const agent = session(undefined, true)
+  t.after(() => agent.close())
+  assert.equal(agent.info().autoApprove, true)
+  assert.equal(agent.state().autoApprove, true)
+  await agent.start()
+
+  const mcpRequest = {
+    ...request,
+    options: request.options.filter(option => option.kind !== 'allow_always')
+  }
+  const events = await prompt(agent, [mcpRequest])
+  assert.ok(events.some(event => event.type === 'auto-approved'))
+  assert.ok(
+    !events.some(
+      event => event.type === 'permission' || event.type === 'auto-approve'
+    )
+  )
+  assert.ok(
+    events.some(
+      event =>
+        event.type === 'message' && event.text.includes('"optionId":"once"')
+    )
+  )
+
+  agent.setAutoApprove(false)
+  const text = JSON.stringify({ requests: [mcpRequest] })
+  agent.prompt([{ type: 'text', text }], { text })
+  await until(() => agent.state().permissions.length === 1)
+  assert.equal(agent.status, 'busy')
+  assert.equal(
+    agent.answerPermission(agent.state().permissions[0].requestId, 'no'),
+    true
+  )
+  await until(() => agent.status === 'ready')
+})
+
+test('handoff restores the previous auto-approve setting only for an open source', () => {
+  for (const [initial, closed] of [
+    [true, false],
+    [false, false],
+    [true, true]
+  ] as const) {
+    const agent = session(undefined, initial)
+    agent.setBlockedBy('successor')
+    assert.equal(agent.state().autoApprove, false)
+    agent.setBlockedBy('replacement')
+    if (closed) agent.close()
+    agent.setBlockedBy(undefined)
+
+    assert.equal(agent.state().autoApprove, initial && !closed)
+    const toggles = agent
+      .replay(0)
+      .envelopes.flatMap(({ event }) =>
+        event.type === 'auto-approve' ? [event.enabled] : []
+      )
+    assert.deepEqual(
+      toggles,
+      initial && !closed ? [false, false, true] : [false, false]
+    )
+  }
 })

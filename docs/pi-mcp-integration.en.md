@@ -70,7 +70,7 @@ The runtime matrix has these control versions: `0.81.0`, `0.85.1`, `0.99.0`, `1.
 | Native pi MCP | The bridge does not disable it separately | `--no-mcp` when the runtime reports this flag |
 | Tools from the bridge registry | ACP permission gate | Server permission policy |
 | Slash commands | Allowed, except `/reload` | Rejected |
-| General GitHuman `autoApprove` | Can answer MCP permission requests | Does not replace the server policy |
+| General GitHuman `autoApprove` | Enabled when a trusted local chat starts | Does not replace the server policy |
 
 **ACP permissions protect MCP calls through the bridge registry. They do not control native tools in a normal pi chat.** Native `bash`, `write`, or a tool from another extension can execute without a GitHuman permission card. A disabled `autoApprove` setting does not make the chat a sandbox.
 
@@ -130,6 +130,8 @@ The adapter checks the active turn, generation, unique call ID, and limits. It v
 - `_meta.githumanPi.server` and the original tool name in `_meta.githumanPi.tool`;
 - `registryGeneration: 1`;
 - `allow_once` and `reject_once` options.
+
+In a new trusted local pi chat, GitHuman answers permission requests automatically (ADR 0143). The chat shows the auto-approve banner immediately. Select “Ask again” to return to manual approval. The validator uses its server permission policy.
 
 The backend executes only after an `allow_once` selection. A dismissed card, rejection, cancellation, timeout, or different option ID does not permit execution. After permission arrives, the bridge checks generation and cancellation again.
 

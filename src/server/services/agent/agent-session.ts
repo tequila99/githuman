@@ -111,6 +111,8 @@ export interface AgentSessionOptions {
   preset: AgentPreset
   /** Immutable server policy; takes precedence over the user auto-approve switch. */
   permissionPolicy?: AgentPermissionPolicy
+  /** Server-owned initial setting, ignored when a permission policy is present. */
+  autoApprove?: boolean
   /**
    * Model and level that the server applies before `ready` (ADR 0136). The
    * session closes when the agent does not confirm both; there is no default.
@@ -172,7 +174,8 @@ export class AgentSession {
   /** Set when the user (or the server) ends the session: its exit is no failure. */
   #closing = false
   #error: string | null = null
-  #autoApprove = false
+  #autoApprove: boolean
+  #autoApproveBeforeBlock = false
   #permissionToolCalls = new Map<string, acp.ToolCallUpdate>()
   #child: ChildProcess | undefined
   #connection: acp.ClientConnection | undefined
@@ -206,6 +209,8 @@ export class AgentSession {
 
   constructor(options: AgentSessionOptions) {
     this.#options = options
+    this.#autoApprove =
+      options.autoApprove === true && !options.permissionPolicy
     this.presetId = options.preset.id
     this.name = options.name
     this.reviewId = options.reviewId ?? null
@@ -238,10 +243,24 @@ export class AgentSession {
     this.#options.onAccessChanged?.()
   }
   setBlockedBy(id: string | undefined): void {
+    if (id && !this.#blockedBySessionId) {
+      this.#autoApproveBeforeBlock = this.#autoApprove
+    }
     this.#blockedBySessionId = id
+    // Hide the switch while the chat is read-only.
     if (id) {
       this.#autoApprove = false
       this.#emit({ type: 'auto-approve', enabled: false })
+    } else {
+      const restore = this.#autoApproveBeforeBlock
+      this.#autoApproveBeforeBlock = false
+      if (
+        restore &&
+        this.#status !== 'closed' &&
+        !this.#options.permissionPolicy
+      ) {
+        this.#applyAutoApprove(true)
+      }
     }
     this.#options.onAccessChanged?.()
   }
@@ -1031,8 +1050,8 @@ export class AgentSession {
 
   /**
    * Switches the server answering the agent's permission requests itself (see
-   * `autoApproveChoice`), requests already waiting included. Off by default;
-   * the UI only turns it on after warning the user.
+   * `autoApproveChoice`), requests already waiting included. Only local pi chats start
+   * with this setting enabled (ADR 0143).
    */
   setAutoApprove(enabled: boolean): void {
     this.assertWritable()
@@ -1044,6 +1063,10 @@ export class AgentSession {
         'This session uses a fixed permission policy.'
       )
     }
+    this.#applyAutoApprove(enabled)
+  }
+
+  #applyAutoApprove(enabled: boolean): void {
     if (this.#autoApprove === enabled) {
       return
     }

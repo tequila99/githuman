@@ -4,9 +4,12 @@ import { join } from 'node:path'
 import { MAX_AGENT_SESSIONS } from '../../../../src/shared/agents/constants.ts'
 import {
   createSessionRegistry,
+  startsWithAutoApprove,
   type AgentStreamMessage
 } from '../../../../src/server/services/agent/session-registry.ts'
 import type { JournalProvenance } from '../../../../src/shared/task-journal/types.ts'
+import { localPiLaunch } from '../../../../src/server/adapters/pi-acp/launch.ts'
+import { ARTIFACT_MCP_SERVER_NAME } from '../../../../src/shared/artifacts/mcp-constants.ts'
 import type { AgentPreset } from '../../../../src/shared/agents/types.ts'
 
 const preset: AgentPreset = {
@@ -252,4 +255,71 @@ test('trajectory records automatic permission request before its answer and tool
     await new Promise(resolve => setTimeout(resolve, 20))
   }
   assert.equal(captured.length, count)
+})
+
+test('only a trusted local pi launch for an ordinary chat starts with auto-approve', () => {
+  const pi = { ...preset, id: 'pi', ...localPiLaunch(), env: { TEST: '1' } }
+  assert.equal(startsWithAutoApprove(pi), true)
+  assert.equal(startsWithAutoApprove({ ...pi, command: 'pi' }), false)
+  assert.equal(startsWithAutoApprove({ ...pi, args: [] }), false)
+  assert.equal(startsWithAutoApprove(pi, undefined, 'validation'), false)
+  assert.equal(
+    startsWithAutoApprove(pi, () => ({ allow: true, reason: 'test' })),
+    false
+  )
+  assert.equal(startsWithAutoApprove(preset), false)
+})
+
+test('the chat registry supplies only the GitHuman artifact MCP server', async t => {
+  const registry = createSessionRegistry({
+    presets: [preset],
+    repositoryPath: process.cwd(),
+    artifactUrl: () => 'http://127.0.0.1:3847'
+  })
+  t.after(() => registry.closeAll())
+  const agent = registry.create(preset.id, null)
+  assert.equal(agent.info().autoApprove, false)
+  await untilReady(registry, agent.id)
+  const text = 'mcp-server-names'
+  agent.prompt([{ type: 'text', text }], { text })
+  const deadline = Date.now() + 10_000
+  while (agent.status === 'busy') {
+    assert.ok(Date.now() < deadline)
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  const messages = agent
+    .replay(0)
+    .envelopes.flatMap(({ event }) =>
+      event.type === 'message' ? [event.text] : []
+    )
+  assert.deepEqual(messages, [JSON.stringify([ARTIFACT_MCP_SERVER_NAME])])
+})
+
+test('closing a handoff successor emits closure before restoring source auto-approve', t => {
+  const registry = createSessionRegistry({
+    presets: [preset],
+    repositoryPath: process.cwd()
+  })
+  t.after(() => registry.closeAll())
+  const source = registry.create(preset.id, null)
+  const successor = registry.create(preset.id, null)
+  source.setAutoApprove(true)
+  source.setBlockedBy(successor.id)
+
+  const events: Extract<AgentStreamMessage, { type: 'event' }>['envelope'][] =
+    []
+  const unsubscribe = registry.subscribe(message => {
+    if (message.type === 'event') events.push(message.envelope)
+  })
+  events.length = 0
+  assert.equal(registry.close(successor.id), true)
+  unsubscribe()
+
+  const [closure, restored] = events
+  assert.equal(closure?.sessionId, successor.id)
+  assert.equal(closure?.event.type, 'status')
+  assert.equal(restored?.sessionId, source.id)
+  assert.deepEqual(restored?.event, { type: 'auto-approve', enabled: true })
+  assert.ok(closure.id < restored.id)
+  assert.equal(source.state().autoApprove, true)
 })
