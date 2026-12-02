@@ -168,7 +168,12 @@ test('init: agents off (404) → disabled, no error, no stream', async () => {
 
 test('init: registers every running chat, activates the remembered one, and opens one stream for all of them', async () => {
   storage.set('githuman.agent.activeChat', 's2')
-  const store = await storeWith(session('s1'), session('s2'), session('s3'))
+  const store = await storeWith(
+    session('s1'),
+    session('s2', { autoApprove: true }),
+    session('s3')
+  )
+  assert.equal(chatState(store, 's2').autoApprove, true)
 
   assert.deepEqual(store.order, ['s1', 's2', 's3'])
   assert.equal(store.activeId, 's2')
