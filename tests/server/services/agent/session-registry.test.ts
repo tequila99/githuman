@@ -31,6 +31,14 @@ async function untilReady(
   }
 }
 
+async function untilIdle(session: { status: string }) {
+  const deadline = Date.now() + 10_000
+  while (session.status === 'busy') {
+    assert.ok(Date.now() < deadline, 'turn did not finish')
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+}
+
 test('a subscriber that fell behind the buffer is told about the gap, then gets what is left in order', async t => {
   const registry = createSessionRegistry({
     presets: [preset],
@@ -282,11 +290,7 @@ test('the chat registry supplies only the GitHuman artifact MCP server', async t
   await untilReady(registry, agent.id)
   const text = 'mcp-server-names'
   agent.prompt([{ type: 'text', text }], { text })
-  const deadline = Date.now() + 10_000
-  while (agent.status === 'busy') {
-    assert.ok(Date.now() < deadline)
-    await new Promise(resolve => setTimeout(resolve, 20))
-  }
+  await untilIdle(agent)
   const messages = agent
     .replay(0)
     .envelopes.flatMap(({ event }) =>

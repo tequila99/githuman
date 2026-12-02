@@ -259,7 +259,10 @@ export class AgentSession {
         this.#status !== 'closed' &&
         !this.#options.permissionPolicy
       ) {
-        this.#applyAutoApprove(true)
+        // Do not resolve the queue: those requests may be stale, and the
+        // user did not see them in the source context.
+        this.#autoApprove = true
+        this.#emit({ type: 'auto-approve', enabled: true })
       }
     }
     this.#options.onAccessChanged?.()

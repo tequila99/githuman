@@ -245,6 +245,29 @@ test('initial auto-approve grants allow_once until the user switches it off', as
   await until(() => agent.status === 'ready')
 })
 
+test('handoff restore keeps queued permissions unanswered', async t => {
+  const agent = session(undefined, true)
+  t.after(() => agent.close())
+  await agent.start()
+  // Without an allow option, auto-approve leaves the request queued.
+  const queued = {
+    ...request,
+    options: request.options.filter(option => option.kind === 'reject_once')
+  }
+  const text = JSON.stringify({ requests: [queued] })
+  agent.prompt([{ type: 'text', text }], { text })
+  await until(() => agent.state().permissions.length === 1)
+  agent.setBlockedBy('successor')
+  agent.setBlockedBy(undefined)
+  assert.equal(agent.state().autoApprove, true)
+  assert.equal(agent.state().permissions.length, 1)
+  assert.equal(
+    agent.answerPermission(agent.state().permissions[0].requestId, 'no'),
+    true
+  )
+  await until(() => agent.status === 'ready')
+})
+
 test('handoff restores the previous auto-approve setting only for an open source', () => {
   for (const [initial, closed] of [
     [true, false],
