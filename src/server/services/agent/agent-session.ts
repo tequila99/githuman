@@ -781,7 +781,11 @@ export class AgentSession {
   async #closeAfterGrace(): Promise<void> {
     await delay(EXIT_GRACE_MS, undefined, { ref: false })
     if (!this.#isClosed() && this.#error === null) {
-      this.#error = 'Agent closed the connection'
+      // A bridge can write its failure reason and exit after the grace time.
+      const tail = this.#redact(this.#stderrTail.trim())
+      this.#error =
+        'Agent closed the connection' +
+        (tail === '' ? '' : `: ${tail.slice(-400)}`)
       this.#emit({ type: 'error', message: this.#error })
     }
     this.#markClosed()

@@ -10,8 +10,11 @@ export function runPiAcp(argv: string[]): void {
   if (profile !== 'chat' && profile !== 'validator') {
     throw new Error('Invalid trusted pi launch profile')
   }
-  const agent = createPiAgent(profile)
-  agent.connect(
+  const agent = createPiAgent(profile, error => {
+    process.stderr.write(error.message + '\n')
+    process.exitCode = 1
+  })
+  const connection = agent.connect(
     acp.ndJsonStream(
       Writable.toWeb(process.stdout),
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node and DOM streams have equivalent runtime contracts.
@@ -21,6 +24,11 @@ export function runPiAcp(argv: string[]): void {
   const shutdown = () => {
     agent.close()
   }
+  void connection.closed.finally(() => {
+    shutdown()
+    // Release the open parent pipe so a failed bridge can exit.
+    process.stdin.destroy()
+  })
   process.once('SIGTERM', shutdown)
   process.once('SIGINT', shutdown)
 }

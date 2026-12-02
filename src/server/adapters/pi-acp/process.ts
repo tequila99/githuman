@@ -31,7 +31,7 @@ export class PiProcess {
   #ready = false
   onControl: (frame: ControlFrame) => void = () => {}
   onEvent: (event: Record<string, unknown>) => void = () => {}
-  onFailure: () => void = () => {}
+  onFailure: (error?: Error) => void = () => {}
 
   async start(
     cwd: string,
@@ -158,14 +158,15 @@ export class PiProcess {
     }
     const id = randomUUID()
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => {
-          this.#pending.delete(id)
-          reject(new Error('Pi RPC deadline exceeded'))
-          this.fail()
-        },
-        type === 'prompt' ? 300000 : BRIDGE_TIMEOUT_MS
-      )
+      // PiSession owns the inactivity deadline while a prompt runs.
+      const timer =
+        type === 'prompt'
+          ? undefined
+          : setTimeout(() => {
+              this.#pending.delete(id)
+              reject(new Error('Pi RPC deadline exceeded'))
+              this.fail()
+            }, BRIDGE_TIMEOUT_MS)
       this.#pending.set(id, {
         resolve: value => {
           clearTimeout(timer)
@@ -216,7 +217,8 @@ export class PiProcess {
   private fail(reason?: string): void {
     if (this.#closed) return
     this.close(reason)
-    this.onFailure()
+    // A specific reason must reach the chat error, not the generic bridge text.
+    this.onFailure(reason === undefined ? undefined : new Error(reason))
   }
 
   close(reason = 'Pi bridge process or control channel closed'): void {
