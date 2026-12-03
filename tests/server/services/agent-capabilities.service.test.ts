@@ -235,3 +235,97 @@ test('a running session feeds the cache without a refresh', async t => {
   )
   assert.equal(models[1]?.levels, null)
 })
+
+test('a probe processes more than sixty fast models', async t => {
+  const { service } = setup(t)
+  const models = Array.from({ length: 125 }, (_, i) => `m${i}`)
+  let current = models[0]
+  const switched: string[] = []
+  let closed = false
+  service.attach({
+    presets: () => [
+      { id: 'fake', title: 'Fake', available: true, autoApprovesEdits: false }
+    ],
+    openProbe: async () => ({
+      config: () => [
+        select('model', 'model', current, models),
+        select('effort', 'thought_level', 'high', ['high'])
+      ],
+      setConfig: async (_id, value) => {
+        switched.push(value)
+        current = value
+      },
+      close: () => {
+        closed = true
+      }
+    })
+  })
+  const result = await service.refresh('fake')
+  assert.equal(switched.length, 124)
+  assert.equal(result.models.length, 125)
+  assert.ok(result.models.every(model => model.levels?.[0]?.value === 'high'))
+  assert.equal(closed, true)
+})
+
+test('the time budget leaves unvisited levels unchanged or unknown', async t => {
+  let now = 0
+  const { service } = setup(t, {}, () => new Date(now))
+  const models = ['current', 'slow', 'known', 'unknown']
+  service.record('fake', [
+    select('model', 'model', 'known', models),
+    select('effort', 'thought_level', 'old', ['old'])
+  ])
+  let current = 'current'
+  const switched: string[] = []
+  service.attach({
+    presets: () => [
+      { id: 'fake', title: 'Fake', available: true, autoApprovesEdits: false }
+    ],
+    openProbe: async () => ({
+      config: () => [
+        select('model', 'model', current, models),
+        select('effort', 'thought_level', 'new', ['new'])
+      ],
+      setConfig: async (_id, value) => {
+        switched.push(value)
+        current = value
+        now += 60_001
+      },
+      close: () => {}
+    })
+  })
+  const result = await service.refresh('fake')
+  assert.deepEqual(switched, ['slow'])
+  assert.deepEqual(
+    result.models.map(model => model.levels?.map(item => item.value) ?? null),
+    [['new'], ['new'], ['old'], null]
+  )
+})
+
+test('a hung probe is closed after budget and grace; late answers cannot write cache', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { service } = setup(t)
+  const pending = Promise.withResolvers<void>()
+  let closed = false
+  service.attach({
+    presets: () => [
+      { id: 'fake', title: 'Fake', available: true, autoApprovesEdits: false }
+    ],
+    openProbe: async () => ({
+      config: () => [select('model', 'model', 'm1', ['m1', 'm2'])],
+      setConfig: () => pending.promise,
+      close: () => {
+        closed = true
+      }
+    })
+  })
+  const refresh = service.refresh('fake')
+  const rejected = assert.rejects(refresh, /did not answer in time/)
+  await Promise.resolve()
+  t.mock.timers.tick(75_001)
+  await rejected
+  assert.equal(closed, true)
+  pending.resolve()
+  await Promise.resolve()
+  assert.deepEqual(service.get('fake').models, [])
+})

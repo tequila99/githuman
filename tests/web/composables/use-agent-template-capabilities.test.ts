@@ -22,7 +22,7 @@ const renderer = createRenderer<object, object>({
   nextSibling: () => null
 })
 
-function mount(t: TestContext) {
+function mount(t: TestContext, template = ref<AgentTemplate | null>(null)) {
   setActivePinia(createPinia())
   const store = useAgentCapabilitiesStore()
   t.mock.method(store, 'load', async () => {})
@@ -36,7 +36,7 @@ function mount(t: TestContext) {
       setup() {
         state = useAgentTemplateCapabilities(
           open,
-          ref<AgentTemplate | null>(null),
+          template,
           preset,
           model,
           level
@@ -114,4 +114,117 @@ test('model changes use their own levels and reopening shows the full catalog', 
   open.value = true
   await nextTick()
   assert.equal(state.modelChoices.value.length, 2)
+})
+
+test('no levels, unknown levels and required levels remain distinct through model changes', async t => {
+  const { state, store, model, level } = mount(t)
+  store.entries.set('a', {
+    loading: false,
+    refreshing: false,
+    error: null,
+    data: {
+      presetId: 'a',
+      updatedAt: null,
+      models: [
+        { value: 'none', name: 'None', levels: [] },
+        { value: 'unknown', name: 'Unknown', levels: null },
+        {
+          value: 'required',
+          name: 'Required',
+          levels: [{ value: 'high', name: 'High' }]
+        }
+      ]
+    }
+  })
+  state.onModelChange('none')
+  assert.equal(model.value, 'none')
+  assert.equal(level.value, null)
+  assert.equal(state.launchValid.value, true)
+  assert.equal(state.levels.value.state, 'none')
+  state.onModelChange('unknown')
+  assert.equal(state.levels.value.state, 'unknown')
+  assert.equal(level.value, 'high')
+  level.value = null
+  assert.equal(state.launchValid.value, false)
+  state.onModelChange('required')
+  assert.equal(level.value, 'high')
+  assert.equal(state.launchValid.value, true)
+  state.onModelChange(null)
+  assert.equal(level.value, null)
+  assert.equal(state.launchValid.value, false)
+})
+
+test('an edited no-level template waits for known capabilities and survives reopening', async t => {
+  const template = ref<AgentTemplate | null>({
+    id: 'saved',
+    revision: 1,
+    name: 'Saved',
+    presetId: 'a',
+    modelId: 'a-model',
+    level: null,
+    roles: [],
+    isDefaultValidator: false,
+    createdAt: '',
+    updatedAt: ''
+  })
+  const { state, store, level, open } = mount(t, template)
+  level.value = null
+  assert.equal(state.launchValid.value, false)
+  store.entries.set('a', {
+    loading: false,
+    refreshing: false,
+    error: null,
+    data: {
+      presetId: 'a',
+      updatedAt: null,
+      models: [{ value: 'a-model', name: 'A', levels: [] }]
+    }
+  })
+  assert.equal(state.launchValid.value, true)
+  open.value = false
+  await nextTick()
+  level.value = 'old'
+  open.value = true
+  await nextTick()
+  assert.equal(level.value, null)
+  assert.equal(state.launchValid.value, true)
+})
+
+test('a saved level belongs only to its saved model', async t => {
+  const template = ref<AgentTemplate | null>({
+    id: 'saved',
+    revision: 1,
+    name: 'Saved',
+    presetId: 'a',
+    modelId: 'a-model',
+    level: 'high',
+    roles: [],
+    isDefaultValidator: false,
+    createdAt: '',
+    updatedAt: ''
+  })
+  const { state, store, level } = mount(t, template)
+  store.entries.set('a', {
+    loading: false,
+    refreshing: false,
+    error: null,
+    data: {
+      presetId: 'a',
+      updatedAt: null,
+      models: [
+        {
+          value: 'a-model',
+          name: 'A',
+          levels: [{ value: 'high', name: 'High' }]
+        },
+        { value: 'b-model', name: 'B', levels: [{ value: 'low', name: 'Low' }] }
+      ]
+    }
+  })
+  state.onModelChange('b-model')
+  assert.equal(level.value, 'low')
+  assert.deepEqual(
+    state.levels.value.options.map(option => option.value),
+    ['low']
+  )
 })

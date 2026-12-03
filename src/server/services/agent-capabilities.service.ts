@@ -21,8 +21,6 @@ import { AgentSessionError, UnknownAgentPresetError } from '../errors/agents.ts'
 const PROBE_BUDGET_MS = 60_000
 // Extra time after the budget for the last switch to answer, before the refresh stops.
 const PROBE_GRACE_MS = 15_000
-// A refresh reads the levels of at most this many models.
-const MAX_PROBE_MODELS = 60
 
 interface CapabilityRow {
   payload_json: string
@@ -180,11 +178,12 @@ export class AgentCapabilitiesService {
     const known = new Map(
       this.#read(presetId).models.map(item => [item.value, item.levels])
     )
+    const models = choices(model)
     // The current model goes first: its levels need no switch.
     const ordered = [
-      ...choices(model).filter(item => item.value === model.currentValue),
-      ...choices(model).filter(item => item.value !== model.currentValue)
-    ].slice(0, MAX_PROBE_MODELS)
+      ...models.filter(item => item.value === model.currentValue),
+      ...models.filter(item => item.value !== model.currentValue)
+    ]
     const deadline = this.#now().getTime() + PROBE_BUDGET_MS
     const found = new Map<string, AgentModelCapability['levels']>()
     for (const item of ordered) {
@@ -194,9 +193,7 @@ export class AgentCapabilitiesService {
       }
       try {
         if (item.value !== model.currentValue) {
-          if (this.#now().getTime() > deadline) {
-            continue
-          }
+          if (this.#now().getTime() > deadline) break
           await probe.setConfig(model.id, item.value)
         }
         const level = setting(probe.config(), AGENT_LEVEL_CATEGORY)
@@ -212,7 +209,7 @@ export class AgentCapabilitiesService {
     }
     this.#write(
       presetId,
-      choices(model).map(item => ({
+      models.map(item => ({
         ...item,
         levels: found.get(item.value) ?? known.get(item.value) ?? null
       }))

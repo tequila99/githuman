@@ -1,3 +1,13 @@
+import {
+  createOpencodeValidatorProfile,
+  supportsOpencodeValidator,
+  OPENCODE_VALIDATOR_MIN_VERSION
+} from '../../adapters/opencode/profile.ts'
+import {
+  trustedLaunchKind,
+  type TrustedLaunchKind
+} from '../../adapters/agents/trusted-launch.ts'
+import { isOpencodeLaunch } from '../../adapters/opencode/launch.ts'
 import { JournalEventBuffer } from './journal-event.ts'
 import type { BusMessage } from '../../../shared/bus/types.ts'
 import { journalProvenance } from '../../../shared/task-journal/provenance.ts'
@@ -6,7 +16,6 @@ import type {
   JournalProvenance
 } from '../../../shared/task-journal/types.ts'
 import { truncateUtf8Text } from '../../utils/text.ts'
-import { isLocalPiLaunch } from '../../adapters/pi-acp/launch.ts'
 import { isRecord } from '../../../shared/utils/guards.ts'
 import type {
   TurnTaskContext,
@@ -75,6 +84,11 @@ const EXIT_GRACE_MS = 500
 // Bound pending tool context retained only for server permission policies.
 const MAX_PERMISSION_TOOL_CALLS = 64
 
+// Bound best-effort deletion without delaying public session closure.
+const SESSION_DELETE_TIMEOUT_MS = 2_000
+// Stop an owned process even when it ignores graceful termination.
+const AGENT_TERMINATE_TIMEOUT_MS = 1_000
+
 export type AgentEventListener = (envelope: AgentChatEnvelope) => void
 
 function launchError(
@@ -109,13 +123,15 @@ export interface AgentSessionOptions {
   onAccessChanged?: () => void
   onJournalError?: (error: unknown) => void
   preset: AgentPreset
+  /** Remove service sessions from agent history when supported. */
+  deleteOnClose?: boolean
   /** Immutable server policy; takes precedence over the user auto-approve switch. */
   permissionPolicy?: AgentPermissionPolicy
   /** Server-owned initial setting, ignored when a permission policy is present. */
   autoApprove?: boolean
   /**
-   * Model and level that the server applies before `ready` (ADR 0136). The
-   * session closes when the agent does not confirm both; there is no default.
+   * Model and optional level applied before `ready`. A null level requires a model
+   * without levels. The agent must confirm the selection; there is no default.
    */
   launch?: AgentLaunch
   /** What the chat is called in the UI. */
@@ -164,6 +180,10 @@ export class AgentSession {
   readonly id = randomUUID()
   /** Binary attachments of this session's prompts (see context-builder); removed on close. */
   readonly attachmentDir = join(tmpdir(), 'githuman-agent', this.id)
+  readonly trustedLaunchKind: TrustedLaunchKind | undefined
+  readonly #opencodeValidatorProfile:
+    | ReturnType<typeof createOpencodeValidatorProfile>
+    | undefined
   readonly presetId: string
   readonly name: string
   readonly reviewId: string | null
@@ -179,6 +199,7 @@ export class AgentSession {
   #permissionToolCalls = new Map<string, acp.ToolCallUpdate>()
   #child: ChildProcess | undefined
   #connection: acp.ClientConnection | undefined
+  #supportsDelete = false
   #acpSessionId: string | undefined
   #embeddedContext = false
   #image = false
@@ -209,6 +230,11 @@ export class AgentSession {
 
   constructor(options: AgentSessionOptions) {
     this.#options = options
+    this.trustedLaunchKind = trustedLaunchKind(options.preset)
+    this.#opencodeValidatorProfile =
+      options.kind === 'validation' && this.trustedLaunchKind === 'opencode'
+        ? createOpencodeValidatorProfile()
+        : undefined
     this.#autoApprove =
       options.autoApprove === true && !options.permissionPolicy
     this.presetId = options.preset.id
@@ -457,6 +483,7 @@ export class AgentSession {
    * `error` event, so the UI can show it on the chat's tab.
    */
   async start(): Promise<void> {
+    if (this.#closing) return
     try {
       await this.#start()
     } catch (error) {
@@ -472,8 +499,21 @@ export class AgentSession {
 
   async #start(): Promise<void> {
     const { preset, cwd } = this.#options
-    const localPi = isLocalPiLaunch(preset)
-    if (preset.id === 'pi' && this.kind === 'validation' && !localPi) {
+    const localPi = this.trustedLaunchKind === 'pi'
+    if (
+      this.kind === 'validation' &&
+      isOpencodeLaunch(preset) &&
+      this.trustedLaunchKind !== 'opencode'
+    ) {
+      throw new AgentSessionError(
+        'OpenCode validation requires the trusted local OpenCode launcher. The configured command is available for chat only.'
+      )
+    }
+    if (
+      preset.id === 'pi' &&
+      this.kind === 'validation' &&
+      this.trustedLaunchKind === undefined
+    ) {
       throw new AgentSessionError(
         'Pi validation requires the trusted local GitHuman pi launcher. The configured command is available for chat only.'
       )
@@ -489,7 +529,8 @@ export class AgentSession {
               GITHUMAN_PI_PROFILE:
                 this.kind === 'validation' ? 'validator' : 'chat'
             }
-          : {})
+          : {}),
+        ...this.#opencodeValidatorProfile?.env
       }
     })
     this.#child = child
@@ -531,14 +572,14 @@ export class AgentSession {
     timedOut.catch(() => {})
 
     try {
-      await Promise.race([this.#handshake(child), died, timedOut])
+      await Promise.race([this.#handshake(child, localPi), died, timedOut])
     } finally {
       timer.abort()
     }
-    this.#setStatus('ready')
+    if (!this.#closing) this.#setStatus('ready')
   }
 
-  async #handshake(child: ChildProcess): Promise<void> {
+  async #handshake(child: ChildProcess, localPi: boolean): Promise<void> {
     if (child.stdin === null || child.stdout === null) {
       throw new AgentSessionError('Agent process has no stdio')
     }
@@ -566,6 +607,19 @@ export class AgentSession {
       protocolVersion: acp.PROTOCOL_VERSION,
       clientCapabilities: {}
     })
+    if (this.#closing) return
+    this.#supportsDelete = Boolean(
+      init.agentCapabilities?.sessionCapabilities?.delete
+    )
+    if (
+      this.#opencodeValidatorProfile &&
+      (init.agentInfo?.name !== 'OpenCode' ||
+        !supportsOpencodeValidator(init.agentInfo.version))
+    ) {
+      throw new AgentSessionError(
+        `Unsupported OpenCode runtime for validation: version ${OPENCODE_VALIDATOR_MIN_VERSION} or later is required.`
+      )
+    }
     const prompt = init.agentCapabilities?.promptCapabilities
     this.#embeddedContext = prompt?.embeddedContext === true
     this.#image = prompt?.image === true
@@ -591,7 +645,9 @@ export class AgentSession {
         mcpServers
       }
     )
-    if (isLocalPiLaunch(this.#options.preset)) {
+    this.#acpSessionId = created.sessionId
+    if (this.#closing) return
+    if (localPi) {
       const ack = created['_meta']?.githumanBridge
       if (
         !isRecord(ack) ||
@@ -604,8 +660,8 @@ export class AgentSession {
         )
       }
     }
-    this.#acpSessionId = created.sessionId
     this.#setConfig(mapConfigOptions(created.configOptions))
+    if (this.#closing) return
     const { launch } = this.#options
     if (launch) {
       await this.#applyLaunch(connection, created.sessionId, launch)
@@ -648,8 +704,23 @@ export class AgentSession {
         launch.modelId
       )
     }
+    if (this.#closing) return
     // The list of levels can depend on the model, so it is read again.
     const level = this.#setting(AGENT_LEVEL_CATEGORY)
+    if (launch.level === null) {
+      if (
+        this.#setting(AGENT_MODEL_CATEGORY)?.currentValue !== launch.modelId
+      ) {
+        throw launchError('mismatch', 'the agent did not confirm the model.')
+      }
+      if (level?.options?.length) {
+        throw launchError(
+          'level_required',
+          `the model "${launch.modelId}" lists reasoning levels; the template must choose one.`
+        )
+      }
+      return
+    }
     if (level?.type !== 'select') {
       throw launchError(
         'capability_missing',
@@ -670,6 +741,7 @@ export class AgentSession {
         launch.level
       )
     }
+    if (this.#closing) return
     if (
       this.#setting(AGENT_MODEL_CATEGORY)?.currentValue !== launch.modelId ||
       this.#setting(AGENT_LEVEL_CATEGORY)?.currentValue !== launch.level
@@ -687,6 +759,7 @@ export class AgentSession {
     configId: string,
     value: string
   ): Promise<void> {
+    if (this.#closing) return
     try {
       const response = await connection.agent.request(
         acp.methods.agent.session.setConfigOption,
@@ -702,7 +775,21 @@ export class AgentSession {
     }
   }
 
+  #confirmValidatorProfile(options: AgentConfigOption[]): boolean {
+    const profile = this.#opencodeValidatorProfile
+    if (!profile) return true
+    const mode = options.find(
+      option => option.category === 'mode' || option.id === 'mode'
+    )
+    if (mode?.currentValue === profile.agentName) return true
+    this.#error = 'OpenCode did not confirm the validator profile.'
+    this.#emit({ type: 'error', message: this.#error })
+    this.close()
+    return false
+  }
+
   #setConfig(options: AgentConfigOption[]): void {
+    if (this.#closing || !this.#confirmValidatorProfile(options)) return
     this.#config = options
     this.#emit({ type: 'config', options })
   }
@@ -744,6 +831,9 @@ export class AgentSession {
           : { sessionId, configId, value }
       )
       this.#setConfig(mapConfigOptions(response.configOptions))
+      if (this.#opencodeValidatorProfile && this.#closing && this.#error) {
+        throw new AgentSessionError(this.#error)
+      }
     } catch (error) {
       throw new AgentSessionError(this.#redact(errorMessage(error)), {
         cause: error
@@ -1181,6 +1271,7 @@ export class AgentSession {
   }
 
   #onUpdate(update: Parameters<typeof mapSessionUpdate>[0]): void {
+    if (this.#closing) return
     // Agents may speak outside a turn — pi greets with its version and skill
     // list right after session/new. That is noise in a chat transcript.
     if (
@@ -1361,16 +1452,56 @@ export class AgentSession {
     }
   }
 
+  #stopProcess(): void {
+    this.#connection?.close()
+    const child = this.#child
+    if (!child || child.exitCode !== null || child.signalCode !== null) return
+    child.kill()
+    const timer = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL')
+      }
+    }, AGENT_TERMINATE_TIMEOUT_MS)
+    timer.unref()
+    child.once('exit', () => clearTimeout(timer))
+  }
+
+  async #deleteSession(
+    connection: acp.ClientConnection,
+    sessionId: string
+  ): Promise<void> {
+    const timer = new AbortController()
+    try {
+      await Promise.race([
+        connection.agent.request(acp.methods.agent.session.delete, {
+          sessionId
+        }),
+        delay(SESSION_DELETE_TIMEOUT_MS, undefined, {
+          signal: timer.signal,
+          ref: false
+        })
+      ])
+    } catch {
+      // Deletion must not prevent process cleanup.
+    } finally {
+      timer.abort()
+      this.#stopProcess()
+    }
+  }
+
   close(): void {
+    if (this.#closing) return
     this.#closing = true
     this.#markClosed()
-    this.#connection?.close()
     if (
-      this.#child &&
-      this.#child.exitCode === null &&
-      this.#child.signalCode === null
+      this.#options.deleteOnClose &&
+      this.#supportsDelete &&
+      this.#connection &&
+      this.#acpSessionId
     ) {
-      this.#child.kill()
+      void this.#deleteSession(this.#connection, this.#acpSessionId)
+    } else {
+      this.#stopProcess()
     }
   }
 }

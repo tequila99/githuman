@@ -230,7 +230,7 @@ export class AgentTemplateService {
   #values(input: CreateAgentTemplateRequest): AgentTemplateValues {
     const name = normalizeTemplateName(input.name)
     const modelId = input.modelId.trim()
-    const level = input.level.trim()
+    const level = input.level === null ? null : input.level.trim()
     // Count characters, not UTF-16 units: an emoji is one character.
     const nameLength = Array.from(name).length
     if (nameLength === 0 || nameLength > AGENT_TEMPLATE_NAME_MAX) {
@@ -243,7 +243,10 @@ export class AgentTemplateService {
         `The model must have 1 to ${AGENT_TEMPLATE_MODEL_MAX} characters.`
       )
     }
-    if (level.length === 0 || level.length > AGENT_TEMPLATE_LEVEL_MAX) {
+    if (
+      level !== null &&
+      (level.length === 0 || level.length > AGENT_TEMPLATE_LEVEL_MAX)
+    ) {
       throw new AgentTemplateInputError(
         `The level must have 1 to ${AGENT_TEMPLATE_LEVEL_MAX} characters.`
       )

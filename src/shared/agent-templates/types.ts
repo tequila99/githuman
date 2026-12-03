@@ -18,7 +18,7 @@ export interface AgentLaunch {
   templateRevision: number
   presetId: string
   modelId: string
-  level: string
+  level: string | null
 }
 
 /** How a client picks the agent of a start: a preset, or a template with the revision it saw. */

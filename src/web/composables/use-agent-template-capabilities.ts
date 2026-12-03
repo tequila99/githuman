@@ -34,12 +34,11 @@ export function useAgentTemplateCapabilities(
   )
   const models = computed(() => state.value?.data?.models ?? [])
   const notListed = (value: string) => t('agent.templates.notListed', { value })
-  // The saved model stays visible only for the agent that it was saved for.
-  const savedModel = computed(() =>
-    template.value?.presetId === presetId.value
-      ? template.value?.modelId
-      : undefined
+  // Saved choices belong only to the preset of their template.
+  const savedTemplate = computed(() =>
+    template.value?.presetId === presetId.value ? template.value : null
   )
+  const savedModel = computed(() => savedTemplate.value?.modelId)
   const allModelOptions = computed(() =>
     modelOptions(models.value, savedModel.value, notListed)
   )
@@ -47,15 +46,33 @@ export function useAgentTemplateCapabilities(
     levelOptions(
       models.value,
       modelId.value,
-      template.value?.presetId === presetId.value
-        ? template.value?.level
+      savedTemplate.value?.modelId === modelId.value
+        ? savedTemplate.value.level
         : undefined,
       notListed
     )
   )
+  const launchValid = computed(
+    () =>
+      modelId.value !== null &&
+      (levels.value.state === 'none'
+        ? level.value === null
+        : level.value !== null && level.value !== '')
+  )
+  // Cached settings may arrive after the draft is opened.
+  watch(
+    [levels, open],
+    ([value, isOpen]) => {
+      if (isOpen && value.state === 'none') level.value = null
+    },
+    { immediate: true, flush: 'sync' }
+  )
   /** Picks a level that the chosen model offers, keeping the wanted one when it is listed. */
   function fitLevel(wanted: string | null) {
-    level.value = pickLevel(levels.value.options, wanted ?? '') || null
+    level.value =
+      modelId.value === null
+        ? null
+        : pickLevel(levels.value.options, wanted ?? '') || null
   }
 
   // A new opening invalidates answers from an earlier form.
@@ -111,6 +128,7 @@ export function useAgentTemplateCapabilities(
     models,
     modelChoices: allModelOptions,
     levels,
+    launchValid,
     onPresetChange,
     onModelChange,
     loadModels

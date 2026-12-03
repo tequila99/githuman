@@ -1,5 +1,8 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
 import type { FastifyInstance } from 'fastify'
+import type { TSchema } from '@sinclair/typebox'
+import { Value } from '@sinclair/typebox/value'
+import { AgentTemplateInputError } from '../errors/agents.ts'
 import {
   AgentTemplateListSchema,
   AgentTemplateParams,
@@ -31,6 +34,14 @@ const TEMPLATE_ERROR_RESPONSES = {
     ...ApiErrorSchema,
     description: 'Host or Origin of the request is not local.'
   }
+}
+
+// Keep explicit null distinct from empty strings and other coerced scalar values.
+function validateTemplateInput(schema: TSchema) {
+  return (data: unknown) =>
+    Value.Check(schema, data)
+      ? { value: data }
+      : { error: new AgentTemplateInputError('Invalid launch template input.') }
 }
 
 export interface AgentTemplateRoutesOptions {
@@ -66,6 +77,7 @@ export async function agentTemplateRoutes(
   typedApp.post(
     '/api/agent/templates',
     {
+      validatorCompiler: () => validateTemplateInput(CreateAgentTemplateBody),
       schema: {
         tags: TAGS,
         summary: 'Create a launch template',
@@ -85,6 +97,10 @@ export async function agentTemplateRoutes(
   typedApp.put(
     '/api/agent/templates/:id',
     {
+      validatorCompiler: ({ httpPart }) =>
+        validateTemplateInput(
+          httpPart === 'params' ? AgentTemplateParams : UpdateAgentTemplateBody
+        ),
       schema: {
         tags: TAGS,
         summary: 'Change a launch template',

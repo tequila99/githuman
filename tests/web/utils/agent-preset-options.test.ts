@@ -20,6 +20,14 @@ test('an unavailable agent stays selectable when it is kept', () => {
 
 test('the caption falls back to the preset id', () => {
   const template = { presetId: 'x', modelId: 'm', level: 'high' }
-  assert.equal(templateCaption('X', template), 'X · m · high')
-  assert.equal(templateCaption(undefined, template), 'x · m · high')
+  assert.equal(templateCaption('X', template, 'No level'), 'X · m · high')
+  assert.equal(templateCaption(undefined, template, 'No level'), 'x · m · high')
+})
+
+test('a null level uses the localized caption in all template pickers', () => {
+  const template = { presetId: 'x', modelId: 'm', level: null }
+  assert.equal(
+    templateCaption('X', template, 'Без уровня'),
+    'X · m · Без уровня'
+  )
 })

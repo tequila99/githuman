@@ -278,6 +278,7 @@ export function createSessionRegistry(options: {
         onJournalError: options.onJournalError,
         onAccessChanged: () => broadcast({ type: 'sessions' }),
         permissionPolicy,
+        deleteOnClose: kind === 'validation',
         autoApprove: startsWithAutoApprove(preset, permissionPolicy, kind),
         mcpServers,
         // Open chats are told apart by name: a taken one gets "(1)", "(2)", …
@@ -347,6 +348,7 @@ export function createSessionRegistry(options: {
       const session = new AgentSession({
         preset,
         name: preset.title,
+        deleteOnClose: true,
         cwd: options.repositoryPath
       })
       probes.add(session)

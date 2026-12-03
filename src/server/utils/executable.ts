@@ -1,28 +1,30 @@
-import { accessSync, constants } from 'node:fs'
-import { delimiter, isAbsolute, join } from 'node:path'
+import { accessSync, constants, statSync } from 'node:fs'
+import { delimiter, isAbsolute, resolve } from 'node:path'
+
+export function resolveOnPath(
+  binary: string,
+  pathEnv: string | undefined = process.env.PATH
+): string | undefined {
+  const candidates = isAbsolute(binary)
+    ? [binary]
+    : (pathEnv ?? '')
+        .split(delimiter)
+        .filter(Boolean)
+        .map(dir => resolve(dir, binary))
+  for (const candidate of candidates) {
+    try {
+      accessSync(candidate, constants.X_OK)
+      if (statSync(candidate).isFile()) return candidate
+    } catch {
+      // Continue when a candidate is missing or cannot be executed.
+    }
+  }
+  return undefined
+}
 
 export function isOnPath(
   binary: string,
   pathEnv: string | undefined = process.env.PATH
 ): boolean {
-  if (isAbsolute(binary)) {
-    try {
-      accessSync(binary, constants.X_OK)
-      return true
-    } catch {
-      return false
-    }
-  }
-  for (const dir of (pathEnv ?? '').split(delimiter)) {
-    if (dir === '') {
-      continue
-    }
-    try {
-      accessSync(join(dir, binary), constants.X_OK)
-      return true
-    } catch {
-      // not in this directory
-    }
-  }
-  return false
+  return resolveOnPath(binary, pathEnv) !== undefined
 }

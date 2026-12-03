@@ -1,3 +1,4 @@
+import type { TrustedLaunchKind } from '../adapters/agents/trusted-launch.ts'
 import type { AgentChatEvent } from '../../shared/agents/types.ts'
 import type { AgentPermissionPolicy } from './agent/agent-session.ts'
 import { artifactPermissionCall } from '../adapters/agents/artifact-permission.ts'
@@ -231,10 +232,12 @@ export class ArtifactValidationJobsService {
   private permissionPolicy(
     id: string,
     sessionId: () => string,
-    presetId: string
+    presetId: string,
+    trustedKind: () => TrustedLaunchKind | undefined
   ): AgentPermissionPolicy {
-    const decide: AgentPermissionPolicy = (request, previous) => {
-      const call = artifactPermissionCall(request, previous, presetId)
+    const decide = (
+      call: ReturnType<typeof artifactPermissionCall>
+    ): ReturnType<AgentPermissionPolicy> => {
       if (!call || !VALIDATOR_OPERATIONS.has(call.operation)) {
         return {
           allow: false,
@@ -282,9 +285,14 @@ export class ArtifactValidationJobsService {
       return { allow: true, reason: `Artifact validation: ${call.operation}` }
     }
     return (request, previous) => {
-      const decision = decide(request, previous)
+      const call = artifactPermissionCall(
+        request,
+        previous,
+        presetId,
+        trustedKind()
+      )
+      const decision = decide(call)
       if (this.debug) {
-        const call = artifactPermissionCall(request, previous, presetId)
         const input = isRecord(call?.input) ? call.input : undefined
         const key = typeof input?.key === 'string' ? ` key=${input.key}` : ''
         this.trace(
@@ -593,7 +601,12 @@ export class ArtifactValidationJobsService {
         null,
         'Artifact validation',
         deviceId,
-        this.permissionPolicy(id, () => session!.id, presetId),
+        this.permissionPolicy(
+          id,
+          () => session!.id,
+          presetId,
+          () => session?.trustedLaunchKind
+        ),
         'validation',
         launch
       )

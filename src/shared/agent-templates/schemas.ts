@@ -1,3 +1,4 @@
+import { Nullable } from '../utils/schemas.ts'
 import { Type } from '@sinclair/typebox'
 import { UUID_PATTERN_SOURCE } from '../utils/is-uuid.ts'
 import type { AgentTemplateRole } from './constants.ts'
@@ -55,11 +56,14 @@ const fields = {
         'Use this template as the default artifact validator. Omitted on update keeps its current value. Must not contradict roles when both are sent.'
     })
   ),
-  level: Type.String({
-    minLength: 1,
-    maxLength: AGENT_TEMPLATE_LEVEL_MAX,
-    description: 'Reasoning level value that the agent lists for the model.'
-  })
+  level: Nullable(
+    Type.String({
+      minLength: 1,
+      maxLength: AGENT_TEMPLATE_LEVEL_MAX,
+      description:
+        'Reasoning level value, or null to launch a model without levels.'
+    })
+  )
 }
 
 export const AgentTemplateSchema = Type.Object(
@@ -69,7 +73,12 @@ export const AgentTemplateSchema = Type.Object(
     name: Type.String({ description: 'Template name as the user typed it.' }),
     presetId: Type.String({ description: 'Agent preset of the template.' }),
     modelId: Type.String({ description: 'Exact model value.' }),
-    level: Type.String({ description: 'Reasoning level value.' }),
+    level: Nullable(
+      Type.String({
+        description:
+          'Reasoning level value, or null for a model without levels.'
+      })
+    ),
     roles: RolesSchema,
     isDefaultValidator: Type.Boolean({
       description:

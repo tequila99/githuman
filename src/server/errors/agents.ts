@@ -95,6 +95,7 @@ export type AgentLaunchFailure =
   | 'capability_missing'
   | 'model_missing'
   | 'level_missing'
+  | 'level_required'
   | 'mismatch'
   | 'check_failed'
 

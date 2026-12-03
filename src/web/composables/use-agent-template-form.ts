@@ -25,14 +25,12 @@ export function useAgentTemplateForm(
   const busy = ref(false)
   const nameError = ref<string | null>(null)
   const error = ref<string | null>(null)
-  const launchValid = ref(true)
+  const launchValid = ref(false)
   const canSubmit = computed(
     () =>
       name.value.trim() !== '' &&
       presetId.value !== null &&
       modelId.value !== null &&
-      level.value !== null &&
-      level.value !== '' &&
       launchValid.value
   )
   watch(
@@ -60,7 +58,7 @@ export function useAgentTemplateForm(
     const { value: preset } = presetId
     const { value: model } = modelId
     const { value: levelValue } = level
-    if (preset === null || model === null || levelValue === null) return
+    if (preset === null || model === null) return
     busy.value = true
     nameError.value = null
     error.value = null
