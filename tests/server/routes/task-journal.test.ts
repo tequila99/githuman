@@ -256,7 +256,8 @@ test('HTTP session handoff accepts no task, preserves nullable schema and sends 
         title: 'Fake',
         command: process.execPath,
         args: [join(import.meta.dirname, '../fixtures/fake-acp-agent.ts')],
-        autoApprovesEdits: false
+        autoApprovesEdits: false,
+        env: { FAKE_LEVELS: 'low,high' }
       }
     ]
   })
@@ -295,16 +296,39 @@ test('HTTP session handoff accepts no task, preserves nullable schema and sends 
       'ready'
   )
   const storeId = (await app.inject('/api/tasks')).json().storeId as string
-  const captured = await post('/api/session-handoffs/preview', {
+  const templateResponse = await post('/api/agent/templates', {
+    name: 'Handoff launch',
+    presetId: 'fake',
+    modelId: 'm2',
+    level: 'high'
+  })
+  assert.equal(templateResponse.statusCode, 201, templateResponse.body)
+  const template = templateResponse.json<{ id: string; revision: number }>()
+  const input = {
     requestId: randomUUID(),
     storeId,
-    presetId: 'fake',
+    templateId: template.id,
+    templateRevision: template.revision,
     sourceSessionId: source.id,
     sourceAssignmentVersion: 0,
     name: 'HTTP successor'
-  })
+  }
+  const previewPath = '/api/session-handoffs/preview'
+  assert.equal(
+    (await post(previewPath, { ...input, presetId: 'fake' })).statusCode,
+    400
+  )
+  const captured = await post(previewPath, input)
   assert.equal(captured.statusCode, 200, captured.body)
   const preview = captured.json<Handoff>()
+  assert.equal('launch' in preview, false)
+  const deleted = await app.inject({
+    method: 'DELETE',
+    url: `/api/agent/templates/${template.id}?expectedRevision=${template.revision}`,
+    headers: { origin: base, host: new URL(base).host }
+  })
+  assert.equal(deleted.statusCode, 204, deleted.body)
+  assert.deepEqual((await post(previewPath, input)).json(), preview)
   assert.equal(preview.taskId, null)
   assert.match(preview.snapshot, /Original HTTP goal/)
   const confirmed = await post(`/api/task-handoffs/${preview.id}/confirm`, {
@@ -325,6 +349,49 @@ test('HTTP session handoff accepts no task, preserves nullable schema and sends 
       (await app.inject(`/api/agent/sessions/${result.targetSessionId}`)).json()
         .status === 'ready'
   )
+  const controller = new AbortController()
+  const stream = await fetch(`${base}/api/agent/events`, {
+    signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+    headers: { accept: 'text/event-stream' }
+  })
+  const reader = stream.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let verified = false
+  try {
+    while (!verified) {
+      const chunk = await reader.read()
+      assert.equal(chunk.done, false)
+      buffer += decoder.decode(chunk.value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue
+        const update = JSON.parse(line.slice(5))
+        if (
+          update.sessionId !== result.targetSessionId ||
+          !Array.isArray(update.config)
+        ) {
+          continue
+        }
+        const options = update.config
+        assert.equal(
+          options.find((option: { id: string }) => option.id === 'model')
+            ?.currentValue,
+          'm2'
+        )
+        assert.equal(
+          options.find(
+            (option: { id: string }) => option.id === 'reasoning_effort'
+          )?.currentValue,
+          'high'
+        )
+        verified = true
+      }
+    }
+  } finally {
+    controller.abort()
+  }
   const journal = await app.inject(
     `/api/session-journal?storeId=${storeId}&sessionId=${result.targetSessionId}`
   )

@@ -23,6 +23,10 @@ import { AgentTemplateService } from '../../../src/server/services/agent-templat
 const USER = { kind: 'user' as const, id: 'local' }
 // Enough ticks for the settle listener and the apply step to run.
 const SETTLE_MS = 20
+// Longest wait for the server to pick up a submitted result on a slow machine.
+const SETTLE_LIMIT_MS = 2000
+// Validation results that the server must pick up after the validator submits.
+const SUBMITTED_STATES = ['pass', 'conflict']
 
 async function setup(
   t: TestContext,
@@ -105,6 +109,14 @@ async function setup(
     rmSync(root, { force: true, recursive: true })
   })
   const transitions = storage.lifecycle.transitions
+  // Operations that the test started; settle waits for them to finish their work.
+  const started: string[] = []
+  const beginOperation = transitions.begin.bind(transitions)
+  transitions.begin = (...args: Parameters<typeof beginOperation>) => {
+    const operation = beginOperation(...args)
+    started.push(operation.id)
+    return operation
+  }
   function create(
     status: Artifact['status'] = 'draft',
     relations: Artifact['relations'] = []
@@ -168,7 +180,25 @@ async function setup(
       resolutions: []
     })
   }
-  const settle = () => new Promise(resolve => setTimeout(resolve, SETTLE_MS))
+  // True while a submitted result waits for the server step that applies it.
+  function pickingUp(id: string): boolean {
+    const operation = transitions.operation(id)
+    return (
+      operation.stage === 'validating' &&
+      operation.validationId !== null &&
+      SUBMITTED_STATES.includes(
+        storage.lifecycle.jobs.get(operation.validationId).state
+      )
+    )
+  }
+  // A fixed delay is too short on a loaded CI machine, so wait for the pick-up as well.
+  async function settle() {
+    await new Promise(resolve => setTimeout(resolve, SETTLE_MS))
+    const limit = Date.now() + SETTLE_LIMIT_MS
+    while (Date.now() < limit && started.some(pickingUp)) {
+      await new Promise(resolve => setTimeout(resolve, SETTLE_MS))
+    }
+  }
   return {
     path,
     db,

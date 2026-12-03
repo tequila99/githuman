@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { presetOptions as buildPresetOptions } from '@/utils/agent-preset-options'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useAgentStore } from '@/stores/agent-store'
@@ -29,11 +30,7 @@ const name = ref('')
 const nameEdited = ref(false)
 
 const presetOptions = computed(() =>
-  presets.value.map(p => ({
-    value: p.id,
-    label: p.available ? p.title : `${p.title} (${t('agent.unavailable')})`,
-    disable: !p.available
-  }))
+  buildPresetOptions(presets.value, t('agent.unavailable'))
 )
 const template = computed(() => templateStore.byId(templateId.value))
 // A chosen template fixes the agent; resetting it brings the manual pick back.

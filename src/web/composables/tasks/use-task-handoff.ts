@@ -6,7 +6,7 @@ import { tasksApi } from '@/api/tasks'
 import { sessionTasksApi } from '@/api/session-tasks'
 import { requestAttempt, type RequestAttempt } from '@/utils/request-attempt'
 import { errorMessage } from '@/utils/error-message'
-import type { Handoff } from '@/api/types'
+import type { AgentStartChoice, Handoff } from '@/api/types'
 
 // Poll only while a confirmed operation waits for its agent handshake.
 const HANDOFF_POLL_MS = 700
@@ -47,7 +47,8 @@ export function useTaskHandoff(options: {
     error.value = null
     slotsFull.value = false
   }
-  async function preview(presetId: string, name?: string) {
+  async function preview(choice: AgentStartChoice, name?: string) {
+    const start = { ...choice }
     busy.value = true
     clearError()
     try {
@@ -62,7 +63,7 @@ export function useTaskHandoff(options: {
       if (!storeId) throw new Error('A source session is required.')
       const input = {
         storeId,
-        presetId,
+        ...start,
         ...(name?.trim() ? { name: name.trim() } : {}),
         ...(source
           ? {
@@ -144,9 +145,12 @@ export function useTaskHandoff(options: {
     }
     if (reconcile && !disposed) startPolling()
   }
-  async function continueWithoutPreview(presetId: string, name?: string) {
+  async function continueWithoutPreview(
+    choice: AgentStartChoice,
+    name?: string
+  ) {
     if (busy.value || operation.value || disposed) return
-    const captured = await preview(presetId, name)
+    const captured = await preview(choice, name)
     if (!disposed && captured?.state === 'preview') {
       await confirm()
     }

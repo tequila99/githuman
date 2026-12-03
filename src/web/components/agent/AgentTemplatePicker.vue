@@ -5,9 +5,17 @@ import { useAgentTemplatePicker } from '@/composables/use-agent-template-picker'
 import AgentTemplateAddButton from './AgentTemplateAddButton.vue'
 
 const selected = defineModel<string | null>({ required: true })
-defineProps<{ label: string; disable?: boolean }>()
+const props = defineProps<{
+  label: string
+  disable?: boolean
+  keepMissing?: boolean
+  frozenOption?: { label: string; caption: string } | null
+}>()
 const { t } = useI18n()
 const { options, error, onSaved, refresh } = useAgentTemplatePicker(selected)
+function selectSaved(template: { id: string }) {
+  if (!props.disable) onSaved(template)
+}
 </script>
 
 <template>
@@ -24,7 +32,8 @@ const { options, error, onSaved, refresh } = useAgentTemplatePicker(selected)
         :disable="disable"
         :label="label"
         :options="options"
-        :hint="t('agent.templates.pickerHint')"
+        :display-value="frozenOption?.label"
+        :hint="frozenOption?.caption ?? t('agent.templates.pickerHint')"
       >
         <template #option="{ itemProps, opt }">
           <q-item v-bind="itemProps">
@@ -45,7 +54,7 @@ const { options, error, onSaved, refresh } = useAgentTemplatePicker(selected)
           </q-item>
         </template>
         <template #after>
-          <AgentTemplateAddButton :disable="disable" @saved="onSaved" />
+          <AgentTemplateAddButton :disable="disable" @saved="selectSaved" />
         </template>
       </q-select>
     </div>
@@ -55,7 +64,11 @@ const { options, error, onSaved, refresh } = useAgentTemplatePicker(selected)
       class="row items-center text-negative text-caption q-mt-xs"
     >
       <span class="col">{{ error }}</span>
-      <RefreshButton :tooltip="t('agent.templates.refresh')" @click="refresh" />
+      <RefreshButton
+        :tooltip="t('agent.templates.refresh')"
+        :disable="disable"
+        @click="refresh(keepMissing)"
+      />
     </div>
   </div>
 </template>

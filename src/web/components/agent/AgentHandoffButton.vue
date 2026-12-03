@@ -2,8 +2,16 @@
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mdiAccountArrowRightOutline } from '@mdi/js'
+import type { AgentStartChoice } from '@/api/types'
+import { useAgentTemplateStore } from '@/stores/agent-template-store'
+import AgentPresetSelect from './AgentPresetSelect.vue'
+import AgentTemplatePicker from './AgentTemplatePicker.vue'
 import { useAgentStore } from '@/stores/agent-store'
 import { useTaskHandoff } from '@/composables/tasks/use-task-handoff'
+import {
+  presetOptions as buildPresetOptions,
+  templateCaption
+} from '@/utils/agent-preset-options'
 import { formatDateTime } from '@/utils/date'
 import { TOOLTIP_DELAY_MS } from '@/utils/tooltip'
 import DialogButton from '@/components/buttons/DialogButton.vue'
@@ -16,7 +24,36 @@ const props = defineProps<{
 const { t } = useI18n()
 const agent = useAgentStore()
 const open = shallowRef(false)
-const presetId = shallowRef('')
+const presetId = shallowRef<string | null>(null)
+const frozen = shallowRef<{
+  presetId: string
+  label: string
+  caption: string
+} | null>(null)
+const templateId = shallowRef<string | null>(null)
+const templates = useAgentTemplateStore()
+const template = computed(() => templates.byId(templateId.value))
+const shownPresetId = computed(() =>
+  templateId.value === null
+    ? presetId.value
+    : (frozen.value?.presetId ?? template.value?.presetId ?? null)
+)
+const choice = computed<AgentStartChoice | null>(() => {
+  if (
+    !agent.presets.some(
+      preset => preset.id === shownPresetId.value && preset.available
+    )
+  ) {
+    return null
+  }
+  const selected = template.value
+  if (templateId.value !== null) {
+    return selected
+      ? { templateId: selected.id, templateRevision: selected.revision }
+      : null
+  }
+  return presetId.value === null ? null : { presetId: presetId.value }
+})
 const name = shallowRef('')
 const continuing = shallowRef(false)
 const handoff = useTaskHandoff({
@@ -29,9 +66,7 @@ const handoff = useTaskHandoff({
 })
 const { busy, error, slotsFull, operation } = handoff
 const options = computed(() =>
-  agent.presets
-    .filter(p => p.available)
-    .map(p => ({ label: p.title, value: p.id }))
+  buildPresetOptions(agent.presets, t('agent.unavailable'))
 )
 const terminal = computed(
   () =>
@@ -41,22 +76,49 @@ async function show() {
   await agent.init()
   const source = agent.chats[props.sourceSessionId]?.info
   presetId.value =
-    options.value.find(option => option.value === source?.presetId)?.value ??
-    options.value[0]?.value ??
-    ''
+    options.value.find(
+      option => !option.disable && option.value === source?.presetId
+    )?.value ??
+    options.value.find(option => !option.disable)?.value ??
+    null
+  templateId.value = null
+  void templates.load()
   name.value = source ? `${source.name} — continuation`.slice(0, 60) : ''
-  handoff.reset()
+  reset()
   open.value = true
 }
 function close() {
   handoff.stop()
   open.value = false
 }
-async function continueWithoutPreview() {
-  continuing.value = true
+function reset() {
+  frozen.value = null
+  handoff.reset()
+}
+async function submit(withoutPreview: boolean) {
+  const start = choice.value
+  if (!start || busy.value || operation.value) return
+  const selected = template.value
+  if (selected) {
+    const title = agent.presets.find(p => p.id === selected.presetId)?.title
+    frozen.value = {
+      presetId: selected.presetId,
+      label: selected.name,
+      caption: templateCaption(title, selected)
+    }
+  }
+  continuing.value = withoutPreview
   try {
-    await handoff.continueWithoutPreview(presetId.value, name.value)
+    if (withoutPreview) {
+      await handoff.continueWithoutPreview(start, name.value)
+    } else {
+      await handoff.preview(start, name.value)
+    }
   } finally {
+    if (!operation.value) {
+      frozen.value = null
+      if (selected && error.value) void templates.load()
+    }
     continuing.value = false
   }
 }
@@ -96,15 +158,25 @@ async function continueWithoutPreview() {
           :disable="!!operation || busy"
           class="q-mb-sm"
         />
-        <q-select
-          v-model="presetId"
-          :options="options"
-          emit-value
-          map-options
-          outlined
-          dense
-          :label="t('handoff.agent')"
+        <AgentTemplatePicker
+          v-model="templateId"
+          keep-missing
+          :frozen-option="frozen"
+          :label="t('agent.newChat.template')"
           :disable="!!operation || busy"
+          class="q-mb-sm"
+        />
+        <AgentPresetSelect
+          :model-value="shownPresetId"
+          :options="options"
+          :label="t('handoff.agent')"
+          :hint="
+            templateId !== null
+              ? t('agent.newChat.agentFromTemplate')
+              : undefined
+          "
+          :disable="!!operation || busy || templateId !== null"
+          @update:model-value="presetId = $event"
         />
         <div v-if="operation && !continuing" class="q-mt-md"
           ><div class="text-caption"
@@ -132,23 +204,23 @@ async function continueWithoutPreview() {
           v-if="operation?.state === 'preview' || terminal"
           :label="t('journal.refresh')"
           :disable="busy"
-          @click="handoff.reset"
+          @click="reset"
         />
         <SubmitButton
           v-if="!operation || continuing"
           type="button"
           :label="t('handoff.withoutPreview')"
           :loading="continuing"
-          :disable="!presetId || busy"
-          @click="continueWithoutPreview"
+          :disable="!choice || busy"
+          @click="submit(true)"
         />
         <SubmitButton
           v-if="!operation"
           type="button"
           :label="t('handoff.preview')"
           :loading="busy"
-          :disable="!presetId"
-          @click="handoff.preview(presetId, name)"
+          :disable="!choice"
+          @click="submit(false)"
         />
         <SubmitButton
           v-if="operation?.state === 'preview'"
