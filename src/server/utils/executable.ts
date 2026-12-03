@@ -9,7 +9,9 @@ export function resolveOnPath(
     ? [binary]
     : (pathEnv ?? '')
         .split(delimiter)
-        .filter(Boolean)
+        // Only absolute PATH entries are trusted: a relative entry resolves
+        // against the server cwd and could point into the reviewed repository.
+        .filter(dir => dir !== '' && isAbsolute(dir))
         .map(dir => resolve(dir, binary))
   for (const candidate of candidates) {
     try {

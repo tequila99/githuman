@@ -157,7 +157,7 @@ test('failure after session/new still deletes the session', async t => {
   assert.ok(f.lines().includes('delete:delete-me'))
 })
 
-test('closeAll starts probe deletions in parallel', async t => {
+test('closeAll stops probes synchronously, skipping the ACP deletion', async t => {
   const fixtures = [
     fixture(t, { FAKE_DELETE: 'timeout' }),
     fixture(t, { FAKE_DELETE: 'timeout' })
@@ -170,8 +170,12 @@ test('closeAll starts probe deletions in parallel', async t => {
   t.after(() => registry.closeAll())
   await Promise.all(fixtures.map(f => registry.openProbe(f.preset.id)))
   registry.closeAll()
-  await until(() => fixtures.every(f => f.lines().includes('delete:delete-me')))
-  assert.ok(fixtures.every(f => f.alive()))
+  // Server shutdown cannot wait for the asynchronous ACP session deletion:
+  // the process exits right after closeAll, so the children must be stopped
+  // synchronously instead.
+  assert.ok(
+    fixtures.every(f => !f.lines().some(line => line.startsWith('delete:')))
+  )
   await until(() => fixtures.every(f => !f.alive()))
 })
 

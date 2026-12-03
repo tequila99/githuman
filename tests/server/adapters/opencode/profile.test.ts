@@ -55,9 +55,8 @@ test('validator profiles use unique 128-bit names and an exact ordered policy', 
 
 for (const version of [
   '2.2.6',
-  '2.2.6-beta.1',
   '2.2.6+build.2',
-  '2.2.6-rc.1+build.2',
+  '2.2.7-beta.1',
   '2.2.10',
   '2.4.4',
   '3.0.0',
@@ -70,6 +69,9 @@ for (const version of [
   undefined,
   '',
   '2.2.5',
+  // A prerelease of the minimum version is older than the release itself.
+  '2.2.6-beta.1',
+  '2.2.6-rc.1+build.2',
   '2.1.99',
   '1.999.999',
   'v2.4.4',

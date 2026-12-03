@@ -160,6 +160,19 @@ test('bad bodies are refused', async t => {
   }
 })
 
+test('a bad body names the failing field', async t => {
+  const { send } = await setup(t)
+  const res = await send('POST', '/api/agent/templates', {
+    name: '',
+    presetId: 'fake',
+    modelId: 'm1',
+    level: 'low'
+  })
+  assert.equal(res.status, 400)
+  assert.equal(res.body?.code, 'GHT_AGENT_TEMPLATE_INVALID')
+  assert.match(JSON.stringify(res.body), /name/)
+})
+
 test('a request from a foreign host is refused', async t => {
   const { app } = await setup(t)
   const res = await app.inject({

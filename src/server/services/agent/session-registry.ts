@@ -207,12 +207,14 @@ export function createSessionRegistry(options: {
   }
 
   function closeAll(): void {
+    // Server shutdown: skip the asynchronous ACP session deletion and stop
+    // the child processes synchronously, before the server process exits.
     for (const probe of probes) {
-      probe.close()
+      probe.close({ deleteSession: false })
     }
     probes.clear()
     for (const session of sessions.values()) {
-      session.close()
+      session.close({ deleteSession: false })
     }
     for (const id of sessions.keys()) {
       drop(id)

@@ -37,11 +37,18 @@ const TEMPLATE_ERROR_RESPONSES = {
 }
 
 // Keep explicit null distinct from empty strings and other coerced scalar values.
+// Name the first failing field: a bare 400 leaves the client guessing.
 function validateTemplateInput(schema: TSchema) {
-  return (data: unknown) =>
-    Value.Check(schema, data)
-      ? { value: data }
-      : { error: new AgentTemplateInputError('Invalid launch template input.') }
+  return (data: unknown) => {
+    if (Value.Check(schema, data)) return { value: data }
+    const [first] = Value.Errors(schema, data)
+    const detail = first ? ` ${first.path || '/'}: ${first.message}` : ''
+    return {
+      error: new AgentTemplateInputError(
+        `Invalid launch template input.${detail}`
+      )
+    }
+  }
 }
 
 export interface AgentTemplateRoutesOptions {

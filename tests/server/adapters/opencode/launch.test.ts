@@ -65,8 +65,10 @@ for (const source of [
       )
     )
     const available = source !== 'missing' && source !== 'not-executable'
+    // A relative PATH entry is not trusted: resolution falls back to the
+    // home installation.
     const command =
-      source === 'path' || source === 'relative'
+      source === 'path'
         ? join(bin, 'opencode')
         : available
           ? join(home, 'opencode')

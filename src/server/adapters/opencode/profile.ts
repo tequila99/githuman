@@ -7,9 +7,10 @@ export const OPENCODE_VALIDATOR_MIN_VERSION = '2.2.6'
 const MINIMUM_VERSION = OPENCODE_VALIDATOR_MIN_VERSION.split('.').map(Number)
 // Permissions and policies must grant the same native read-only tools.
 const READ_TOOLS = ['read', 'glob', 'grep', 'list']
-// Require a numeric release triple; compare suffix builds by their numeric release.
+// Require a numeric release triple; capture the prerelease suffix, because a
+// prerelease of the minimum version is older than the release itself.
 const VERSION_PATTERN =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
 
 export function supportsOpencodeValidator(
   version: string | undefined
@@ -23,7 +24,8 @@ export function supportsOpencodeValidator(
       return actual[index] > MINIMUM_VERSION[index]
     }
   }
-  return true
+  // 2.2.6-beta.1 is older than 2.2.6 and may lack the websearch.use policy.
+  return match[4] === undefined
 }
 
 export function createOpencodeValidatorProfile() {

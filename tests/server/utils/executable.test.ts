@@ -26,11 +26,13 @@ test('resolveOnPath returns absolute executable files and skips directories', as
   writeFileSync(join(good, 'binary'), '', { mode: 0o755 })
   writeFileSync(join(good, 'blocked'), '', { mode: 0o644 })
   assert.equal(
-    resolveOnPath(
-      'binary',
-      [bad, relative(process.cwd(), good)].join(delimiter)
-    ),
+    resolveOnPath('binary', [bad, good].join(delimiter)),
     join(good, 'binary')
+  )
+  // Relative PATH entries resolve against the server cwd and are not trusted.
+  assert.equal(
+    resolveOnPath('binary', relative(process.cwd(), good)),
+    undefined
   )
   assert.equal(resolveOnPath('blocked', good), undefined)
   assert.equal(resolveOnPath(good), undefined)

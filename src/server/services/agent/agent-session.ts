@@ -1489,11 +1489,17 @@ export class AgentSession {
     }
   }
 
-  close(): void {
+  /**
+   * Closing during server shutdown must pass `deleteSession: false`: the
+   * asynchronous ACP deletion would outlive the process and the SIGTERM from
+   * `#stopProcess` would never be sent.
+   */
+  close(options: { deleteSession?: boolean } = {}): void {
     if (this.#closing) return
     this.#closing = true
     this.#markClosed()
     if (
+      options.deleteSession !== false &&
       this.#options.deleteOnClose &&
       this.#supportsDelete &&
       this.#connection &&
