@@ -71,6 +71,7 @@ test('a name conflict preserves the draft and reopening resets it to the saved t
       'GHT_AGENT_TEMPLATE_NAME_TAKEN'
     )
   })
+  form.launchValid.value = true
   form.name.value = 'Conflict'
   await form.save()
   assert.equal(form.nameError.value, 'Name taken')
@@ -83,4 +84,29 @@ test('a name conflict preserves the draft and reopening resets it to the saved t
   await nextTick()
   assert.equal(form.name.value, 'Review')
   assert.equal(form.nameError.value, null)
+})
+
+test('a no-level draft submits explicit null only when its launch fields are valid', async t => {
+  setActivePinia(createPinia())
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const open = ref(true)
+  const template = { ...saved, level: null }
+  const form = scope.run(() =>
+    useAgentTemplateForm(open, ref(template), () => {})
+  )!
+  const update = t.mock.method(
+    useAgentTemplateStore(),
+    'update',
+    async () => template
+  )
+  assert.equal(form.level.value, null)
+  assert.equal(form.canSubmit.value, false)
+  await form.save()
+  assert.equal(update.mock.callCount(), 0)
+  form.launchValid.value = true
+  assert.equal(form.canSubmit.value, true)
+  await form.save()
+  assert.equal(update.mock.calls[0]?.arguments[2]?.level, null)
+  assert.equal(open.value, false)
 })

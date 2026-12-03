@@ -1,3 +1,4 @@
+import type { TrustedLaunchKind } from './trusted-launch.ts'
 import type { TSchema } from '@sinclair/typebox'
 import type {
   RequestPermissionRequest,
@@ -20,9 +21,32 @@ const CLAUDE_PREFIX = `mcp__${ARTIFACT_MCP_SERVER_NAME}__`
 export function artifactPermissionCall(
   request: RequestPermissionRequest,
   previous?: ToolCallUpdate,
-  presetId?: string
+  presetId?: string,
+  trustedKind?: TrustedLaunchKind
 ): { operation: string; schema: TSchema; input: unknown } | undefined {
   const call = request.toolCall
+  if (trustedKind === 'opencode') {
+    // OpenCode names MCP tools "<server>_<tool>". Metadata of other adapters cannot prove identity here.
+    const prefix = `${ARTIFACT_MCP_SERVER_NAME}_`
+    if (
+      call.kind !== 'other' ||
+      typeof call.name !== 'string' ||
+      !call.name.startsWith(prefix) ||
+      call['_meta']?.claudeCode !== undefined ||
+      call['_meta']?.githumanPi !== undefined ||
+      request['_meta']?.is_mcp_tool_approval !== undefined ||
+      previous?.['_meta']?.claudeCode !== undefined ||
+      previous?.['_meta']?.githumanPi !== undefined ||
+      (previous &&
+        (previous.toolCallId !== call.toolCallId ||
+          (previous.kind ?? 'other') !== 'other' ||
+          (previous.name ?? call.name) !== call.name))
+    ) {
+      return undefined
+    }
+    const operation = OPERATIONS.get(call.name.slice(prefix.length))
+    return operation ? { ...operation, input: call.rawInput } : undefined
+  }
   const pi = call['_meta']?.githumanPi
   if (
     pi !== undefined &&

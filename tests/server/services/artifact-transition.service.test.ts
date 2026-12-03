@@ -1147,3 +1147,36 @@ test('a shutdown announces the interrupted stage', async t => {
     'interrupted'
   )
 })
+
+test('a frozen validator launch preserves null through storage and replay after template edits', async t => {
+  const { transitions, templates, created, create } = await setup(t)
+  const saved = templates.create({ ...template('No level'), level: null })
+  const preview = transitions.preview(create('draft').id, 'archived', USER)
+  const input = {
+    previewId: preview.previewId,
+    templateId: saved.id,
+    templateRevision: 1,
+    requestId: randomUUID()
+  }
+  const operation = transitions.begin(input, USER)
+  const launch = {
+    templateId: saved.id,
+    templateRevision: 1,
+    presetId: 'test',
+    modelId: 'm2',
+    level: null
+  }
+  assert.deepEqual(created[0]?.[6], launch)
+  assert.deepEqual(
+    transitions.repository.operation(operation.id)?.launch,
+    launch
+  )
+  templates.update(saved.id, 1, template('No level'))
+  templates.remove(saved.id, 2)
+  assert.equal(transitions.begin(input, USER).id, operation.id)
+  assert.equal(created.length, 1)
+  assert.deepEqual(
+    transitions.repository.operation(operation.id)?.launch,
+    launch
+  )
+})

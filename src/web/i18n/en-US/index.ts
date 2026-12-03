@@ -1000,10 +1000,10 @@ export default {
       level: 'Reasoning level',
       levelUnknown:
         'The levels of this model are not known yet. Press Refresh to read them.',
-      levelNone:
-        'The agent offers no reasoning level for this model, so a template cannot use it.',
+      noLevel: 'No level',
+      levelNone: 'This model starts without a reasoning level.',
       checkedAtLaunch:
-        'The agent confirms the model and the level at launch. A launch with a value that is gone is stopped; nothing is replaced.',
+        'The agent confirms the model and its level selection at launch. A launch with a value that is gone is stopped; nothing is replaced.',
       save: 'Save',
       create: 'New template',
       edit: 'Edit template',

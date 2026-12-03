@@ -354,3 +354,38 @@ test('contradicting roles and isDefaultValidator are rejected', () => {
     AgentTemplateInputError
   )
 })
+
+test('null levels survive create, update, resolve, roles and revisions', () => {
+  const { db, service } = setup()
+  const created = service.create({
+    ...input('No level'),
+    level: null,
+    roles: ['DEFAULT_VALIDATOR']
+  })
+  assert.equal(created.level, null)
+  assert.deepEqual(service.get(created.id), created)
+  assert.deepEqual(service.list(), [created])
+  assert.equal(service.resolve(created.id, created.revision).level, null)
+  assert.equal(created.isDefaultValidator, true)
+  const stringLevel = service.update(created.id, 1, input('No level'))
+  assert.equal(stringLevel.level, 'high')
+  const back = service.update(created.id, 2, {
+    ...input('No level'),
+    level: null
+  })
+  assert.equal(back.level, null)
+  assert.equal(back.revision, 3)
+  assert.equal(back.isDefaultValidator, true)
+  assert.throws(() => service.update(created.id, 2, input('No level')), {
+    code: 'GHT_AGENT_TEMPLATE_REVISION'
+  })
+  assert.equal(
+    new AgentTemplateService(db, () => PRESETS).get(created.id).level,
+    null
+  )
+  for (const level of ['', '   ']) {
+    assert.throws(() => service.create({ ...input('Bad'), level }), {
+      code: 'GHT_AGENT_TEMPLATE_INVALID'
+    })
+  }
+})

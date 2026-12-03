@@ -189,3 +189,85 @@ test('Cursor resolves only preset-bound, correlated structured MCP calls', () =>
     assert.equal(resolve(value), undefined)
   }
 })
+
+test('OpenCode accepts only direct MCP calls bound to the server-owned launch kind', () => {
+  const direct: RequestPermissionRequest = {
+    ...request,
+    toolCall: {
+      toolCallId: 'call',
+      kind: 'other',
+      name: 'githuman_artifacts_validations_get',
+      rawInput: { id: 'validation' }
+    }
+  }
+  assert.equal(
+    artifactPermissionCall(direct, undefined, 'alias', 'opencode')?.operation,
+    'validations.get'
+  )
+  assert.equal(artifactPermissionCall(direct, undefined, 'opencode'), undefined)
+  assert.equal(
+    artifactPermissionCall(direct, undefined, 'alias', 'pi'),
+    undefined
+  )
+  const previous: ToolCallUpdate = {
+    toolCallId: 'call',
+    kind: 'other',
+    name: direct.toolCall.name,
+    rawInput: {}
+  }
+  assert.deepEqual(
+    artifactPermissionCall(direct, previous, 'alias', 'opencode')?.input,
+    { id: 'validation' }
+  )
+  for (const context of [
+    { ...previous, toolCallId: 'other' },
+    { ...previous, name: 'execute' },
+    { ...previous, kind: 'execute' as const },
+    { ...previous, _meta: { claudeCode: {} } },
+    { ...previous, _meta: { githumanPi: {} } }
+  ]) {
+    assert.equal(
+      artifactPermissionCall(direct, context, 'alias', 'opencode'),
+      undefined
+    )
+  }
+  for (const call of [
+    { ...direct.toolCall, name: 'execute' },
+    { ...direct.toolCall, kind: 'execute' as const },
+    { ...direct.toolCall, name: 'foreign_validations_get' },
+    { ...direct.toolCall, name: 'githuman_artifacts_unknown' },
+    { ...direct.toolCall, name: 'mcp__githuman_artifacts__validations_get' },
+    { ...direct.toolCall, name: undefined, title: direct.toolCall.name },
+    { ...direct.toolCall, _meta: { claudeCode: {} } },
+    { ...direct.toolCall, _meta: { githumanPi: {} } }
+  ]) {
+    assert.equal(
+      artifactPermissionCall(
+        { ...direct, toolCall: call },
+        previous,
+        'alias',
+        'opencode'
+      ),
+      undefined
+    )
+  }
+  assert.equal(
+    artifactPermissionCall(
+      { ...direct, _meta: { is_mcp_tool_approval: true } },
+      undefined,
+      'alias',
+      'opencode'
+    ),
+    undefined
+  )
+  // Recognition does not grant arguments; the job must validate them against the returned schema.
+  assert.equal(
+    artifactPermissionCall(
+      { ...direct, toolCall: { ...direct.toolCall, rawInput: 'invalid' } },
+      undefined,
+      'alias',
+      'opencode'
+    )?.input,
+    'invalid'
+  )
+})

@@ -31,7 +31,8 @@ export function presetOptions(
 /** One caption for a template: agent, model and level. */
 export function templateCaption(
   presetTitle: string | undefined,
-  template: { presetId: string; modelId: string; level: string }
+  template: { presetId: string; modelId: string; level: string | null },
+  noLevelLabel: string
 ): string {
-  return `${presetTitle ?? template.presetId} · ${template.modelId} · ${template.level}`
+  return `${presetTitle ?? template.presetId} · ${template.modelId} · ${template.level ?? noLevelLabel}`
 }

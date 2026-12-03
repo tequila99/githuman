@@ -1,3 +1,4 @@
+import { AgentTemplateService } from '../../../src/server/services/agent-template.service.ts'
 import { ArtifactStorageService } from '../../../src/server/services/artifact-storage.service.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -562,4 +563,59 @@ test('artifact search diagnostics serialize the complete service response', asyn
   assert.equal(response.statusCode, 200, response.body)
   assert.deepEqual(response.json(), json(storage.search.diagnostics()))
   assert.equal(response.json().suppressed[0].id, artifact.id)
+})
+
+test('template response schemas preserve the complete nullable-level body', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'githuman-template-response-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const db = createTestDatabase()
+  const app = buildApp({
+    repositoryPath: dir,
+    db,
+    agentPresets: [
+      {
+        id: 'fake',
+        title: 'Fake',
+        command: process.execPath,
+        args: [FAKE_AGENT],
+        autoApprovesEdits: false
+      }
+    ]
+  })
+  t.after(() => app.close())
+  const service = new AgentTemplateService(db, () => [
+    { id: 'fake', title: 'Fake', available: true, autoApprovesEdits: false }
+  ])
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/agent/templates',
+    payload: {
+      name: 'No level',
+      presetId: 'fake',
+      modelId: 'm1',
+      level: null,
+      roles: ['DEFAULT_VALIDATOR']
+    }
+  })
+  assert.equal(response.statusCode, 201)
+  const template = service.list()[0]
+  assert.equal(template.level, null)
+  assert.deepEqual(response.json(), json(template))
+  assert.deepEqual(
+    (await app.inject('/api/agent/templates')).json(),
+    json([template])
+  )
+  const update = await app.inject({
+    method: 'PUT',
+    url: `/api/agent/templates/${template.id}`,
+    payload: {
+      name: 'Renamed',
+      presetId: 'fake',
+      modelId: 'm1',
+      level: null,
+      expectedRevision: 1
+    }
+  })
+  assert.equal(update.statusCode, 200)
+  assert.deepEqual(update.json(), json(service.get(template.id)))
 })

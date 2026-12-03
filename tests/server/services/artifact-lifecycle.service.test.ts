@@ -2231,3 +2231,68 @@ test('an event waits for the commit and a rollback drops it', async t => {
   storage.publishLifecycle('artifact-validation:pass', 'three', 'pass')
   assert.equal(lifecycleEvents.at(-1)?.id, 'three')
 })
+
+function opencodePermissionRequest(name: string, rawInput: unknown) {
+  return {
+    toolCall: { toolCallId: 'call', kind: 'other', name, rawInput },
+    options: [{ optionId: 'allow', kind: 'allow_once', name: 'Allow' }]
+  }
+}
+
+test('trusted OpenCode permission identity still enforces job schema and assignment scope', async t => {
+  const { storage, create, propose, registry } = await setup(t)
+  const prepared = storage.lifecycle.prepare(propose([create()]).id, 1)
+  const running = storage.lifecycle.jobs.start(prepared.id, 'alias')
+  const session = registry.get(running.validatorSessionId!) as unknown as {
+    trustedLaunchKind: string
+    policy: (request: unknown) => { allow: boolean; reason: string }
+  }
+  session.trustedLaunchKind = 'opencode'
+  assert.equal(
+    session.policy(
+      opencodePermissionRequest('githuman_artifacts_validations_manifest', {
+        id: prepared.id
+      })
+    ).allow,
+    true
+  )
+  for (const [name, input] of [
+    ['githuman_artifacts_validations_manifest', 'invalid'],
+    ['githuman_artifacts_validations_manifest', { id: prepared.id, limit: -1 }],
+    ['githuman_artifacts_validations_manifest', { id: randomUUID() }],
+    ['githuman_artifacts_artifacts_get_content', { id: randomUUID() }],
+    [
+      'githuman_artifacts_artifacts_create',
+      {
+        requestId: 'escape',
+        body: 'escape',
+        metadata: { title: 'Escape', tags: [] }
+      }
+    ],
+    ['githuman_artifacts_unknown', {}],
+    ['execute', { code: 'return tools.githuman_artifacts.validations_get({})' }]
+  ] as const) {
+    assert.equal(
+      session.policy(opencodePermissionRequest(name, input)).allow,
+      false
+    )
+  }
+  assert.throws(
+    () =>
+      storage.lifecycle.jobs.assertOperation(
+        running.validatorSessionId!,
+        'tasks.get_context',
+        {}
+      ),
+    /restricted/
+  )
+  session.trustedLaunchKind = 'pi'
+  assert.equal(
+    session.policy(
+      opencodePermissionRequest('githuman_artifacts_validations_manifest', {
+        id: prepared.id
+      })
+    ).allow,
+    false
+  )
+})
