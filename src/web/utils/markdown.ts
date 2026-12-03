@@ -232,27 +232,47 @@ interface SignatureItem {
 /**
  * The editor writes a bare URL, and a link whose text equals its target, as
  * `<url>`. Such a link has no other target or text, so it counts as plain text
- * of that URL; no content is lost.
+ * of that URL; no content is lost. Emphasis inside the link is kept, because
+ * the editor moves it outside: `[*url*](url)` becomes `*<url>*`.
+ * Returns the index of the matching `link_close`.
  */
-function isSelfLink(open: Token, text: Token | undefined): boolean {
-  return (
-    open.type === 'link_open' &&
-    text?.type === 'text' &&
-    (open.markup === 'autolink' ||
-      (!open.attrGet('title') && text.content === open.attrGet('href')))
-  )
+function selfLinkClose(tokens: Token[], open: number): number | undefined {
+  const token = tokens[open]!
+  if (token.type !== 'link_open') return undefined
+  // Escaped characters make separate text tokens, so collect all of them.
+  let text: string | undefined
+  for (let index = open + 1; index < tokens.length; index++) {
+    const inner = tokens[index]!
+    if (inner.type === 'link_close') {
+      const self =
+        text !== undefined &&
+        (token.markup === 'autolink' ||
+          (!token.attrGet('title') && text === token.attrGet('href')))
+      return self ? index : undefined
+    }
+    if (inner.type === 'text') {
+      text = (text ?? '') + inner.content
+    } else if (!/^(em|strong|s)_(open|close)$/.test(inner.type)) {
+      return undefined
+    }
+  }
+  return undefined
 }
 
 function markdownSignature(tokens: Token[]): SignatureItem[] {
   const items: SignatureItem[] = []
   const marks: string[] = []
+  const selfLinkCloses = new Set<number>()
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index]!
-    const text = tokens[index + 1]
-    const selfLink =
-      isSelfLink(token, text) && tokens[index + 2]?.type === 'link_close'
+    const close = selfLinkClose(tokens, index)
+    if (close !== undefined) {
+      selfLinkCloses.add(close)
+      continue
+    }
+    if (selfLinkCloses.has(index)) continue
     // Compare formatting on content, independent of link and emphasis nesting order.
-    if (/^(em|strong|s|link)_open$/.test(token.type) && !selfLink) {
+    if (/^(em|strong|s|link)_open$/.test(token.type)) {
       marks.push(
         JSON.stringify({
           type: token.type,
@@ -267,18 +287,6 @@ function markdownSignature(tokens: Token[]): SignatureItem[] {
     }
     if (token.type === 'text' && !token.content) continue
     const activeMarks = marks.length ? [...marks].sort() : undefined
-    if (selfLink) {
-      items.push({
-        type: 'text',
-        tag: '',
-        info: '',
-        attrs: [],
-        content: text!.content,
-        marks: activeMarks
-      })
-      index += 2
-      continue
-    }
     items.push({
       marks: activeMarks,
       type: token.type,

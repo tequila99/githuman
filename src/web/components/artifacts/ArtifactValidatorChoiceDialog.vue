@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
+import { presetOptions as buildPresetOptions } from '@/utils/agent-preset-options'
 import { useI18n } from 'vue-i18n'
 import { useEventListener } from 'quasar'
 import { apiGet, apiPost } from '@/api/client'
@@ -27,13 +28,7 @@ const busy = ref(false)
 const template = computed(() => templates.byId(templateId.value))
 const shownPresetId = computed(() => template.value?.presetId ?? presetId.value)
 const options = computed(() =>
-  agent.presets.map(preset => ({
-    value: preset.id,
-    label: preset.available
-      ? preset.title
-      : `${preset.title} (${t('agent.unavailable')})`,
-    disable: !preset.available
-  }))
+  buildPresetOptions(agent.presets, t('agent.unavailable'))
 )
 const selection = computed<AgentStartChoice | null>(() => {
   if (

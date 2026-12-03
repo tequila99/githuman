@@ -38,6 +38,7 @@ import {
 import type { RepositoryState } from '../services/repository-state.ts'
 import { createFileIndex } from '../services/agent/file-index.ts'
 import { safeSend } from '../utils/sse.ts'
+import { agentStartChoiceIssue } from '../utils/agent-start-choice.ts'
 import { requireLocalOrigin } from '../hooks/agents/local-origin.ts'
 import { type AgentSessionRegistry } from '../services/agent/session-registry.ts'
 import { findReviewById } from '../repositories/review.repo.ts'
@@ -152,13 +153,14 @@ export async function agentRoutes(
       if (reviewId !== undefined && !findReviewById(db, reviewId)) {
         throw new NotFoundError(`Review ${reviewId} not found`)
       }
-      if ((presetId === undefined) === (templateId === undefined)) {
+      const issue = agentStartChoiceIssue(request.body)
+      if (issue === 'exclusive') {
         throw new BadRequestError('Give either presetId or templateId.')
       }
-      if (templateId !== undefined && templateRevision === undefined) {
+      if (issue === 'missingRevision') {
         throw new BadRequestError('templateId needs templateRevision.')
       }
-      if (templateId === undefined && templateRevision !== undefined) {
+      if (issue === 'missingTemplate') {
         throw new BadRequestError('templateRevision needs templateId.')
       }
       // The server fixes the launch here; later edits of the template do not change it.

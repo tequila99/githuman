@@ -64,7 +64,8 @@ ordinary chat waiting for input or stopped after an error or process failure.
 It is disabled while the agent is working, waiting for a tool permission, or
 already preparing a handoff. No selected task is required.
 
-Choose the new chat name and harness, preview the captured context, then select
+Choose the new chat name and a harness or saved launch template, preview the
+captured context, then select
 **Transfer and continue**. GitHuman opens the successor tab and automatically
 sends an English service prompt asking the new agent to recover the user's goal,
 briefly summarize the current state, and continue the unfinished work. The stopped

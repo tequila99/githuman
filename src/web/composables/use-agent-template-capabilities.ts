@@ -1,4 +1,5 @@
 import { computed, watch, type Ref } from 'vue'
+import { presetOptions as buildPresetOptions } from '@/utils/agent-preset-options'
 import { useI18n } from 'vue-i18n'
 import type { AgentTemplate } from '@/api/types'
 import { useAgentStore } from '@/stores/agent-store'
@@ -20,15 +21,13 @@ export function useAgentTemplateCapabilities(
   const { t } = useI18n()
   const agent = useAgentStore()
   const capabilities = useAgentCapabilitiesStore()
+  // The agent of the edited template stays selectable, so the template can be read as saved.
   const presetOptions = computed(() =>
-    agent.presets.map(preset => ({
-      value: preset.id,
-      label: preset.available
-        ? preset.title
-        : `${preset.title} (${t('agent.unavailable')})`,
-      // The agent of the edited template stays selectable, so the template can be read as saved.
-      disable: !preset.available && preset.id !== template.value?.presetId
-    }))
+    buildPresetOptions(
+      agent.presets,
+      t('agent.unavailable'),
+      template.value?.presetId
+    )
   )
   const state = computed(() =>
     presetId.value ? capabilities.entry(presetId.value) : null

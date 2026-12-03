@@ -12,7 +12,10 @@ import type {
   JournalSearchEntry
 } from '../../shared/task-journal/types.ts'
 
+import type { AgentLaunch } from '../../shared/agent-templates/types.ts'
+
 export interface StoredHandoff extends Handoff {
+  launch?: AgentLaunch
   input: HandoffPreview
   taskVersion: number
   sessionTaskIds?: string[]

@@ -66,7 +66,7 @@ function mount(t: TestContext, session = false) {
 
 test('a definite confirm refusal keeps its message and does not poll', async t => {
   const { state } = mount(t)
-  await state.preview('fake')
+  await state.preview({ presetId: 'fake' })
   t.mock.method(taskJournalApi, 'confirm', async () => {
     throw new ApiRequestError('The task changed. Refresh the preview.', 409)
   })
@@ -84,7 +84,7 @@ test('a definite confirm refusal keeps its message and does not poll', async t =
 
 test('a full chat list is reported as a slot problem', async t => {
   const { state } = mount(t)
-  await state.preview('fake')
+  await state.preview({ presetId: 'fake' })
   t.mock.method(taskJournalApi, 'confirm', async () => {
     throw new ApiRequestError(
       'All chat slots are in use.',
@@ -101,7 +101,7 @@ test('a full chat list is reported as a slot problem', async t => {
 
 test('a lost confirm response is reconciled by polling the same operation', async t => {
   const { state, ready } = mount(t)
-  await state.preview('fake')
+  await state.preview({ presetId: 'fake' })
   const confirm = t.mock.method(taskJournalApi, 'confirm', async () => {
     throw new TypeError('Failed to fetch')
   })
@@ -117,7 +117,7 @@ test('a lost confirm response is reconciled by polling the same operation', asyn
 
 test('a failed preparation shows the server error', async t => {
   const { state, ready } = mount(t)
-  await state.preview('fake')
+  await state.preview({ presetId: 'fake' })
   t.mock.method(taskJournalApi, 'confirm', async () => handoff('preparing'))
   t.mock.method(taskJournalApi, 'handoff', async () =>
     handoff('failed', { error: 'Target agent failed to start.' })
@@ -143,15 +143,21 @@ test('session preview sends name and exact source assignment without requiring a
   const preview = t.mock.method(taskJournalApi, 'previewSession', async () =>
     handoff('preview', { taskId: null, sourceSessionId: 'source' })
   )
-  await state.preview('fake', ' New chat ')
+  const choice = { templateId: 'template', templateRevision: 3 }
+  const capturing = state.preview(choice, ' New chat ')
+  choice.templateRevision = 4
+  await capturing
   const input = preview.mock.calls[0]!.arguments[0]
   assert.ok(input)
   assert.equal(input.storeId, 'store')
   assert.equal(input.sourceSessionId, 'source')
   assert.equal(input.sourceAssignmentVersion, 7)
   assert.equal(input.name, 'New chat')
+  assert.equal(input.templateId, 'template')
+  assert.equal(input.templateRevision, 3)
+  assert.equal(input.presetId, undefined)
   assert.equal(state.operation.value?.taskId, null)
-  await state.preview('fake', ' New chat ')
+  await state.preview({ ...choice, templateRevision: 3 }, ' New chat ')
   const retry = preview.mock.calls[1]!.arguments[0]
   assert.ok(retry)
   assert.equal(retry.requestId, input.requestId)
@@ -163,8 +169,8 @@ test('continuing without preview confirms once despite repeated clicks', async t
     handoff('ready', { targetSessionId: 'target' })
   )
   await Promise.all([
-    state.continueWithoutPreview('fake', 'New chat'),
-    state.continueWithoutPreview('fake', 'New chat')
+    state.continueWithoutPreview({ presetId: 'fake' }, 'New chat'),
+    state.continueWithoutPreview({ presetId: 'fake' }, 'New chat')
   ])
   assert.equal(confirm.mock.callCount(), 1)
   assert.deepEqual(confirm.mock.calls[0]!.arguments, ['h1', 'digest'])
@@ -179,7 +185,7 @@ test('continuing without preview stops when capturing context fails', async t =>
   const confirm = t.mock.method(taskJournalApi, 'confirm', async () =>
     handoff('preparing')
   )
-  await state.continueWithoutPreview('fake')
+  await state.continueWithoutPreview({ presetId: 'fake' })
   assert.equal(confirm.mock.callCount(), 0)
   assert.equal(state.error.value, 'The source changed.')
   assert.equal(state.busy.value, false)

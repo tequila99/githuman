@@ -444,11 +444,13 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       presets: () => registry.listPresets(),
       openProbe: presetId => registry.openProbe(presetId)
     })
+    const templates = new AgentTemplateService(db, () => registry.listPresets())
     const handoffs = new TaskHandoffService(
       artifacts,
       registry,
       repositoryPath,
-      actor => actor.id === 'local' || devices.isTrusted(actor.id)
+      actor => actor.id === 'local' || devices.isTrusted(actor.id),
+      templates
     )
     handoffs.setErrorHandler(error =>
       app.log.error({ err: error }, 'Could not finish task handoff')
@@ -462,7 +464,6 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     artifacts.tasks.attachSessions(registry)
     artifacts.journal.attachSessions(registry)
     artifacts.lifecycle.attachSessions(registry)
-    const templates = new AgentTemplateService(db, () => registry.listPresets())
     artifacts.lifecycle.attachTemplates(templates)
     app.register(agentTemplateRoutes, { templates, capabilities })
     app.register(agentRoutes, {
