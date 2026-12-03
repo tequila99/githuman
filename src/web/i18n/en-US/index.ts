@@ -478,6 +478,7 @@ export default {
     title: 'Notes',
     unsupported:
       'This note uses Markdown that is not supported by the visual editor. Edit the source to keep its content.',
+    retryVisual: 'Open in the visual editor again',
     tags: 'Tags',
     properties: 'Properties',
     addProperty: 'Add property',

@@ -191,6 +191,34 @@ test('an autolink for a bare URL keeps the same content, other link changes do n
   assert.equal(sameMarkdownContent('see http://a.test', 'see'), false)
 })
 
+test('emphasis inside a self link matches the editor output with emphasis outside', () => {
+  assert.equal(
+    sameMarkdownContent(
+      '[*https://t.me/a\\_b*](https://t.me/a_b)',
+      '*<https://t.me/a_b>*'
+    ),
+    true
+  )
+  assert.equal(
+    sameMarkdownContent(
+      '[**http://a.test**](http://a.test)',
+      '**<http://a.test>**'
+    ),
+    true
+  )
+  assert.equal(
+    sameMarkdownContent('[*http://a.test*](http://a.test)', '<http://a.test>'),
+    false
+  )
+  assert.equal(
+    sameMarkdownContent(
+      '[*http://a.test* x](http://a.test)',
+      '*<http://a.test>*'
+    ),
+    false
+  )
+})
+
 test('text that looks like a list marker is detected for escaping', () => {
   assert.equal(startsLikeListMarker('1. '), true)
   assert.equal(startsLikeListMarker('12) item'), true)

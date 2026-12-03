@@ -50,6 +50,7 @@ onMounted(() => emit('ready'))
       @save="emit('save')"
       @reload="emit('reload')"
       @copy="emit('copy')"
+      @retry-visual="mode = 'visual'"
     />
     <NoteEditorBody
       ref="editor"

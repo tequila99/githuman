@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { mdiRefresh } from '@mdi/js'
 import type { NoteDraft } from '@/stores/notes-store'
+import { TOOLTIP_DELAY_MS } from '@/utils/tooltip'
 
 const props = defineProps<{
   draft: NoteDraft
   editorError: string
   visualUnsupported: boolean
 }>()
-const emit = defineEmits<{ save: []; reload: []; copy: [] }>()
+const emit = defineEmits<{
+  save: []
+  reload: []
+  copy: []
+  retryVisual: []
+}>()
 const { t } = useI18n()
 const saveFailed = computed(
   () => props.draft.status === 'error' || props.draft.status === 'conflict'
@@ -25,7 +32,21 @@ const saveFailed = computed(
     v-if="visualUnsupported"
     dense
     class="note-banner bg-orange-1 text-dark q-mx-md"
-    >{{ t('notes.unsupported') }}</q-banner
+    >{{ t('notes.unsupported') }}
+    <template #action
+      ><q-btn
+        class="app-icon-control"
+        flat
+        dense
+        round
+        :icon="mdiRefresh"
+        :aria-label="t('notes.retryVisual')"
+        @click="emit('retryVisual')"
+        ><q-tooltip :delay="TOOLTIP_DELAY_MS">{{
+          t('notes.retryVisual')
+        }}</q-tooltip></q-btn
+      ></template
+    ></q-banner
   >
   <q-banner
     dense
