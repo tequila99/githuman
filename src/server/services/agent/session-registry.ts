@@ -207,12 +207,14 @@ export function createSessionRegistry(options: {
   }
 
   function closeAll(): void {
+    // Server shutdown: skip the asynchronous ACP session deletion and stop
+    // the child processes synchronously, before the server process exits.
     for (const probe of probes) {
-      probe.close()
+      probe.close({ deleteSession: false })
     }
     probes.clear()
     for (const session of sessions.values()) {
-      session.close()
+      session.close({ deleteSession: false })
     }
     for (const id of sessions.keys()) {
       drop(id)
@@ -278,6 +280,7 @@ export function createSessionRegistry(options: {
         onJournalError: options.onJournalError,
         onAccessChanged: () => broadcast({ type: 'sessions' }),
         permissionPolicy,
+        deleteOnClose: kind === 'validation',
         autoApprove: startsWithAutoApprove(preset, permissionPolicy, kind),
         mcpServers,
         // Open chats are told apart by name: a taken one gets "(1)", "(2)", …
@@ -347,6 +350,7 @@ export function createSessionRegistry(options: {
       const session = new AgentSession({
         preset,
         name: preset.title,
+        deleteOnClose: true,
         cwd: options.repositoryPath
       })
       probes.add(session)

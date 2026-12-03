@@ -1,3 +1,4 @@
+import { localOpencodeLaunch } from '../adapters/opencode/launch.ts'
 import { localPiLaunch } from '../adapters/pi-acp/launch.ts'
 import { isSystemError } from '../utils/system-error.ts'
 import { readFileSync } from 'node:fs'
@@ -40,6 +41,12 @@ export const DEFAULT_AGENT_PRESETS: readonly AgentPreset[] = [
     command: 'npx',
     args: ['-y', '@agentclientprotocol/codex-acp'],
     autoApprovesEdits: false
+  },
+  {
+    id: 'opencode',
+    title: 'OpenCode',
+    ...localOpencodeLaunch(),
+    autoApprovesEdits: true
   }
 ]
 

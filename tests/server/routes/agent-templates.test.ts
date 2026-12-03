@@ -22,13 +22,13 @@ const PRESET: AgentPreset = {
   env: { FAKE_LEVELS: 'low,medium,high' }
 }
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, env: Record<string, string> = {}) {
   const fixture = await createTempGitRepo()
   t.after(fixture.cleanup)
   const app = buildApp({
     repositoryPath: fixture.dir,
     db: createTestDatabase(),
-    agentPresets: [PRESET]
+    agentPresets: [{ ...PRESET, env: { ...PRESET.env, ...env } }]
   })
   t.after(async () => {
     await app.close()
@@ -53,7 +53,11 @@ async function setup(t: TestContext) {
     }
   }
 
-  async function createTemplate(name: string, modelId = 'm2', level = 'high') {
+  async function createTemplate(
+    name: string,
+    modelId = 'm2',
+    level: string | null = 'high'
+  ) {
     const res = await send('POST', '/api/agent/templates', {
       name,
       presetId: 'fake',
@@ -154,6 +158,19 @@ test('bad bodies are refused', async t => {
   ]) {
     assert.equal((await send('POST', '/api/agent/templates', body)).status, 400)
   }
+})
+
+test('a bad body names the failing field', async t => {
+  const { send } = await setup(t)
+  const res = await send('POST', '/api/agent/templates', {
+    name: '',
+    presetId: 'fake',
+    modelId: 'm1',
+    level: 'low'
+  })
+  assert.equal(res.status, 400)
+  assert.equal(res.body?.code, 'GHT_AGENT_TEMPLATE_INVALID')
+  assert.match(JSON.stringify(res.body), /name/)
 })
 
 test('a request from a foreign host is refused', async t => {
@@ -349,4 +366,74 @@ test('the legacy flag and role list round-trip through create, list, update and 
     remaining.some(item => item.isDefaultValidator),
     false
   )
+})
+
+test('explicit null survives HTTP create/update/list and starts a model without levels', async t => {
+  const { send, createTemplate, settle } = await setup(t, {
+    FAKE_NO_LEVEL_M2: '1'
+  })
+  const template = await createTemplate('No level', 'm2', null)
+  assert.equal(template.level, null)
+  assert.deepEqual((await send('GET', '/api/agent/templates')).body, [template])
+  const changed = await send('PUT', `/api/agent/templates/${template.id}`, {
+    name: template.name,
+    presetId: 'fake',
+    modelId: 'm2',
+    level: null,
+    roles: ['DEFAULT_VALIDATOR'],
+    expectedRevision: 1
+  })
+  assert.equal(changed.status, 200)
+  assert.equal(changed.body?.level, null)
+  assert.equal(changed.body?.revision, 2)
+  assert.equal(changed.body?.isDefaultValidator, true)
+  const started = await send('POST', '/api/agent/sessions', {
+    templateId: template.id,
+    templateRevision: 2
+  })
+  assert.equal(started.status, 201)
+  const info = await settle(started.body?.id as string)
+  assert.equal(info.status, 'ready', info.error ?? '')
+  assert.equal(
+    (
+      await send('PUT', `/api/agent/templates/${template.id}`, {
+        name: template.name,
+        presetId: 'fake',
+        modelId: 'm2',
+        level: null,
+        expectedRevision: 1
+      })
+    ).status,
+    409
+  )
+})
+
+test('null is explicit: missing, blank and coerced levels are rejected on create and update', async t => {
+  const { send, createTemplate } = await setup(t)
+  const saved = await createTemplate('Existing')
+  for (const fields of [
+    {},
+    ...['', '   ', false, 0].map(level => ({ level }))
+  ]) {
+    const input = {
+      name: 'Invalid',
+      presetId: 'fake',
+      modelId: 'm1',
+      ...fields
+    }
+    assert.equal(
+      (await send('POST', '/api/agent/templates', input)).status,
+      400
+    )
+    assert.equal(
+      (
+        await send('PUT', `/api/agent/templates/${saved.id}`, {
+          ...input,
+          expectedRevision: 1
+        })
+      ).status,
+      400
+    )
+  }
+  assert.deepEqual((await send('GET', '/api/agent/templates')).body, [saved])
 })

@@ -14,7 +14,7 @@ export interface CapabilityOption {
 /**
  * - known: the agent listed levels for this model.
  * - unknown: no session showed the levels of this model; the form offers all known levels.
- * - none: the agent offers no level for this model; a template cannot use it.
+ * - none: the agent offers no level for this model; the template must use null.
  */
 export type LevelState = 'known' | 'unknown' | 'none'
 
@@ -25,7 +25,7 @@ function label(value: string, name: string): string {
 /** The saved value stays visible when the agent no longer lists it. */
 function withSaved(
   options: CapabilityOption[],
-  saved: string | undefined,
+  saved: string | null | undefined,
   notListedLabel: (value: string) => string
 ): CapabilityOption[] {
   if (!saved || options.some(option => option.value === saved)) {
@@ -39,7 +39,7 @@ function withSaved(
 
 export function modelOptions(
   models: readonly AgentModelCapability[],
-  saved: string | undefined,
+  saved: string | null | undefined,
   notListedLabel: (value: string) => string
 ): CapabilityOption[] {
   return withSaved(
@@ -56,7 +56,7 @@ export function modelOptions(
 export function levelOptions(
   models: readonly AgentModelCapability[],
   modelId: string | null,
-  saved: string | undefined,
+  saved: string | null | undefined,
   notListedLabel: (value: string) => string
 ): { options: CapabilityOption[]; state: LevelState } {
   const model = models.find(item => item.value === modelId)

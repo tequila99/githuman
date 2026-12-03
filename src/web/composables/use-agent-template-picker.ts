@@ -1,3 +1,4 @@
+import { useI18n } from 'vue-i18n'
 import { computed, onMounted, type Ref } from 'vue'
 import { useAgentStore } from '@/stores/agent-store'
 import { useAgentTemplateStore } from '@/stores/agent-template-store'
@@ -5,6 +6,7 @@ import { templateCaption } from '@/utils/agent-preset-options'
 
 /** Coordinates template selection and the template list. */
 export function useAgentTemplatePicker(selected: Ref<string | null>) {
+  const { t } = useI18n()
   const agent = useAgentStore()
   const store = useAgentTemplateStore()
 
@@ -15,7 +17,11 @@ export function useAgentTemplatePicker(selected: Ref<string | null>) {
         value: template.id,
         isDefaultValidator: template.isDefaultValidator,
         label: template.name,
-        caption: templateCaption(preset?.title, template)
+        caption: templateCaption(
+          preset?.title,
+          template,
+          t('agent.templates.noLevel')
+        )
       }
     })
   )

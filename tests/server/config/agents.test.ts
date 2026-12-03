@@ -27,10 +27,10 @@ test('without an overrides file the defaults are returned', t => {
   assert.deepEqual(loadAgentPresets(withFile(t)), [...DEFAULT_AGENT_PRESETS])
 })
 
-test('the four target agents have presets, pinned where verified', () => {
+test('the target agents have presets, pinned where verified', () => {
   assert.deepEqual(
     DEFAULT_AGENT_PRESETS.map(p => p.id),
-    ['claude', 'pi', 'cursor', 'codex']
+    ['claude', 'pi', 'cursor', 'codex', 'opencode']
   )
   assert.ok(DEFAULT_AGENT_PRESETS.find(p => p.id === 'pi')?.autoApprovesEdits)
   assert.ok(
@@ -186,4 +186,38 @@ test('a preset is available when its command is on the PATH the agent will get',
     describePreset({ ...preset, env: { PATH: '/nowhere' } }).available,
     false
   )
+})
+
+test('OpenCode metadata and user overrides are preserved', t => {
+  const preset = loadAgentPresets(
+    withFile(t, JSON.stringify({ opencode: { env: { PATH: '/custom' } } }))
+  ).find(p => p.id === 'opencode')
+  const original = DEFAULT_AGENT_PRESETS.find(p => p.id === 'opencode')
+  assert.ok(preset)
+  assert.ok(original)
+  assert.equal(preset.command, original.command)
+  assert.deepEqual(preset.args, ['acp'])
+  assert.equal(preset.autoApprovesEdits, true)
+  assert.deepEqual(preset.env, { PATH: '/custom' })
+  const overridden = loadAgentPresets(
+    withFile(
+      t,
+      JSON.stringify({
+        opencode: {
+          command: '/missing/opencode',
+          args: ['custom'],
+          env: { A: 'B' }
+        }
+      })
+    )
+  ).find(p => p.id === 'opencode')
+  assert.ok(overridden)
+  assert.deepEqual(describePreset(overridden), {
+    id: 'opencode',
+    title: 'OpenCode',
+    available: false,
+    autoApprovesEdits: true
+  })
+  assert.deepEqual(overridden.args, ['custom'])
+  assert.deepEqual(overridden.env, { A: 'B' })
 })

@@ -25,7 +25,7 @@ settings.level = (process.env.FAKE_LEVELS ?? '').split(',')[0] ?? ''
 /** Levels that the agent lists now; they can depend on the model. */
 function levels(): string[] {
   const list =
-    settings.model === 'm2' && process.env.FAKE_LEVELS_M2
+    settings.model === 'm2' && process.env.FAKE_LEVELS_M2 !== undefined
       ? process.env.FAKE_LEVELS_M2
       : (process.env.FAKE_LEVELS ?? '')
   return list.split(',').filter(Boolean)
@@ -62,7 +62,9 @@ function configOptions(): acp.SessionConfigOption[] {
       type: 'boolean',
       currentValue: settings.fast
     },
-    ...(process.env.FAKE_LEVELS
+    ...((process.env.FAKE_LEVELS !== undefined ||
+      process.env.FAKE_LEVELS_M2 !== undefined) &&
+    !(settings.model === 'm2' && process.env.FAKE_NO_LEVEL_M2 === '1')
       ? [
           {
             id: 'reasoning_effort',
@@ -143,7 +145,10 @@ const app = acp
         settings.model = String(ctx.params.value)
       }
     } else if (ctx.params.configId === 'reasoning_effort') {
-      if (process.env.FAKE_REFUSE_LEVEL === '1') {
+      if (
+        process.env.FAKE_REFUSE_LEVEL === '1' ||
+        process.env.FAKE_FORBID_SET_LEVEL === '1'
+      ) {
         throw new acp.RequestError(-32602, 'level refused')
       }
       settings.level = String(ctx.params.value)

@@ -11,7 +11,7 @@ interface TemplateRow {
   name: string
   preset_id: string
   model_id: string
-  level: string
+  level: string | null
   created_at: string
   roles: string
   updated_at: string
@@ -23,7 +23,7 @@ export interface AgentTemplateValues {
   nameKey: string
   presetId: string
   modelId: string
-  level: string
+  level: string | null
   roles: AgentTemplateRole[]
 }
 

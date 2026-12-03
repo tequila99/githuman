@@ -104,7 +104,7 @@ async function submit(withoutPreview: boolean) {
     frozen.value = {
       presetId: selected.presetId,
       label: selected.name,
-      caption: templateCaption(title, selected)
+      caption: templateCaption(title, selected, t('agent.templates.noLevel'))
     }
   }
   continuing.value = withoutPreview

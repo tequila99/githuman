@@ -19,6 +19,7 @@ const {
   models,
   modelChoices,
   levels,
+  launchValid,
   onPresetChange,
   onModelChange,
   loadModels
@@ -59,9 +60,9 @@ function selectLevel(value: string | boolean) {
   if (typeof value === 'string') level.value = value
 }
 watch(
-  () => levels.value.state,
-  levelState => {
-    emit('validityChange', levelState !== 'none')
+  launchValid,
+  valid => {
+    emit('validityChange', valid)
   },
   { immediate: true }
 )
@@ -113,18 +114,22 @@ watch(
       <div class="text-caption text-grey-6">{{
         t('agent.templates.level')
       }}</div>
+      <div v-if="levels.state === 'none'" class="text-body2">{{
+        t('agent.templates.noLevel')
+      }}</div>
       <AgentConfigButton
+        v-else
         class="launch-options__button"
         :option="levelOption"
-        :disabled="modelId === null || levels.state === 'none'"
+        :disabled="modelId === null"
         @select="selectLevel"
       />
     </div>
   </div>
   <div
     v-if="levels.state === 'none' && modelId !== null"
-    role="alert"
-    class="text-negative text-caption"
+    role="status"
+    class="text-grey-6 text-caption"
     >{{ t('agent.templates.levelNone') }}</div
   >
 </template>

@@ -1017,3 +1017,48 @@ test('a rejected automatic first prompt fails the handoff, releases source and i
     /First prompt was refused/
   )
 })
+
+test('handoff freezes a nullable-level launch and replays without changing the model', async t => {
+  const { db, storage, registry, handoffs, task, chat } = await setup(t)
+  const source = await chat()
+  const templates = new AgentTemplateService(db, () => registry.listPresets())
+  const saved = templates.create({
+    name: 'No level',
+    presetId: 'fake',
+    modelId: 'm2',
+    level: null
+  })
+  const input = {
+    requestId: randomUUID(),
+    storeId: storage.storeId,
+    templateId: saved.id,
+    templateRevision: 1,
+    sourceSessionId: source.id,
+    sourceAssignmentVersion: storage.definitions.assignment(source.id).version
+  }
+  const preview = await handoffs.preview(task.id, input, USER)
+  assert.equal(
+    storage.journal.repository.handoff(preview.id)?.launch?.level,
+    null
+  )
+  templates.update(saved.id, 1, {
+    name: 'Changed',
+    presetId: 'fake',
+    modelId: 'm3',
+    level: 'high'
+  })
+  assert.equal((await handoffs.preview(task.id, input, USER)).id, preview.id)
+  handoffs.confirm(preview.id, preview.digest, USER)
+  await until(() => handoffs.get(preview.id, USER).state !== 'preparing')
+  const result = handoffs.get(preview.id, USER)
+  assert.equal(result.state, 'ready', result.error ?? '')
+  const successor = registry.get(result.targetSessionId!)!
+  assert.equal(
+    successor.state().config.find(option => option.category === 'model')
+      ?.currentValue,
+    'm2'
+  )
+  const count = registry.list().length
+  handoffs.confirm(preview.id, preview.digest, USER)
+  assert.equal(registry.list().length, count)
+})
