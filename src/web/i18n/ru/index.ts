@@ -5,6 +5,10 @@ export default {
   ...enUS,
   agent: {
     ...enUS.agent,
+    config: {
+      ...enUS.agent.config,
+      subscriptionOnly: 'Только модели по подписке'
+    },
     templates: {
       ...enUS.agent.templates,
       noLevel: 'Без уровня',

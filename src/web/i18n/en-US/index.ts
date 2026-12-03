@@ -923,7 +923,8 @@ export default {
     config: {
       failed: 'Could not change "{name}"',
       noMatch: 'No matches',
-      filter: 'Filter'
+      filter: 'Filter',
+      subscriptionOnly: 'Subscription models only'
     },
     attach: {
       menu: 'Add',
