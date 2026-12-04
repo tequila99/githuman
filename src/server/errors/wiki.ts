@@ -35,3 +35,14 @@ export const WikiSearchUnavailableError = createError(
   'Full-text search is unavailable: this SQLite build has no FTS5.',
   503
 )
+export const WikiOperationNotFoundError = createError<[message?: string]>(
+  'GHT_WIKI_OPERATION_NOT_FOUND',
+  '%s',
+  404
+)
+/** A failed publish left files that differ from the intent. Writes are blocked. */
+export const WikiRecoveryRequiredError = createError<[message?: string]>(
+  'GHT_WIKI_RECOVERY_REQUIRED',
+  '%s',
+  503
+)

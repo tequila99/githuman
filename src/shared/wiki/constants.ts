@@ -13,6 +13,32 @@ export const WIKI_DEFAULT_NEW_PAGE_LIMIT = 8
 export const WIKI_NEW_PAGE_LIMIT_MAX = 100
 /** Largest page or snapshot file that the server reads, in UTF-8 bytes. */
 export const WIKI_PAGE_MAX_BYTES = 1024 * 1024
+/** Largest note text that one ingest operation may freeze, in UTF-8 bytes. */
+export const WIKI_SOURCE_MAX_BYTES = WIKI_PAGE_MAX_BYTES
+/** Chunk of a staged source that one read_source call returns. */
+export const WIKI_SOURCE_CHUNK_BYTES = 64 * 1024
+/** Largest page package that one commit may publish, in UTF-8 bytes. */
+export const WIKI_DRAFT_MAX_BYTES = 16 * 1024 * 1024
+/** Images that one ingest prompt may carry. */
+export const WIKI_MAX_IMAGES = 10
+/** Largest image file that the librarian receives, in bytes. */
+export const WIKI_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+/** Total source image bytes that one ingest prompt may carry. */
+export const WIKI_IMAGES_TOTAL_MAX_BYTES = 20 * 1024 * 1024
+/** Live librarian sessions. This is not MAX_AGENT_SESSIONS. */
+export const WIKI_MAX_LIBRARIANS = 3
+/** Time after which a finished operation report is no longer readable. */
+export const WIKI_REPORT_TTL_MS = 5 * 60 * 1000
+/** Lines of log.md after which the server archives the log. */
+export const WIKI_LOG_ROTATE_LINES = 500
+/** Longest routing step of an automatic ingest. */
+export const WIKI_ROUTE_TIMEOUT_MS = 5 * 60 * 1000
+/** Longest ingest of one wiki after the lock is taken. */
+export const WIKI_INGEST_TIMEOUT_MS = 20 * 60 * 1000
+/** Longest wait for the user to confirm operation targets. */
+export const WIKI_TARGETS_WAIT_MS = 10 * 60 * 1000
+/** Longest wait for the user to choose a librarian. */
+export const WIKI_CHOICE_WAIT_MS = 10 * 60 * 1000
 /** Largest page of a list or search result. */
 export const WIKI_LIST_LIMIT_MAX = 100
 /** Search query length in Unicode code points. */

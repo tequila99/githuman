@@ -42,6 +42,9 @@ function selectSaved(template: { id: string }) {
               <q-item-label v-if="opt.isDefaultValidator" caption>{{
                 t('agent.templates.defaultValidator')
               }}</q-item-label>
+              <q-item-label v-if="opt.isDefaultLibrarian" caption>{{
+                t('agent.templates.defaultLibrarian')
+              }}</q-item-label>
               <q-item-label caption>{{ opt.caption }}</q-item-label>
             </q-item-section>
           </q-item>

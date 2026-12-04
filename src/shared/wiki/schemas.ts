@@ -400,3 +400,388 @@ export const WikiToolUpdateBody = Type.Object(
     description: 'Change the wiki name or description.'
   }
 )
+
+// Ingest operations (ADR 0151). A wiki session uses the operation-scoped tools.
+
+const OperationId = Type.String({
+  pattern: UUID_PATTERN_SOURCE,
+  description: 'Wiki operation UUID.'
+})
+
+export const WikiOperationTargetSchema = Type.Object(
+  {
+    wikiId: WikiId,
+    wikiName: Type.String({
+      description: 'Wiki name, or the id when removed.'
+    }),
+    state: LiteralUnion(
+      [
+        'pending',
+        'running',
+        'committed',
+        'skipped',
+        'failed',
+        'cancelled',
+        'recovery_required'
+      ],
+      { description: 'Outcome of this wiki.' }
+    ),
+    phase: Type.String({ description: 'Current step of this target.' }),
+    sourceFile: Nullable(
+      Type.String({ description: 'Snapshot file under raw/.' })
+    ),
+    receipt: Nullable(
+      Type.Object(
+        {
+          sourceId: Type.String({ description: 'Committed source UUID.' }),
+          sourceFile: Type.String({ description: 'Snapshot file.' }),
+          pagesCreated: Type.Array(Type.String({ description: 'Page slug.' }), {
+            description: 'Pages that the package created.'
+          }),
+          pagesUpdated: Type.Array(Type.String({ description: 'Page slug.' }), {
+            description: 'Pages that the package changed.'
+          }),
+          backlinks: Type.Array(
+            Type.Object(
+              {
+                slug: Type.String({ description: 'Linking page slug.' }),
+                title: Type.String({ description: 'Linking page title.' })
+              },
+              { description: 'Page that links to a changed page.' }
+            ),
+            { description: 'Backlinks of the changed pages.' }
+          ),
+          imagesSkipped: Type.Integer({
+            minimum: 0,
+            description: 'Images omitted from the agent prompt.'
+          }),
+          logRotated: Type.Boolean({
+            description: 'The server archived the old log.md.'
+          })
+        },
+        { description: 'What the server published for this wiki.' }
+      )
+    ),
+    error: Nullable(Type.String({ description: 'Target failure text.' })),
+    updatedAt: Type.String({ description: 'Last target change, ISO 8601.' })
+  },
+  { description: 'One wiki of an ingest operation.' }
+)
+
+export const WikiOperationSchema = Type.Object(
+  {
+    id: OperationId,
+    kind: LiteralUnion(['route', 'ingest', 'query', 'lint', 'save_answer'], {
+      description: 'Operation kind. Stage 0151 starts ingest.'
+    }),
+    state: LiteralUnion(
+      [
+        'awaiting_choice',
+        'awaiting_targets',
+        'queued',
+        'running',
+        'completed',
+        'failed',
+        'cancelled',
+        'interrupted'
+      ],
+      { description: 'Lifecycle state of the operation.' }
+    ),
+    phase: Type.String({ description: 'Current step of the operation.' }),
+    wikiIds: Type.Array(WikiId, { description: 'Target wikis.' }),
+    currentWikiId: Nullable(WikiId),
+    note: Nullable(
+      Type.Object(
+        {
+          storageId: Type.String({ description: 'Notes storage UUID.' }),
+          noteId: Type.String({ description: 'Note UUID.' }),
+          path: Type.String({ description: 'Note path at freeze time.' })
+        },
+        { description: 'Frozen note of the operation.' }
+      )
+    ),
+    presetId: Nullable(
+      Type.String({ description: 'Chosen preset when no template is used.' })
+    ),
+    launch: Nullable(
+      Type.Object(
+        {
+          templateId: Type.String({ description: 'Chosen template UUID.' }),
+          templateRevision: Type.Integer({
+            minimum: 1,
+            description: 'Template revision that the server fixed.'
+          }),
+          presetId: Type.String({ description: 'Agent preset.' }),
+          modelId: Type.String({ description: 'Exact model.' }),
+          level: Nullable(
+            Type.String({ description: 'Reasoning level or null.' })
+          )
+        },
+        { description: 'Frozen launch of the librarian.' }
+      )
+    ),
+    sessionId: Nullable(
+      Type.String({ description: 'Agent session of the librarian.' })
+    ),
+    routeProposal: Nullable(
+      Type.Object(
+        {
+          wikiIds: Type.Array(WikiId, {
+            description: 'Wikis that the librarian proposes.'
+          }),
+          newWiki: Nullable(
+            Type.Object(
+              {
+                name: Name,
+                description: Description,
+                language: WikiLanguageSchema
+              },
+              { description: 'New wiki that the librarian proposes.' }
+            )
+          ),
+          reason: Type.String({ description: 'Why these targets.' })
+        },
+        { description: 'Targets proposed by the routing step.' }
+      )
+    ),
+    targets: Type.Array(WikiOperationTargetSchema, {
+      description: 'Per-wiki outcomes and receipts.'
+    }),
+    report: Nullable(Type.String({ description: 'Librarian report text.' })),
+    error: Nullable(Type.String({ description: 'Operation failure text.' })),
+    createdAt: Type.String({ description: 'Start time, ISO 8601.' }),
+    startedAt: Nullable(Type.String({ description: 'Queue exit time.' })),
+    finishedAt: Nullable(Type.String({ description: 'End time.' })),
+    expiresAt: Nullable(
+      Type.String({ description: 'Report expiry time, ISO 8601.' })
+    )
+  },
+  { description: 'Ingest operation with target receipts.' }
+)
+
+export const WikiOperationsSchema = Type.Object(
+  {
+    operations: Type.Array(WikiOperationSchema, {
+      description: 'Operations, newest first.'
+    })
+  },
+  { description: 'Wiki operation list.' }
+)
+
+export const WikiLaunchChoiceSchema = Type.Union(
+  [
+    Type.Object(
+      {
+        presetId: Type.String({
+          minLength: 1,
+          maxLength: 128,
+          description: 'Agent preset from GET /api/agent/presets.'
+        })
+      },
+      { additionalProperties: false, description: 'Start this preset.' }
+    ),
+    Type.Object(
+      {
+        templateId: Type.String({
+          pattern: UUID_PATTERN_SOURCE,
+          description: 'Launch template UUID.'
+        }),
+        templateRevision: Type.Integer({
+          minimum: 1,
+          description: 'Template revision that the user saw.'
+        })
+      },
+      { additionalProperties: false, description: 'Start this template.' }
+    )
+  ],
+  { description: 'Agent choice of an operation.' }
+)
+
+export const StartWikiIngestBody = Type.Object(
+  {
+    requestId: RequestId,
+    kind: Type.Literal('ingest', { description: 'Only ingest is available.' }),
+    note: Type.Object(
+      {
+        storageId: Type.String({
+          pattern: UUID_PATTERN_SOURCE,
+          description: 'Notes storage UUID.'
+        }),
+        noteId: Type.String({
+          pattern: UUID_PATTERN_SOURCE,
+          description: 'Note UUID.'
+        })
+      },
+      { additionalProperties: false, description: 'Saved note to ingest.' }
+    ),
+    wikiIds: Type.Optional(
+      Type.Array(WikiId, {
+        minItems: 1,
+        maxItems: 100,
+        uniqueItems: true,
+        description: 'Target wikis. Omit with auto=true.'
+      })
+    ),
+    auto: Type.Optional(
+      Type.Boolean({
+        description: 'Ask the librarian to choose targets.'
+      })
+    ),
+    launch: Type.Optional(WikiLaunchChoiceSchema)
+  },
+  {
+    additionalProperties: false,
+    description: 'Start an ingest of one saved note.'
+  }
+)
+
+export const WikiOperationParams = Type.Object(
+  { id: OperationId },
+  { additionalProperties: false, description: 'Operation path parameters.' }
+)
+export const WikiOperationChoiceBody = Type.Object(
+  {
+    choice: Nullable(WikiLaunchChoiceSchema)
+  },
+  {
+    additionalProperties: false,
+    description: 'Choose a librarian, or cancel with null.'
+  }
+)
+export const WikiOperationTargetsBody = Type.Object(
+  {
+    wikiIds: Type.Array(WikiId, {
+      minItems: 1,
+      maxItems: 100,
+      uniqueItems: true,
+      description: 'Confirmed target wikis.'
+    }),
+    newWiki: Type.Optional(
+      Type.Object(
+        {
+          requestId: RequestId,
+          name: Name,
+          description: Type.Optional(Description),
+          language: WikiLanguageSchema
+        },
+        { additionalProperties: false, description: 'Create a new target.' }
+      )
+    )
+  },
+  { additionalProperties: false, description: 'Confirm the ingest targets.' }
+)
+export const WikiOperationsQuery = Type.Object(
+  {
+    active: Type.Optional(
+      Type.Boolean({ description: 'Only operations that are not finished.' })
+    )
+  },
+  { additionalProperties: false, description: 'Operation list filter.' }
+)
+export const WikiTranscriptSchema = Type.Object(
+  {
+    entries: Type.Array(
+      Type.Object(
+        {
+          at: Type.String({ description: 'Time, ISO 8601.' }),
+          kind: Type.String({ description: 'Event kind.' }),
+          text: Type.String({ description: 'Read-only event text.' })
+        },
+        { description: 'One transcript entry.' }
+      ),
+      { description: 'Bounded read-only history.' }
+    )
+  },
+  { description: 'Librarian progress history.' }
+)
+
+export const WikiToolReadSourceBody = Type.Object(
+  {
+    operationId: OperationId,
+    offset: Type.Optional(
+      Type.Integer({ minimum: 0, description: 'Byte offset of this chunk.' })
+    ),
+    length: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        maximum: 65536,
+        description: 'Requested chunk size; the server may return less.'
+      })
+    )
+  },
+  { additionalProperties: false, description: 'Read the staged note source.' }
+)
+export const WikiToolProposeTargetsBody = Type.Object(
+  {
+    operationId: OperationId,
+    wikiIds: Type.Array(WikiId, {
+      minItems: 1,
+      maxItems: 100,
+      uniqueItems: true,
+      description: 'Existing wikis that the note belongs to.'
+    }),
+    newWiki: Type.Optional(
+      Type.Object(
+        {
+          name: Name,
+          description: Type.Optional(Description),
+          language: WikiLanguageSchema
+        },
+        { additionalProperties: false, description: 'Suggested new wiki.' }
+      )
+    ),
+    reason: Type.String({
+      maxLength: 2000,
+      description: 'Why these targets fit the note.'
+    })
+  },
+  { additionalProperties: false, description: 'Propose ingest targets.' }
+)
+export const WikiToolPutPageBody = Type.Object(
+  {
+    operationId: OperationId,
+    wikiId: WikiId,
+    slug: Slug,
+    title: Name,
+    type: WikiPageTypeSchema,
+    tags: Type.Array(Type.String({ maxLength: 100 }), {
+      maxItems: 50,
+      description: 'Page tags.'
+    }),
+    sources: Type.Array(Type.String({ maxLength: 300 }), {
+      maxItems: 100,
+      description: 'Raw snapshot reference or source page slugs.'
+    }),
+    body: Type.String({
+      maxLength: 1024 * 1024,
+      description: 'Markdown body without frontmatter.'
+    }),
+    baseHash: Type.Optional(
+      Type.String({
+        maxLength: 64,
+        description: 'Hash of the page that the update replaces.'
+      })
+    )
+  },
+  { additionalProperties: false, description: 'Add or replace a page draft.' }
+)
+export const WikiToolCommitBody = Type.Object(
+  {
+    operationId: OperationId,
+    wikiId: WikiId
+  },
+  {
+    additionalProperties: false,
+    description: 'Publish the drafts of this wiki and operation.'
+  }
+)
+export const WikiToolSubmitReportBody = Type.Object(
+  {
+    operationId: OperationId,
+    report: Type.String({
+      maxLength: 16000,
+      description: 'Concise report of the ingest.'
+    })
+  },
+  { additionalProperties: false, description: 'Attach the librarian report.' }
+)

@@ -57,7 +57,8 @@ export {
   MAX_AGENT_TEMPLATES,
   DEFAULT_AGENT_LEVELS,
   AGENT_TEMPLATE_ROLES,
-  DEFAULT_VALIDATOR_ROLE
+  DEFAULT_VALIDATOR_ROLE,
+  DEFAULT_LIBRARIAN_ROLE
 } from '../../shared/agent-templates/constants.ts'
 export type { AgentTemplateRole } from '../../shared/agent-templates/constants.ts'
 export type { BusMessage, BusPreview } from '../../shared/bus/types.ts'
@@ -192,5 +193,8 @@ export type {
   WikiCheck,
   WikiFinding,
   CreateWikiInput,
-  UpdateWikiInput
+  UpdateWikiInput,
+  WikiOperation,
+  WikiOperationTarget,
+  StartWikiIngestInput
 } from '../../shared/wiki/types.ts'

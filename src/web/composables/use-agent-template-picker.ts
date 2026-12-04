@@ -1,5 +1,6 @@
 import { useI18n } from 'vue-i18n'
 import { computed, onMounted, type Ref } from 'vue'
+import { DEFAULT_LIBRARIAN_ROLE } from '@/api/types'
 import { useAgentStore } from '@/stores/agent-store'
 import { useAgentTemplateStore } from '@/stores/agent-template-store'
 import { templateCaption } from '@/utils/agent-preset-options'
@@ -16,6 +17,7 @@ export function useAgentTemplatePicker(selected: Ref<string | null>) {
       return {
         value: template.id,
         isDefaultValidator: template.isDefaultValidator,
+        isDefaultLibrarian: template.roles.includes(DEFAULT_LIBRARIAN_ROLE),
         label: template.name,
         caption: templateCaption(
           preset?.title,

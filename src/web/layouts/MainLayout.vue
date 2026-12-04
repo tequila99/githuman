@@ -10,7 +10,8 @@ import {
   ref,
   computed
 } from 'vue'
-import type { QPageContainer } from 'quasar'
+import { Notify, type QPageContainer } from 'quasar'
+import { useI18n } from 'vue-i18n'
 import { registerPageElement } from '@/utils/windows/window-elements'
 import { useRepositoryStore } from '@/stores/repository-store'
 import { useServerEvents } from '@/composables/use-server-events'
@@ -20,10 +21,13 @@ import AgentSidebar from '@/components/agent/AgentSidebar.vue'
 import MainHeader from '@/components/MainHeader.vue'
 import ArtifactValidatorChoiceDialog from '@/components/artifacts/ArtifactValidatorChoiceDialog.vue'
 import ArtifactActionsDialog from '@/components/artifacts/ArtifactActionsDialog.vue'
+import WikiIngestDialog from '@/components/wiki/WikiIngestDialog.vue'
 import { useArtifactActions } from '@/composables/artifacts/use-artifact-actions'
 import MainMenu from '@/components/MainMenu.vue'
 import DeviceRequestDialog from '@/components/devices/DeviceRequestDialog.vue'
 import { useAccessStore } from '@/stores/access-store'
+import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
+import { isRecord } from '@/utils/guards'
 import { useWorkspaceCoordinator } from '@/composables/use-workspace-coordinator'
 import WorkspaceFooter from '@/components/WorkspaceFooter.vue'
 import { useVisibleViewport } from '@/composables/use-visible-viewport'
@@ -74,6 +78,27 @@ const repositoryEvents = useServerEvents(['files:changed'], () => {
 })
 onUnmounted(repositoryEvents.close)
 
+const { t } = useI18n()
+const wikiOperations = useWikiOperationsStore()
+const wikiOperationEvents = useServerEvents(['wiki:operation'], data => {
+  const id =
+    isRecord(data) && typeof data.operationId === 'string'
+      ? data.operationId
+      : undefined
+  if (!id) {
+    void wikiOperations.load()
+    return
+  }
+  void wikiOperations.changed(id)
+  const state = isRecord(data) ? data.state : undefined
+  if (state === 'completed') {
+    Notify.create({ message: t('wiki.ingest.done'), color: 'positive' })
+  } else if (state === 'failed') {
+    Notify.create({ message: t('wiki.ingest.failedNotice'), color: 'negative' })
+  }
+})
+onUnmounted(wikiOperationEvents.close)
+
 // One owner of the request queue for the whole shell, so it works on every page (ADR 0116).
 const artifactActions = useArtifactActions()
 const artifactActionsOpen = ref(false)
@@ -116,6 +141,7 @@ const {
       @retry="artifactActions.retry"
     />
     <ArtifactValidatorChoiceDialog v-if="agentEnabled" />
+    <WikiIngestDialog v-if="agentEnabled" />
     <MainMenu v-model="leftDrawerOpen" />
     <AgentSidebar v-if="agentEnabled" />
     <DeviceRequestDialog v-if="isLocal" />

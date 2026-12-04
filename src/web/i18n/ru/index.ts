@@ -75,7 +75,51 @@ export default {
       date_order: 'Неверные даты',
       merge_candidate: 'Кандидат на слияние'
     },
-    severity: { error: 'Ошибка', warning: 'Предупреждение' }
+    severity: { error: 'Ошибка', warning: 'Предупреждение' },
+    ingest: {
+      title: 'Добавить заметку в вики',
+      start: 'Запустить ingest',
+      targets: 'Целевые вики',
+      auto: 'Пусть библиотекарь выберет',
+      autoHint:
+        'Библиотекарь прочитает заметку и предложит вики. Ничего не публикуется до подтверждения целей.',
+      librarian: 'Библиотекарь',
+      chooseLibrarian: 'Выберите библиотекаря',
+      confirmTargets: 'Подтвердить цели',
+      proposed: 'Предложенные цели',
+      newWiki: 'Создать новую вики',
+      progress: 'Ход ingest',
+      transcript: 'Ход работы библиотекаря',
+      report: 'Отчёт',
+      done: 'Заметка добавлена в вики.',
+      failedNotice: 'Ingest не завершён.',
+      cancel: 'Отменить операцию',
+      close: 'Закрыть',
+      noTargets: 'Выберите хотя бы одну вики.',
+      states: {
+        awaiting_choice: 'Ожидание выбора библиотекаря',
+        awaiting_targets: 'Ожидание подтверждения целей',
+        queued: 'В очереди',
+        running: 'Выполняется',
+        completed: 'Завершено',
+        failed: 'Ошибка',
+        cancelled: 'Отменено',
+        interrupted: 'Прервано'
+      },
+      targetStates: {
+        pending: 'Ожидает',
+        running: 'Выполняется',
+        committed: 'Опубликовано',
+        skipped: 'Уже добавлено',
+        failed: 'Ошибка',
+        cancelled: 'Отменено',
+        recovery_required: 'Требует восстановления'
+      }
+    }
+  },
+  notes: {
+    ...enUS.notes,
+    addToWiki: 'Добавить в вики'
   },
   agent: {
     ...enUS.agent,
@@ -85,6 +129,7 @@ export default {
     },
     templates: {
       ...enUS.agent.templates,
+      defaultLibrarian: 'Библиотекарь по умолчанию',
       noLevel: 'Без уровня',
       levelNone: 'Эта модель запускается без уровня рассуждения.',
       levelUnknown:

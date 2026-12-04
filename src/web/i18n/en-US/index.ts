@@ -455,6 +455,7 @@ export default {
     folderNameHint: 'Create in {folder}. Enter a folder name without a path.',
 
     addToAgent: 'Add to agent',
+    addToWiki: 'Add to wiki',
     back: 'Back',
     forward: 'Forward',
     absentNote: 'The file is missing. It may have been deleted or moved.',
@@ -681,7 +682,47 @@ export default {
       date_order: 'Wrong dates',
       merge_candidate: 'Merge candidate'
     },
-    severity: { error: 'Error', warning: 'Warning' }
+    severity: { error: 'Error', warning: 'Warning' },
+    ingest: {
+      title: 'Add note to wiki',
+      start: 'Start ingest',
+      targets: 'Target wikis',
+      auto: 'Let the librarian choose',
+      autoHint:
+        'The librarian reads the note and proposes wikis. You confirm the targets before anything is published.',
+      librarian: 'Librarian',
+      chooseLibrarian: 'Choose a librarian',
+      confirmTargets: 'Confirm targets',
+      proposed: 'Proposed targets',
+      newWiki: 'Create a new wiki',
+      progress: 'Ingest progress',
+      transcript: 'Librarian progress',
+      report: 'Report',
+      done: 'The note was added to the wiki.',
+      failedNotice: 'The wiki ingest did not finish.',
+      cancel: 'Cancel operation',
+      close: 'Close',
+      noTargets: 'Choose at least one wiki.',
+      states: {
+        awaiting_choice: 'Waiting for the librarian choice',
+        awaiting_targets: 'Waiting for target confirmation',
+        queued: 'Queued',
+        running: 'Running',
+        completed: 'Completed',
+        failed: 'Failed',
+        cancelled: 'Cancelled',
+        interrupted: 'Interrupted'
+      },
+      targetStates: {
+        pending: 'Pending',
+        running: 'Running',
+        committed: 'Published',
+        skipped: 'Already ingested',
+        failed: 'Failed',
+        cancelled: 'Cancelled',
+        recovery_required: 'Repair required'
+      }
+    }
   },
 
   common: {
@@ -1063,6 +1104,7 @@ export default {
     },
     templates: {
       defaultValidator: 'Default validator',
+      defaultLibrarian: 'Default librarian',
       createTitle: 'New template',
       editTitle: 'Edit template',
       name: 'Template name',

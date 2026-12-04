@@ -19,7 +19,9 @@ import { ArtifactMaintenanceService } from './services/artifact-maintenance.serv
 import { watchNotes } from './services/notes-watcher.service.ts'
 import { notesRoutes } from './routes/notes.ts'
 import { wikiRoutes } from './routes/wiki.ts'
+import { wikiOperationRoutes } from './routes/wiki-operations.ts'
 import { WikiService } from './services/wiki/wiki.service.ts'
+import { WikiOperationsService } from './services/wiki/wiki-operations.service.ts'
 import { watchWikis } from './services/wiki/wiki-watcher.service.ts'
 import { NotesService } from './services/notes.service.ts'
 import { NotFoundError } from './errors/http.ts'
@@ -475,6 +477,19 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       openProbe: presetId => registry.openProbe(presetId)
     })
     const templates = new AgentTemplateService(db, () => registry.listPresets())
+    const wikiOperations = new WikiOperationsService({
+      db,
+      wiki,
+      notes,
+      registry,
+      templates,
+      eventBus
+    })
+    app.register(wikiOperationRoutes, { service: wikiOperations })
+    wiki.onDeleted(id => void wikiOperations.cancelForWiki(id))
+    app.addHook('onClose', () => {
+      wikiOperations.close()
+    })
     const handoffs = new TaskHandoffService(
       artifacts,
       registry,
@@ -494,7 +509,8 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       storage: artifacts,
       registry,
       bus,
-      wiki
+      wiki,
+      wikiOperations
     })
     artifacts.tasks.attachSessions(registry)
     artifacts.journal.attachSessions(registry)

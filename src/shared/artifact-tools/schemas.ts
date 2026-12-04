@@ -42,11 +42,16 @@ import {
 } from '../tasks/schemas.ts'
 import { MAX_ARTIFACT_BODY_BYTES } from '../artifacts/constants.ts'
 import {
+  WikiToolCommitBody,
   WikiToolCreateBody,
   WikiToolGetPageBody,
   WikiToolListBody,
+  WikiToolProposeTargetsBody,
+  WikiToolPutPageBody,
   WikiToolReadSnapshotBody,
+  WikiToolReadSourceBody,
   WikiToolSearchBody,
+  WikiToolSubmitReportBody,
   WikiToolUpdateBody
 } from '../wiki/schemas.ts'
 
@@ -252,7 +257,12 @@ export const ArtifactToolSchemas = {
   'wiki.get_page': WikiToolGetPageBody,
   'wiki.read_snapshot': WikiToolReadSnapshotBody,
   'wiki.create': WikiToolCreateBody,
-  'wiki.update': WikiToolUpdateBody
+  'wiki.update': WikiToolUpdateBody,
+  'wiki.read_source': WikiToolReadSourceBody,
+  'wiki.propose_targets': WikiToolProposeTargetsBody,
+  'wiki.put_page': WikiToolPutPageBody,
+  'wiki.commit': WikiToolCommitBody,
+  'wiki.submit_report': WikiToolSubmitReportBody
 } as const
 
 export const ArtifactBridgeParams = Type.Object(

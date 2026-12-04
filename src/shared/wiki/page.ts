@@ -3,6 +3,7 @@ import { errorMessage } from '../utils/error-message.ts'
 import { isUtcIsoTimestamp } from '../utils/date.ts'
 import { isOneOf } from '../utils/guards.ts'
 import { uniqueStrings } from '../utils/strings.ts'
+import { stringify } from 'yaml'
 import { WIKI_PAGE_TYPES } from './constants.ts'
 import { parseWikiLinks } from './links.ts'
 import type { WikiPageType } from './types.ts'
@@ -83,6 +84,29 @@ export function parseWikiPage(text: string, system = false): ParsedWikiPage {
     body,
     errors
   }
+}
+
+/**
+ * Builds exact page bytes. The server owns the dates, so the same page gives
+ * the same text until a field changes. Line endings are normalized to LF.
+ */
+export function formatWikiPage(
+  frontmatter: WikiPageFrontmatter,
+  body: string
+): string {
+  const yaml = stringify(
+    {
+      title: frontmatter.title,
+      type: frontmatter.type,
+      tags: frontmatter.tags,
+      created: frontmatter.created,
+      updated: frontmatter.updated,
+      sources: frontmatter.sources
+    },
+    { lineWidth: 0 }
+  )
+  const text = body.replace(/\r\n/g, '\n').replace(/\s+$/, '')
+  return `---\n${yaml}---\n${text}\n`
 }
 
 /** Plain text of a body: no frontmatter, code fences, links syntax or markup. */
