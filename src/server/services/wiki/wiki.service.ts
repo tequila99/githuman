@@ -15,9 +15,14 @@ import {
 } from '../../repositories/wiki.repo.ts'
 import { WikiFilesRepository } from '../../repositories/wiki-files.repo.ts'
 import {
+  WikiIngestRepository,
+  type WikiOperationRow
+} from '../../repositories/wiki-ingest.repo.ts'
+import {
   WikiConflictError,
   WikiInputError,
   WikiNotFoundError,
+  WikiOperationNotFoundError,
   WikiPageNotFoundError,
   WikiRootLockedError,
   WikiSearchUnavailableError
@@ -34,14 +39,10 @@ import {
   WIKI_SMALL_PAGE_CODEPOINTS,
   WIKI_SNAPSHOT_FILE_PATTERN
 } from '../../../shared/wiki/constants.ts'
-import {
-  isSystemSlug,
-  isValidSlug,
-  uniqueSlug
-} from '../../../shared/wiki/slug.ts'
+import { isSystemSlug, uniqueSlug } from '../../../shared/wiki/slug.ts'
 import { nameKey } from '../../../shared/utils/name.ts'
 import { parseWikiLinks } from '../../../shared/wiki/links.ts'
-import { parseWikiPage, plainWikiText } from '../../../shared/wiki/page.ts'
+import { parseWikiPage } from '../../../shared/wiki/page.ts'
 import { splitNote, noteProperties } from '../../../shared/notes/document.ts'
 import {
   normalizeSearch,
@@ -68,6 +69,14 @@ import {
   metadataText,
   obsidianAppText
 } from './wiki-content.ts'
+import { projectWikiText } from './wiki-projection.ts'
+import { WikiWriter } from './wiki-writer.service.ts'
+import {
+  WikiSourcesService,
+  type FrozenNote,
+  type StagedSource
+} from './wiki-sources.service.ts'
+import type { WikiIngestReceipt } from '../../../shared/wiki/types.ts'
 
 // The lock file lives in the wiki root, next to the wiki directories.
 const ROOT_LOCK_FILE = '.githuman-wiki-root.lock'
@@ -144,11 +153,15 @@ export class WikiService {
   readonly root: string
   private readonly repo: WikiRepository
   private readonly files: WikiFilesRepository
+  private readonly ingest: WikiIngestRepository
+  private readonly writer: WikiWriter
+  private readonly sources: WikiSourcesService
   private readonly bus: EventBus
   private readonly lock: RootLock
   private readonly noteExists: (storageId: string, noteId: string) => boolean
   private readonly now: () => Date
   private readonly queues = new Map<string, PQueue>()
+  private readonly deleteObservers = new Set<(id: string) => void>()
   // Create and recovery change the root directory; they run one at a time.
   private readonly catalogQueue = new PQueue({ concurrency: 1 })
   private ready: Promise<void> | undefined
@@ -157,6 +170,14 @@ export class WikiService {
     this.root = options.root
     this.repo = new WikiRepository(options.db)
     this.files = new WikiFilesRepository(options.root)
+    this.ingest = new WikiIngestRepository(options.db)
+    this.writer = new WikiWriter({
+      files: this.files,
+      repo: this.repo,
+      ingest: this.ingest,
+      now: options.now
+    })
+    this.sources = new WikiSourcesService(this.files, this.ingest)
     this.bus = options.eventBus
     this.lock = new RootLock(options.root, ROOT_LOCK_FILE)
     this.noteExists = options.noteExists ?? (() => false)
@@ -186,6 +207,8 @@ export class WikiService {
   private async acquire(): Promise<void> {
     const result = await this.lock.acquire()
     if (!result.ok) throw new WikiRootLockedError(result.reason)
+    // A durable publish finishes before any read view is rebuilt (ADR 0151).
+    await this.writer.recover()
     await this.recover()
     for (const wiki of this.repo.all()) {
       if (wiki.state === 'active') await this.reconcile(wiki.id)
@@ -288,6 +311,12 @@ export class WikiService {
       updatedAt: row.updatedAt
     }
   }
+  /** Called after a wiki directory is gone, so operations can cancel. */
+  onDeleted(observer: (id: string) => void): () => void {
+    this.deleteObservers.add(observer)
+    return () => this.deleteObservers.delete(observer)
+  }
+
   async list(): Promise<WikiList> {
     await this.start()
     return {
@@ -476,7 +505,96 @@ export class WikiService {
       })
     })
     this.queues.delete(id)
+    for (const observer of this.deleteObservers) observer(id)
     this.changed()
+  }
+
+  // Ingest
+
+  /** Freezes one saved note for an operation. The raw file appears on commit. */
+  async freezeSource(wikiId: string, note: FrozenNote): Promise<StagedSource> {
+    await this.start()
+    return this.sources.stage(this.active(wikiId), note, this.now())
+  }
+  /** A staged source before the librarian knows the targets. */
+  async freezeRoutingSource(note: FrozenNote): Promise<StagedSource> {
+    await this.start()
+    return this.sources.stage(null, note, this.now())
+  }
+  /** Hash of the current page file, or null when the page does not exist. */
+  async pageHash(wikiId: string, slug: string): Promise<string | null> {
+    await this.start()
+    const wiki = this.active(wikiId)
+    const row = this.repo.page(wikiId, slug)
+    if (row) return row.hash
+    const read = await this.files.read(
+      join(this.files.dir(wiki.dirSlug), `${slug}.md`)
+    )
+    return read.ok ? sha256Hex(read.text) : null
+  }
+  /** One chunk of the staged source. Coverage grows only on contiguous reads. */
+  async sourceChunk(
+    operationId: string,
+    offset: number,
+    length?: number
+  ): Promise<{
+    text: string
+    offset: number
+    nextOffset: number
+    total: number
+  }> {
+    const operation = this.ingest.operation(operationId)
+    if (!operation) {
+      throw new WikiOperationNotFoundError('Operation not found.')
+    }
+    const source = this.operationSource(operation)
+    return this.sources.read(operationId, source, offset, length)
+  }
+  private operationSource(operation: WikiOperationRow): StagedSource {
+    if (
+      !operation.sourceId ||
+      !operation.sourceFile ||
+      operation.sourceText === null ||
+      !operation.sourceHash
+    ) {
+      throw new WikiInputError('The operation has no staged source.')
+    }
+    return {
+      id: operation.sourceId,
+      file: operation.sourceFile,
+      hash: operation.sourceHash,
+      text: operation.sourceText,
+      bytes: Buffer.byteLength(operation.sourceText),
+      images: [],
+      imagesSkipped: 0
+    }
+  }
+  /**
+   * Publishes the drafts of one operation and wiki. The wiki queue also keeps
+   * the manifest stable between validation and the durable decision.
+   */
+  async publish(
+    operationId: string,
+    wikiId: string
+  ): Promise<WikiIngestReceipt> {
+    await this.start()
+    const operation = this.ingest.operation(operationId)
+    if (!operation) {
+      throw new WikiOperationNotFoundError('Operation not found.')
+    }
+    const wiki = this.repo.get(wikiId)
+    if (!wiki) throw new WikiNotFoundError('Wiki not found.')
+    if (wiki.state === 'recovery_required') {
+      throw new WikiConflictError(
+        'The wiki has an unresolved publish conflict.'
+      )
+    }
+    if (wiki.state !== 'active') throw new WikiNotFoundError('Wiki not found.')
+    const receipt = await this.serialize(wikiId, () =>
+      this.writer.commit(operation, wiki)
+    )
+    this.changed(wikiId)
+    return receipt
   }
 
   // Projection
@@ -588,49 +706,7 @@ export class WikiService {
         read.reason
       )
     }
-    const hash = sha256Hex(read.text)
-    const parsed = parseWikiPage(read.text, system)
-    const errors = [...parsed.errors]
-    if (!isValidSlug(slug)) {
-      errors.unshift(
-        'The file name is not a valid slug: use lowercase Latin letters, digits and hyphens.'
-      )
-    }
-    if (errors.length || (!system && !parsed.frontmatter)) {
-      const result = invalid(errors, hash, parsed.body)
-      return { ...result, row: { ...result.row, bytes: read.bytes } }
-    }
-    const targets = parseWikiLinks(parsed.body).map(link => link.target)
-    const front = parsed.frontmatter
-    const plain = plainWikiText(parsed.body)
-    const row: WikiPageRow = {
-      slug,
-      system,
-      valid: true,
-      // A system page has no frontmatter; its first heading names it in the list.
-      title: front?.title ?? /^# +(.+?)\s*$/m.exec(parsed.body)?.[1] ?? slug,
-      type: front?.type ?? null,
-      tags: front?.tags ?? [],
-      sources: front?.sources ?? [],
-      created: front?.created ?? null,
-      updated: front?.updated ?? null,
-      errors: [],
-      hash,
-      bytes: read.bytes,
-      bodyChars: codepoints(plain)
-    }
-    return {
-      row,
-      targets,
-      search:
-        system || !front
-          ? null
-          : {
-              title: normalizeSearch(front.title),
-              body: normalizeSearch(parsed.body),
-              plain
-            }
-    }
+    return projectWikiText(slug, read.text, read.bytes)
   }
 
   // Reads

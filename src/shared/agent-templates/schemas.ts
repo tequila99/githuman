@@ -1,19 +1,20 @@
 import { Nullable } from '../utils/schemas.ts'
 import { Type } from '@sinclair/typebox'
 import { UUID_PATTERN_SOURCE } from '../utils/is-uuid.ts'
-import type { AgentTemplateRole } from './constants.ts'
 import {
   AGENT_TEMPLATE_LEVEL_MAX,
   AGENT_TEMPLATE_MODEL_MAX,
-  AGENT_TEMPLATE_NAME_MAX,
-  AGENT_TEMPLATE_ROLES
+  AGENT_TEMPLATE_NAME_MAX
 } from './constants.ts'
 
-// TypeBox cannot build a union from an array. Adding a role fails this check, so the schema is not forgotten.
-const SINGLE_ROLE_ONLY: AgentTemplateRole extends (typeof AGENT_TEMPLATE_ROLES)[0]
-  ? true
-  : never = true
-void SINGLE_ROLE_ONLY
+const RoleSchema = Type.Union([
+  Type.Literal('DEFAULT_VALIDATOR', {
+    description: 'Template service role alias.'
+  }),
+  Type.Literal('DEFAULT_LIBRARIAN', {
+    description: 'Template service role alias.'
+  })
+])
 
 const TemplateIdSchema = Type.String({
   pattern: UUID_PATTERN_SOURCE,
@@ -25,12 +26,10 @@ const RevisionSchema = Type.Integer({
   description: 'Template revision; it grows with each change.'
 })
 
-const RolesSchema = Type.Array(
-  Type.Literal(AGENT_TEMPLATE_ROLES[0], {
-    description: 'Template service role alias.'
-  }),
-  { uniqueItems: true, description: 'Service roles assigned to the template.' }
-)
+const RolesSchema = Type.Array(RoleSchema, {
+  uniqueItems: true,
+  description: 'Service roles assigned to the template.'
+})
 
 // Length is checked again after trim and NFC normalization on the server.
 const fields = {

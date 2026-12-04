@@ -25,6 +25,7 @@ import type { ArtifactStorageService } from '../services/artifact-storage.servic
 import type { AgentSessionRegistry } from '../services/agent/session-registry.ts'
 import type { ArtifactActor } from '../../shared/artifacts/types.ts'
 import type { WikiService } from '../services/wiki/wiki.service.ts'
+import type { WikiOperationsService } from '../services/wiki/wiki-operations.service.ts'
 
 function checked<T extends TSchema>(
   schema: T,
@@ -44,12 +45,14 @@ export async function artifactAgentRoutes(
     storage,
     registry,
     bus,
-    wiki
+    wiki,
+    wikiOperations
   }: {
     storage: ArtifactStorageService
     registry: AgentSessionRegistry
     bus: BusService
     wiki: WikiService
+    wikiOperations: WikiOperationsService
   }
 ): Promise<void> {
   // Server sessions (validators, librarians) have a kind; only ordinary chats change the catalog.
@@ -403,6 +406,36 @@ export async function artifactAgentRoutes(
         assertChat(a)
         return wiki.update(wikiId, p, 'agent')
       })
+    ],
+    [
+      'wiki.read_source',
+      checked(ArtifactToolSchemas['wiki.read_source'], (p, a) =>
+        wikiOperations.readSource(p, a.id)
+      )
+    ],
+    [
+      'wiki.propose_targets',
+      checked(ArtifactToolSchemas['wiki.propose_targets'], (p, a) =>
+        wikiOperations.proposeTargets(p, a.id)
+      )
+    ],
+    [
+      'wiki.put_page',
+      checked(ArtifactToolSchemas['wiki.put_page'], (p, a) =>
+        wikiOperations.putPage(p, a.id)
+      )
+    ],
+    [
+      'wiki.commit',
+      checked(ArtifactToolSchemas['wiki.commit'], (p, a) =>
+        wikiOperations.commit(p, a.id)
+      )
+    ],
+    [
+      'wiki.submit_report',
+      checked(ArtifactToolSchemas['wiki.submit_report'], (p, a) =>
+        wikiOperations.submitReport(p, a.id)
+      )
     ]
   ])
   app.post<{

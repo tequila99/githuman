@@ -2,7 +2,11 @@ import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite'
 import { withSavepoint, type SyncCallback } from '../db/transaction.ts'
 import type { WikiLanguage, WikiPageType } from '../../shared/wiki/types.ts'
 
-export type WikiState = 'provisioning' | 'active' | 'deleting'
+export type WikiState =
+  | 'provisioning'
+  | 'active'
+  | 'deleting'
+  | 'recovery_required'
 
 export interface WikiRow {
   id: string

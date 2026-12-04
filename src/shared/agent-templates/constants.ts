@@ -20,9 +20,15 @@ export const AGENT_LEVEL_CATEGORY = 'thought_level'
 export const DEFAULT_AGENT_LEVELS = ['low', 'medium', 'high'] as const
 
 /** Service roles that a launch template can own. */
-export const AGENT_TEMPLATE_ROLES = ['DEFAULT_VALIDATOR'] as const
+export const AGENT_TEMPLATE_ROLES = [
+  'DEFAULT_VALIDATOR',
+  'DEFAULT_LIBRARIAN'
+] as const
 
 export type AgentTemplateRole = (typeof AGENT_TEMPLATE_ROLES)[number]
 
 /** The role that artifact validation selects first. */
 export const DEFAULT_VALIDATOR_ROLE: AgentTemplateRole = 'DEFAULT_VALIDATOR'
+
+/** The role that wiki ingest selects first. */
+export const DEFAULT_LIBRARIAN_ROLE: AgentTemplateRole = 'DEFAULT_LIBRARIAN'

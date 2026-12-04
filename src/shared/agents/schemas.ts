@@ -250,9 +250,13 @@ export const AgentSessionStatusSchema = Type.Union(
   { description: 'Session state.' }
 )
 
-export const AgentSessionKindSchema = Type.Union([Type.Literal('validation')], {
-  description: 'Server-created session kind. Absent for chats the user started.'
-})
+export const AgentSessionKindSchema = Type.Union(
+  [Type.Literal('validation'), Type.Literal('wiki')],
+  {
+    description:
+      'Server-created session kind. Absent for chats the user started.'
+  }
+)
 
 export const AgentSessionInfoSchema = Type.Object(
   {

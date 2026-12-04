@@ -140,6 +140,28 @@ export class WikiFilesRepository {
       await file.close()
     }
   }
+  /** Writes a journal entry of the directory after a package publish. */
+  async syncDirectory(dir: string): Promise<void> {
+    let handle
+    try {
+      handle = await open(
+        dir,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_DIRECTORY
+      )
+      await handle.sync()
+    } catch (error) {
+      // Some platforms do not allow fsync of a directory. The files are already synced.
+      if (
+        !isSystemError(error, 'EINVAL') &&
+        !isSystemError(error, 'EISDIR') &&
+        !isSystemError(error, 'ENOTSUP')
+      ) {
+        throw error
+      }
+    } finally {
+      await handle?.close()
+    }
+  }
   /** Writes a temporary file and renames it over the target. */
   async writeAtomic(dir: string, name: string, text: string): Promise<void> {
     await this.assertDirectory(dir)

@@ -408,6 +408,46 @@ test('explicit null survives HTTP create/update/list and starts a model without 
   )
 })
 
+test('a template can own both roles, and each role has one owner', async t => {
+  const { send, createTemplate } = await setup(t)
+  const first = await createTemplate('Both')
+  const saved = await send('PUT', `/api/agent/templates/${first.id}`, {
+    name: 'Both',
+    presetId: 'fake',
+    modelId: 'm2',
+    level: 'high',
+    roles: ['DEFAULT_VALIDATOR', 'DEFAULT_LIBRARIAN'],
+    expectedRevision: first.revision
+  })
+  assert.equal(saved.status, 200)
+  assert.deepEqual((saved.body as unknown as AgentTemplate).roles.sort(), [
+    'DEFAULT_LIBRARIAN',
+    'DEFAULT_VALIDATOR'
+  ])
+  const second = await createTemplate('Second')
+  const moved = await send('PUT', `/api/agent/templates/${second.id}`, {
+    name: 'Second',
+    presetId: 'fake',
+    modelId: 'm2',
+    level: 'high',
+    roles: ['DEFAULT_LIBRARIAN'],
+    expectedRevision: second.revision
+  })
+  assert.equal(moved.status, 200)
+  const list = (await send('GET', '/api/agent/templates'))
+    .body as unknown as AgentTemplate[]
+  assert.deepEqual(list.find(item => item.id === first.id)?.roles, [
+    'DEFAULT_VALIDATOR'
+  ])
+  assert.deepEqual(list.find(item => item.id === second.id)?.roles, [
+    'DEFAULT_LIBRARIAN'
+  ])
+  assert.deepEqual(
+    list.filter(item => item.isDefaultValidator).map(item => item.id),
+    [first.id]
+  )
+})
+
 test('null is explicit: missing, blank and coerced levels are rejected on create and update', async t => {
   const { send, createTemplate } = await setup(t)
   const saved = await createTemplate('Existing')
