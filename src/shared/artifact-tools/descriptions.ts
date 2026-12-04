@@ -16,6 +16,10 @@ export const ARTIFACT_TOOL_DESCRIPTIONS: Readonly<
     'Create a wiki only on an explicit user request: name, optional description and language en or ru. The language cannot change later. Instructions and the page limit are set by the user in the UI. Reuse requestId and exact arguments on retry.',
   'wiki.update':
     'Change the name or description of a wiki with its expectedRevision from wiki.list. Other settings are user-only. On conflict, read the wiki again and ask the user.',
+  'wiki.query':
+    'Start a wiki question and return the operation immediately. Omit wikiIds to query every active wiki at creation. The answer arrives later in the chat; the user can save it. Reuse requestId and exact arguments on retry.',
+  'wiki.submit_answer':
+    'Librarian only. Submit the Markdown answer and the exact pages that you read. Every citation must match a page read by this operation. Every [[slug]] link must resolve to one verified citation; use [[wikiId/slug|label]] when a slug exists in several wikis.',
   'bus.list':
     'List other visible agent chats by sessionId. Validators and sessions with special permission policies are excluded. Does not start a turn.',
   'bus.send':

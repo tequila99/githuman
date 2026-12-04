@@ -11,6 +11,8 @@ import {
   WikiOperationsQuery,
   WikiOperationsSchema,
   WikiOperationTargetsBody,
+  WikiQueryBody,
+  WikiSaveAnswerBody,
   WikiTranscriptSchema
 } from '../../shared/wiki/schemas.ts'
 import type { WikiOperationsService } from '../services/wiki/wiki-operations.service.ts'
@@ -51,6 +53,55 @@ export async function wikiOperationRoutes(
       const operation = await service.start(
         request.body,
         access?.device.status === 'device' ? access.device.device.id : undefined
+      )
+      reply.code(201)
+      return operation
+    }
+  )
+  typed.post(
+    '/api/wiki/queries',
+    {
+      schema: {
+        tags: ['wiki'],
+        summary: 'Ask the wiki librarian',
+        body: WikiQueryBody,
+        response: { 201: WikiOperationSchema, ...ERROR_RESPONSES }
+      }
+    },
+    async (request, reply) => {
+      const access: RequestAccess | null = request.access
+      const operation = await service.startQuery(request.body, {
+        deviceId:
+          access?.device.status === 'device'
+            ? access.device.device.id
+            : undefined
+      })
+      reply.code(201)
+      return operation
+    }
+  )
+  typed.post(
+    '/api/wiki/operations/:id/save',
+    {
+      schema: {
+        tags: ['wiki'],
+        summary: 'Save a query answer to wikis',
+        params: WikiOperationParams,
+        body: WikiSaveAnswerBody,
+        response: { 201: WikiOperationSchema, ...ERROR_RESPONSES }
+      }
+    },
+    async (request, reply) => {
+      const access: RequestAccess | null = request.access
+      const operation = await service.saveAnswer(
+        request.params.id,
+        request.body,
+        {
+          deviceId:
+            access?.device.status === 'device'
+              ? access.device.device.id
+              : undefined
+        }
       )
       reply.code(201)
       return operation

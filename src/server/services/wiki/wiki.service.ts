@@ -779,6 +779,7 @@ export class WikiService {
       ),
       body,
       hash: row.hash,
+      revision: wiki.revision,
       links: [...new Set(this.repo.outgoing(id, slug))].map(target => ({
         slug: target,
         resolved: existing.has(target)

@@ -66,3 +66,41 @@ test('an ingest starts without a template and waits for the librarian choice', a
   })
   assert.equal(cancelled.json<WikiOperation>().state, 'cancelled')
 })
+
+test('a query needs an active wiki and rejects an empty explicit scope', async t => {
+  const { app } = await setup(t)
+  const empty = await app.inject({
+    method: 'POST',
+    url: '/api/wiki/queries',
+    payload: { requestId: 'q', question: 'What is here?' }
+  })
+  assert.equal(empty.statusCode, 400)
+  assert.equal(empty.json<{ code: string }>().code, 'GHT_WIKI_NO_WIKIS')
+
+  const wiki = (
+    await app.inject({
+      method: 'POST',
+      url: '/api/wiki',
+      payload: { requestId: 'w', name: 'Wiki', language: 'ru' }
+    })
+  ).json<Wiki>()
+  const invalid = await app.inject({
+    method: 'POST',
+    url: '/api/wiki/queries',
+    payload: { requestId: 'q0', question: '?', wikiIds: [] }
+  })
+  assert.equal(invalid.statusCode, 400)
+
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/wiki/queries',
+    payload: { requestId: 'q1', question: 'Что здесь есть?' }
+  })
+  assert.equal(created.statusCode, 201, created.body)
+  const operation = created.json<WikiOperation>()
+  assert.equal(operation.kind, 'query')
+  assert.equal(operation.state, 'awaiting_choice')
+  assert.deepEqual(operation.wikiIds, [wiki.id])
+  assert.equal(operation.question, 'Что здесь есть?')
+  assert.equal(operation.answer, null)
+})

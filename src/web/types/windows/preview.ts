@@ -4,6 +4,7 @@ export type PreviewSource =
   | { type: 'artifact'; storeId: string; artifactId: string }
   | { type: 'message'; sessionId: string; messageId: string }
   | { type: 'wiki-snapshot'; wikiId: string; file: string }
+  | { type: 'wiki-answer'; operationId: string }
 export interface PreviewTab {
   id: string
   kind: 'markdown' | 'diagram' | 'image' | 'pdf' | 'text'
@@ -22,9 +23,18 @@ export interface PreviewData {
   pdf: File | null
   loading: boolean
   error: string | null
-  missing: 'file' | 'message' | 'attachment' | 'diagram' | 'binary' | null
+  missing:
+    | 'file'
+    | 'message'
+    | 'attachment'
+    | 'diagram'
+    | 'binary'
+    | 'answer'
+    | null
   loaded: boolean
   stale: boolean
+  /** Verified targets of a saved wiki answer. */
+  wikiCitations?: { wikiId: string; slug: string }[]
 }
 
 export interface PreviewOpenOptions {

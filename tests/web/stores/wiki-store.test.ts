@@ -44,6 +44,7 @@ function page(slug: string): WikiPage {
     sources: [],
     body: '',
     hash: 'h',
+    revision: 1,
     links: [],
     backlinks: []
   }

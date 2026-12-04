@@ -383,8 +383,8 @@ export async function artifactAgentRoutes(
     ],
     [
       'wiki.get_page',
-      checked(ArtifactToolSchemas['wiki.get_page'], p =>
-        wiki.page(p.wikiId, p.slug)
+      checked(ArtifactToolSchemas['wiki.get_page'], (p, a) =>
+        wikiOperations.readPage(p, a.id)
       )
     ],
     [
@@ -435,6 +435,19 @@ export async function artifactAgentRoutes(
       'wiki.submit_report',
       checked(ArtifactToolSchemas['wiki.submit_report'], (p, a) =>
         wikiOperations.submitReport(p, a.id)
+      )
+    ],
+    [
+      'wiki.query',
+      checked(ArtifactToolSchemas['wiki.query'], (p, a) => {
+        assertChat(a)
+        return wikiOperations.startQuery(p, { sessionId: a.id })
+      })
+    ],
+    [
+      'wiki.submit_answer',
+      checked(ArtifactToolSchemas['wiki.submit_answer'], (p, a) =>
+        wikiOperations.submitAnswer(p, a.id)
       )
     ]
   ])

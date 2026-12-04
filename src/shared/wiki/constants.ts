@@ -39,6 +39,18 @@ export const WIKI_INGEST_TIMEOUT_MS = 20 * 60 * 1000
 export const WIKI_TARGETS_WAIT_MS = 10 * 60 * 1000
 /** Longest wait for the user to choose a librarian. */
 export const WIKI_CHOICE_WAIT_MS = 10 * 60 * 1000
+/** Longest query after the librarian starts. */
+export const WIKI_QUERY_TIMEOUT_MS = 15 * 60 * 1000
+/** Largest question that a query accepts, in Unicode code points. */
+export const WIKI_QUESTION_MAX = 16000
+/** Largest answer body that a librarian can submit, in UTF-8 bytes. */
+export const WIKI_ANSWER_MAX_BYTES = 240 * 1024
+/** Citations that one answer may carry. */
+export const WIKI_MAX_CITATIONS = 100
+/** Time after completion when the answer can still be saved. */
+export const WIKI_ANSWER_TTL_MS = WIKI_REPORT_TTL_MS
+/** Retry window of a terminal query result on the agent bus. */
+export const WIKI_QUERY_OUTBOX_RETRY_MS = 5 * 60 * 1000
 /** Largest page of a list or search result. */
 export const WIKI_LIST_LIMIT_MAX = 100
 /** Search query length in Unicode code points. */

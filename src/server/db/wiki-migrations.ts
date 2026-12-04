@@ -103,9 +103,12 @@ export function applyWikiMigrations(db: DatabaseSync): void {
       request_id TEXT NOT NULL UNIQUE,
       request_digest TEXT NOT NULL,
       wiki_ids TEXT NOT NULL,
+      question TEXT,
+      source_kind TEXT NOT NULL DEFAULT 'note',
       current_wiki_id TEXT,
       note_ref TEXT,
       source_id TEXT,
+      source_origin_id TEXT,
       source_file TEXT,
       source_text TEXT,
       source_hash TEXT,
@@ -116,6 +119,9 @@ export function applyWikiMigrations(db: DatabaseSync): void {
       requester TEXT,
       route_proposal TEXT,
       result TEXT,
+      answer_text TEXT,
+      answer_hash TEXT,
+      citations TEXT,
       error TEXT,
       created_at TEXT NOT NULL,
       started_at TEXT,
@@ -155,6 +161,8 @@ export function applyWikiMigrations(db: DatabaseSync): void {
       note_storage_id TEXT,
       note_id TEXT,
       note_path TEXT,
+      query_operation_id TEXT,
+      answer_hash TEXT,
       content_hash TEXT NOT NULL,
       images TEXT NOT NULL,
       created_at TEXT NOT NULL
@@ -167,6 +175,29 @@ export function applyWikiMigrations(db: DatabaseSync): void {
       source_id TEXT NOT NULL,
       read_until INTEGER NOT NULL,
       PRIMARY KEY(operation_id, source_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS wiki_query_reads (
+      operation_id TEXT NOT NULL,
+      wiki_id TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      hash TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      read_at TEXT NOT NULL,
+      PRIMARY KEY(operation_id, wiki_id, slug, hash)
+    );
+
+    CREATE TABLE IF NOT EXISTS wiki_query_outbox (
+      operation_id TEXT PRIMARY KEY,
+      recipient_session_id TEXT NOT NULL,
+      body TEXT,
+      state TEXT NOT NULL CHECK(state IN ('pending','delivered','unavailable')),
+      attempts INTEGER NOT NULL,
+      next_attempt_at TEXT,
+      error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      delivered_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS wiki_write_intents (
@@ -186,8 +217,29 @@ export function applyWikiMigrations(db: DatabaseSync): void {
   const operations = db.prepare('PRAGMA table_info(wiki_operations)').all() as {
     name: string
   }[]
-  if (!operations.some(column => column.name === 'preset_id')) {
-    db.exec('ALTER TABLE wiki_operations ADD COLUMN preset_id TEXT')
+  for (const [column, definition] of [
+    ['preset_id', 'TEXT'],
+    ['question', 'TEXT'],
+    ['source_kind', "TEXT NOT NULL DEFAULT 'note'"],
+    ['source_origin_id', 'TEXT'],
+    ['answer_text', 'TEXT'],
+    ['answer_hash', 'TEXT'],
+    ['citations', 'TEXT']
+  ] as const) {
+    if (!operations.some(item => item.name === column)) {
+      db.exec(`ALTER TABLE wiki_operations ADD COLUMN ${column} ${definition}`)
+    }
+  }
+  const sources = db.prepare('PRAGMA table_info(wiki_sources)').all() as {
+    name: string
+  }[]
+  for (const [column, definition] of [
+    ['query_operation_id', 'TEXT'],
+    ['answer_hash', 'TEXT']
+  ] as const) {
+    if (!sources.some(item => item.name === column)) {
+      db.exec(`ALTER TABLE wiki_sources ADD COLUMN ${column} ${definition}`)
+    }
   }
   if (probeArtifactSearch(db)) {
     db.exec(`

@@ -570,7 +570,8 @@ export default {
       message: 'The original message is no longer available.',
       attachment: 'The attachment is no longer available.',
       diagram: 'The diagram is no longer available.',
-      binary: 'This file cannot be previewed.'
+      binary: 'This file cannot be previewed.',
+      answer: 'This wiki answer has expired. Ask again to save it.'
     }
   },
   terminal: {
@@ -721,6 +722,33 @@ export default {
         failed: 'Failed',
         cancelled: 'Cancelled',
         recovery_required: 'Repair required'
+      }
+    },
+    query: {
+      title: 'Ask the wiki',
+      question: 'Question',
+      questionHint:
+        'The librarian answers in the language of the question and states missing data.',
+      scope: 'Wikis',
+      scopeHint: 'Nothing selected means every active wiki at the start.',
+      ask: 'Ask',
+      working: 'The librarian is reading the wikis…',
+      cancel: 'Cancel query',
+      close: 'Close',
+      save: 'Save answer',
+      saving: 'Saving the answer',
+      saveTargets: 'Save the answer to wikis',
+      inPreview: 'The answer is open in the preview window.',
+      expires: 'The answer can be saved until {at}.',
+      expired: 'This answer has expired. Ask again to save it.',
+      states: {
+        awaiting_choice: 'Waiting for the librarian choice',
+        queued: 'Queued',
+        running: 'The librarian is working',
+        completed: 'Answer ready',
+        failed: 'Query failed',
+        cancelled: 'Query cancelled',
+        interrupted: 'Query interrupted'
       }
     }
   },

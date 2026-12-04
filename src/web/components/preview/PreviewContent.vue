@@ -4,8 +4,10 @@ import {
   PREVIEW_MAX_SCALE
 } from '@/constants/windows/constants'
 import { defineAsyncComponent, computed, watch, useTemplateRef } from 'vue'
+import { useRouter } from 'vue-router'
 import TextPreview from './TextPreview.vue'
 import { projectFileContentUrl } from '@/utils/windows/project-file-link'
+import { citationLink } from '@/utils/wiki-citation-link'
 import { useI18n } from 'vue-i18n'
 import { usePreviewStore } from '@/stores/windows/preview-store'
 import { usePreviewSource } from '@/composables/preview/use-preview-source'
@@ -18,6 +20,7 @@ import ImagePreview from './ImagePreview.vue'
 const PdfPreview = defineAsyncComponent(() => import('./PdfPreview.vue'))
 const props = defineProps<{ tab: PreviewTab; visible: boolean }>()
 const preview = usePreviewStore()
+const router = useRouter()
 const { t } = useI18n()
 const el = useTemplateRef<HTMLElement>('scroll')
 const overlay = useTemplateRef<HTMLElement>('overlay')
@@ -37,6 +40,19 @@ const { rememberScroll, prepareRestore, restoreScroll } = usePreviewScroll({
 const missingText = computed(() =>
   entry.value.missing ? t(`windows.missing.${entry.value.missing}`) : null
 )
+function answerLink(target: string, heading: string | null) {
+  return citationLink(
+    entry.value.wikiCitations ?? [],
+    target,
+    heading,
+    (citation, hash) =>
+      router.resolve({
+        name: 'wiki-page',
+        params: { wikiId: citation.wikiId, slug: citation.slug },
+        hash
+      }).href
+  )
+}
 function zoom(delta: number) {
   props.tab.scale = Math.max(
     PREVIEW_MIN_SCALE,
@@ -105,6 +121,9 @@ watch(
         :preview-source="tab.source"
         :preview-title="tab.title"
         :file-links="tab.source.type === 'file'"
+        v-bind="
+          tab.source.type === 'wiki-answer' ? { wikiLink: answerLink } : {}
+        "
         variant="document"
         heading-anchors
       />
