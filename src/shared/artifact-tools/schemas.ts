@@ -41,6 +41,14 @@ import {
   TaskListQuery
 } from '../tasks/schemas.ts'
 import { MAX_ARTIFACT_BODY_BYTES } from '../artifacts/constants.ts'
+import {
+  WikiToolCreateBody,
+  WikiToolGetPageBody,
+  WikiToolListBody,
+  WikiToolReadSnapshotBody,
+  WikiToolSearchBody,
+  WikiToolUpdateBody
+} from '../wiki/schemas.ts'
 
 // Keep HTTP and MCP input contracts identical, including rejection of actor overrides.
 export const ArtifactToolSchemas = {
@@ -238,7 +246,13 @@ export const ArtifactToolSchemas = {
   'types.update': Type.Object(
     { ...DefinitionParams.properties, ...ArtifactTypeUpdateBody.properties },
     { additionalProperties: false, description: 'Update a versioned type.' }
-  )
+  ),
+  'wiki.list': WikiToolListBody,
+  'wiki.search': WikiToolSearchBody,
+  'wiki.get_page': WikiToolGetPageBody,
+  'wiki.read_snapshot': WikiToolReadSnapshotBody,
+  'wiki.create': WikiToolCreateBody,
+  'wiki.update': WikiToolUpdateBody
 } as const
 
 export const ArtifactBridgeParams = Type.Object(

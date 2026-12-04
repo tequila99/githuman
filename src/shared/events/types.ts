@@ -35,6 +35,7 @@ export const SERVER_EVENT_TYPES = [
   'comment:updated',
   'comment:deleted',
   'notes:changed',
+  'wiki:changed',
   'artifacts:changed',
   'task-journal:changed',
   'files:changed',

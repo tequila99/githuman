@@ -6,6 +6,7 @@ import {
   mdiCommentEditOutline,
   mdiConsoleLine,
   mdiEyeOutline,
+  mdiBookOpenPageVariantOutline,
   mdiFileDocumentOutline,
   mdiMonitorCellphone,
   mdiNotebookOutline,
@@ -72,6 +73,14 @@ const { version } = storeToRefs(appInfo)
             ><q-icon class="app-icon-neutral" :name="mdiFileDocumentOutline"
           /></q-item-section>
           <q-item-section>{{ t('notes.title') }}</q-item-section>
+        </q-item>
+        <q-item v-ripple clickable :to="{ path: '/wiki' }">
+          <q-item-section avatar
+            ><q-icon
+              class="app-icon-neutral"
+              :name="mdiBookOpenPageVariantOutline"
+          /></q-item-section>
+          <q-item-section>{{ t('wiki.title') }}</q-item-section>
         </q-item>
         <q-item v-ripple clickable :to="{ path: '/tasks' }">
           <q-item-section avatar

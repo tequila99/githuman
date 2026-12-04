@@ -158,7 +158,9 @@ function seed() {
       validationId: prepared.id,
       storeId: storage.storeId,
       transitionDocumentId: transitionDocument.id,
-      reason: REASON
+      reason: REASON,
+      // The wiki test writes external pages here, as Obsidian would.
+      wikiRoot: join(root, '.githuman/wiki')
     })
   )
   db.close()

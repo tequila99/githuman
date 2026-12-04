@@ -11,6 +11,8 @@ export interface ServeOptions {
   open: boolean
   /** Alternate notes directory, resolved from the launch directory. */
   notesDir?: string
+  /** Wiki root, resolved from the launch directory (ADR 0150). */
+  wikiDir?: string
   /** Optional so programmatic callers (tests, embedders) can omit it and get
    *  the same flag/env/default resolution `resolveReviewsDbPath` applies. */
   dbPrefix?: string
@@ -121,6 +123,7 @@ export function parseServeArgs(argv: string[]): ServeOptions {
       open: { type: 'boolean', default: true },
       'no-open': { type: 'boolean', default: false },
       'notes-dir': { type: 'string' },
+      'wiki-dir': { type: 'string' },
       'db-prefix': { type: 'string' },
       'api-docs': { type: 'boolean', default: false },
       'debug-validation': { type: 'boolean', default: false },
@@ -165,6 +168,12 @@ export function parseServeArgs(argv: string[]): ServeOptions {
       ? { notesDir: values['notes-dir'] }
       : process.env.GITHUMAN_NOTES_DIR
         ? { notesDir: process.env.GITHUMAN_NOTES_DIR }
+        : {}),
+    // Priority: --wiki-dir, then GITHUMAN_WIKI_DIR, then the default of buildApp.
+    ...(typeof values['wiki-dir'] === 'string'
+      ? { wikiDir: values['wiki-dir'] }
+      : process.env.GITHUMAN_WIKI_DIR
+        ? { wikiDir: process.env.GITHUMAN_WIKI_DIR }
         : {})
   }
 }

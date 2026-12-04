@@ -2,6 +2,8 @@ import { headingSlug } from '../../shared/utils/heading-slug.ts'
 import { APP_ICONS } from '@/constants/icons'
 import MarkdownIt, { type Env, type Token } from 'markdown-it'
 import { NOTE_ASSET_ID_PATTERN } from '../../shared/notes/asset-formats.ts'
+import { matchWikiLinkAt } from '../../shared/wiki/links.ts'
+import { isRecord } from '@/utils/guards'
 import {
   FILE_URI_PATTERN,
   PROJECT_FILE_INVALID_QUERY,
@@ -33,6 +35,8 @@ const md = new MarkdownIt({ html: false, linkify: false, breaks: false })
 // The renderer is synchronous, so one module variable can carry the rewrite
 // function of the current render. Other parser calls see no rewrite function.
 let currentFileLink: ((href: string) => string) | undefined
+// The wikilink resolver of the current render, the same way as currentFileLink.
+let currentWikiLink: RenderEnv['wikiLink']
 // A file: link is valid only when this render rewrites it to an internal route.
 const validateLink = md.validateLink.bind(md)
 md.validateLink = href =>
@@ -142,7 +146,54 @@ md.renderer.rules.heading_open = (tokens, index, options, env, self) => {
     : self.renderToken(tokens, index, options)
 }
 
+/** Where a wikilink leads. The page component resolves it against its wiki. */
+export interface WikiLinkTarget {
+  href: string
+  resolved: boolean
+}
+
+// [[slug]] links exist only in wiki pages: other text keeps the brackets as text.
+// The rule runs after the escape and code rules, so `[[x]]` and \[[x]] stay text.
+md.inline.ruler.before('link', 'wikilink', (state, silent) => {
+  if (!currentWikiLink) return false
+  const link = matchWikiLinkAt(state.src, state.pos)
+  if (!link) return false
+  if (!silent) {
+    const token = state.push('wikilink', '', 0)
+    token.meta = { ...link }
+  }
+  state.pos = link.end
+  return true
+})
+md.renderer.rules.wikilink = (tokens, index) => {
+  const meta: unknown = tokens[index]?.meta
+  if (!currentWikiLink || !isRecord(meta) || typeof meta.target !== 'string') {
+    return ''
+  }
+  const link = {
+    target: meta.target,
+    heading: typeof meta.heading === 'string' ? meta.heading : null,
+    label: typeof meta.label === 'string' ? meta.label : null
+  }
+  const target = currentWikiLink(link.target, link.heading)
+  const label =
+    link.label ||
+    (link.heading ? `${link.target}#${link.heading}` : link.target)
+  const escape = md.utils.escapeHtml
+  const broken = target.resolved ? '' : ' wiki-link--broken'
+  return (
+    `<a class="wiki-link${broken}" href="${escape(target.href)}"` +
+    ` data-wiki-target="${escape(link.target)}"` +
+    (link.heading ? ` data-wiki-heading="${escape(link.heading)}"` : '') +
+    `>${escape(label)}</a>`
+  )
+}
+
 interface RenderEnv extends Env {
+  /** Resolves [[slug]] links; without it the brackets stay text. */
+  wikiLink?:
+    | ((target: string, heading: string | null) => WikiLinkTarget)
+    | undefined
   disableImages?: boolean | undefined
   headingAnchors?: boolean
   /** Accessible name of the copy button on code blocks. */
@@ -166,6 +217,7 @@ export function renderMarkdown(source: string, env: RenderEnv = {}): string {
   // The parser and the renderer both rewrite each file link: cache per render.
   const fileLink = env.fileLink && memoize(env.fileLink)
   currentFileLink = fileLink
+  currentWikiLink = env.wikiLink
   const renderEnv = { ...env, fileLink }
   try {
     return md.render(
@@ -176,6 +228,7 @@ export function renderMarkdown(source: string, env: RenderEnv = {}): string {
     )
   } finally {
     currentFileLink = undefined
+    currentWikiLink = undefined
   }
 }
 

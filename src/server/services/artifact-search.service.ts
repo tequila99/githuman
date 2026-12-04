@@ -28,6 +28,7 @@ import { canonicalJson } from '../../shared/utils/canonical-json.ts'
 import { sha256Hex } from '../utils/hash.ts'
 import { artifactBody } from '../../shared/utils/artifact-body.ts'
 import { takeWithinBytes } from '../utils/take-within-bytes.ts'
+import { decodeCursor, encodeCursor } from '../utils/cursor.ts'
 import { ArtifactSearchRepository } from '../repositories/artifact-search.repo.ts'
 import type { ArtifactStorageService } from './artifact-storage.service.ts'
 import {
@@ -170,22 +171,11 @@ export class ArtifactSearchService {
         variants: string[][] = [],
         partial = false
       if (input.cursor) {
-        let cursor: unknown
-        try {
-          cursor = JSON.parse(
-            Buffer.from(input.cursor, 'base64url').toString('utf8')
-          )
-        } catch {
-          throw new ArtifactInputError('Invalid search cursor.')
-        }
+        const cursor = decodeCursor(input.cursor)
         if (
           !cursor ||
-          typeof cursor !== 'object' ||
-          !('storeId' in cursor) ||
           cursor.storeId !== this.storage.storeId ||
-          !('queryDigest' in cursor) ||
           cursor.queryDigest !== queryDigest ||
-          !('offset' in cursor) ||
           !Number.isSafeInteger(cursor.offset) ||
           Number(cursor.offset) < 0
         ) {
@@ -193,18 +183,11 @@ export class ArtifactSearchService {
             'Search cursor does not match the query.'
           )
         }
-        if (
-          !('epoch' in cursor) ||
-          cursor.epoch !== epoch ||
-          !('indexEpoch' in cursor) ||
-          cursor.indexEpoch !== indexEpoch
-        ) {
+        if (cursor.epoch !== epoch || cursor.indexEpoch !== indexEpoch) {
           throw new ArtifactConflictError('Search changed. Restart pagination.')
         }
         if (
-          !('variants' in cursor) ||
           !isValidVariants(cursor.variants, tokens, input.mode) ||
-          !('partial' in cursor) ||
           typeof cursor.partial !== 'boolean'
         ) {
           throw new ArtifactInputError('Invalid fuzzy search cursor.')
@@ -336,17 +319,15 @@ export class ArtifactSearchService {
         indexEpoch: this.repository.epoch(),
         items,
         nextCursor: more
-          ? Buffer.from(
-              JSON.stringify({
-                storeId: this.storage.storeId,
-                epoch,
-                indexEpoch: this.repository.epoch(),
-                queryDigest,
-                variants,
-                partial,
-                offset
-              })
-            ).toString('base64url')
+          ? encodeCursor({
+              storeId: this.storage.storeId,
+              epoch,
+              indexEpoch: this.repository.epoch(),
+              queryDigest,
+              variants,
+              partial,
+              offset
+            })
           : null,
         partial,
         reason: partial

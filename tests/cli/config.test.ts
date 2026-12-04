@@ -173,6 +173,23 @@ test('notes directory flag overrides environment and remains relative until serv
   }
 })
 
+test('wiki directory: flag, then environment, then the default of the server', () => {
+  const previous = process.env.GITHUMAN_WIKI_DIR
+  delete process.env.GITHUMAN_WIKI_DIR
+  try {
+    assert.equal(parseServeArgs([]).wikiDir, undefined)
+    process.env.GITHUMAN_WIKI_DIR = '/tmp/wiki-env'
+    assert.equal(parseServeArgs([]).wikiDir, '/tmp/wiki-env')
+    assert.equal(parseServeArgs(['--wiki-dir', './wiki']).wikiDir, './wiki')
+  } finally {
+    if (previous === undefined) {
+      delete process.env.GITHUMAN_WIKI_DIR
+    } else {
+      process.env.GITHUMAN_WIKI_DIR = previous
+    }
+  }
+})
+
 test('parseServeArgs rejects a --db-prefix that is unsafe in file names', () => {
   for (const prefix of ['a/b', 'a\\b', 'a:b', 'x'.repeat(101), 'a\nb']) {
     assert.throws(

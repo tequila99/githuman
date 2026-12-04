@@ -26,6 +26,16 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/NotesPage.vue')
       },
       {
+        path: 'wiki',
+        name: 'wiki',
+        component: () => import('@/pages/WikiPage.vue')
+      },
+      {
+        path: 'wiki/:wikiId/:slug?',
+        name: 'wiki-page',
+        component: () => import('@/pages/WikiPage.vue')
+      },
+      {
         path: 'tasks',
         name: 'tasks',
         component: () => import('@/pages/TasksPage.vue')

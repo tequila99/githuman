@@ -1,6 +1,6 @@
-import { Type, type TLiteral } from '@sinclair/typebox'
+import { Type } from '@sinclair/typebox'
 import { UUID_PATTERN_SOURCE } from '../utils/is-uuid.ts'
-import { Nullable } from '../utils/schemas.ts'
+import { Nullable, LiteralUnion } from '../utils/schemas.ts'
 import {
   ArtifactStatusSchema,
   ArtifactValidationProgressSchema
@@ -13,17 +13,9 @@ const UuidSchema = Type.String({
   description: 'Identifier.'
 })
 
-type LiteralTuple<T extends readonly string[]> = {
-  -readonly [K in keyof T]: TLiteral<T[K]>
-}
-
-export const ArtifactTransitionStageSchema = Type.Union(
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Mapping preserves tuple length and order; Fastify requires this tuple type.
-  TRANSITION_STAGES.map(stage => Type.Literal(stage)) as LiteralTuple<
-    typeof TRANSITION_STAGES
-  >,
-  { description: 'Stage of a transition operation; not a document status.' }
-)
+export const ArtifactTransitionStageSchema = LiteralUnion(TRANSITION_STAGES, {
+  description: 'Stage of a transition operation; not a document status.'
+})
 
 export const ArtifactTransitionParams = Type.Object(
   { id: UuidSchema },

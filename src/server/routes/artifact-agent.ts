@@ -24,6 +24,7 @@ import { ForbiddenError } from '../errors/http.ts'
 import type { ArtifactStorageService } from '../services/artifact-storage.service.ts'
 import type { AgentSessionRegistry } from '../services/agent/session-registry.ts'
 import type { ArtifactActor } from '../../shared/artifacts/types.ts'
+import type { WikiService } from '../services/wiki/wiki.service.ts'
 
 function checked<T extends TSchema>(
   schema: T,
@@ -42,13 +43,23 @@ export async function artifactAgentRoutes(
   {
     storage,
     registry,
-    bus
+    bus,
+    wiki
   }: {
     storage: ArtifactStorageService
     registry: AgentSessionRegistry
     bus: BusService
+    wiki: WikiService
   }
 ): Promise<void> {
+  // Server sessions (validators, librarians) have a kind; only ordinary chats change the catalog.
+  const assertChat = (actor: ArtifactActor) => {
+    if (registry.get(actor.id)?.kind !== undefined) {
+      throw new ForbiddenError(
+        'Only an ordinary chat can change the wiki catalog.'
+      )
+    }
+  }
   app.get<{ Params: { id: string } }>(
     '/api/agent/bus/messages/:id',
     {
@@ -359,6 +370,39 @@ export async function artifactAgentRoutes(
       checked(ArtifactToolSchemas['types.update'], (p, a) =>
         storage.types.update(p.id, p.requestId, p.expectedVersion, p.input, a)
       )
+    ],
+    ['wiki.list', checked(ArtifactToolSchemas['wiki.list'], () => wiki.list())],
+    [
+      'wiki.search',
+      checked(ArtifactToolSchemas['wiki.search'], p =>
+        wiki.search(p.query, p.wikiIds ?? null, p.limit, p.cursor)
+      )
+    ],
+    [
+      'wiki.get_page',
+      checked(ArtifactToolSchemas['wiki.get_page'], p =>
+        wiki.page(p.wikiId, p.slug)
+      )
+    ],
+    [
+      'wiki.read_snapshot',
+      checked(ArtifactToolSchemas['wiki.read_snapshot'], p =>
+        wiki.snapshot(p.wikiId, p.file)
+      )
+    ],
+    [
+      'wiki.create',
+      checked(ArtifactToolSchemas['wiki.create'], (p, a) => {
+        assertChat(a)
+        return wiki.create(p, 'agent')
+      })
+    ],
+    [
+      'wiki.update',
+      checked(ArtifactToolSchemas['wiki.update'], ({ wikiId, ...p }, a) => {
+        assertChat(a)
+        return wiki.update(wikiId, p, 'agent')
+      })
     ]
   ])
   app.post<{

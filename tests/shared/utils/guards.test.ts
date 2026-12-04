@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isRecord, isFiniteNumber } from '../../../src/shared/utils/guards.ts'
+import {
+  isOneOf,
+  isRecord,
+  isFiniteNumber
+} from '../../../src/shared/utils/guards.ts'
 
 test('plain objects are records, including empty ones and class instances', () => {
   assert.equal(isRecord({}), true)
@@ -33,4 +37,13 @@ test('finite numbers exclude non-numbers, NaN and infinities', () => {
   ]) {
     assert.equal(isFiniteNumber(value), false)
   }
+})
+
+test('isOneOf accepts only the listed literals', () => {
+  const values = ['a', 'b'] as const
+  assert.equal(isOneOf('a', values), true)
+  assert.equal(isOneOf('b', values), true)
+  assert.equal(isOneOf('c', values), false)
+  assert.equal(isOneOf(undefined, values), false)
+  assert.equal(isOneOf(['a'], values), false)
 })

@@ -1,4 +1,5 @@
 import { isUuid } from '../../../shared/utils/is-uuid.ts'
+import { WIKI_SNAPSHOT_FILE_PATTERN } from '../../../shared/wiki/constants.ts'
 import {
   PREVIEW_MIN_SCALE,
   PREVIEW_MAX_SCALE
@@ -25,6 +26,9 @@ export function previewSourceKey(source: PreviewSource): string {
     return JSON.stringify(['artifact', source.storeId, source.artifactId])
   }
   if (source.type === 'local') return JSON.stringify(['local', source.id])
+  if (source.type === 'wiki-snapshot') {
+    return JSON.stringify(['wiki-snapshot', source.wikiId, source.file])
+  }
   return source.type === 'file'
     ? JSON.stringify(['file', source.ref, source.path])
     : JSON.stringify(['message', source.sessionId, source.messageId])
@@ -69,6 +73,14 @@ export function parsePreviewTab(value: unknown): PreviewTab | null {
       storeId: raw.storeId,
       artifactId: raw.artifactId
     }
+  } else if (
+    raw.type === 'wiki-snapshot' &&
+    isUuid(raw.wikiId) &&
+    typeof raw.file === 'string' &&
+    WIKI_SNAPSHOT_FILE_PATTERN.test(raw.file) &&
+    (value.kind === 'markdown' || value.kind === 'diagram')
+  ) {
+    source = { type: 'wiki-snapshot', wikiId: raw.wikiId, file: raw.file }
   } else if (
     raw.type === 'message' &&
     typeof raw.sessionId === 'string' &&

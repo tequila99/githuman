@@ -18,6 +18,9 @@ import { ArtifactStorageService } from './services/artifact-storage.service.ts'
 import { ArtifactMaintenanceService } from './services/artifact-maintenance.service.ts'
 import { watchNotes } from './services/notes-watcher.service.ts'
 import { notesRoutes } from './routes/notes.ts'
+import { wikiRoutes } from './routes/wiki.ts'
+import { WikiService } from './services/wiki/wiki.service.ts'
+import { watchWikis } from './services/wiki/wiki-watcher.service.ts'
 import { NotesService } from './services/notes.service.ts'
 import { NotFoundError } from './errors/http.ts'
 import { randomUUID } from 'node:crypto'
@@ -101,6 +104,8 @@ export interface BuildAppOptions {
   projectPath?: string
   /** Notes storage path, resolved relative to projectPath. */
   notesDir?: string
+  /** Wiki root, resolved relative to projectPath. Default: .githuman/wiki (ADR 0150). */
+  wikiDir?: string
   /** Directory containing the built SPA (index.html + assets). Omit if no SPA should be served (e.g. some tests). */
   staticRoot?: string
   /** Git repository this server instance operates on. Defaults to process.cwd(). */
@@ -271,6 +276,31 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   if (options.watchFiles) {
     const watcher = watchNotes(notes, () =>
       eventBus.publish({ type: 'notes:changed' })
+    )
+    app.addHook('onClose', async () => {
+      watcher.close()
+    })
+  }
+  const wiki = new WikiService({
+    db,
+    root: resolve(projectPath, options.wikiDir ?? '.githuman/wiki'),
+    eventBus,
+    noteExists: (storageId, noteId) => {
+      const catalog = notes.identity.catalog
+      const note =
+        storageId === catalog.storageId ? catalog.get(noteId) : undefined
+      return note?.presence === 'present' && !note.deletedAt
+    }
+  })
+  app.register(wikiRoutes, { service: wiki })
+  app.addHook('onClose', async () => {
+    await wiki.close()
+  })
+  if (options.watchFiles) {
+    const watcher = watchWikis(
+      wiki,
+      wikiId => eventBus.publish({ type: 'wiki:changed', wikiId }),
+      error => app.log.error({ err: error }, 'Wiki watcher failed')
     )
     app.addHook('onClose', async () => {
       watcher.close()
@@ -460,7 +490,12 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       await handoffs.close()
     })
     agentRegistry = registry
-    app.register(artifactAgentRoutes, { storage: artifacts, registry, bus })
+    app.register(artifactAgentRoutes, {
+      storage: artifacts,
+      registry,
+      bus,
+      wiki
+    })
     artifacts.tasks.attachSessions(registry)
     artifacts.journal.attachSessions(registry)
     artifacts.lifecycle.attachSessions(registry)

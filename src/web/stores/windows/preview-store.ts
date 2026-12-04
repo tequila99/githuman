@@ -1,4 +1,5 @@
 import { artifactsApi } from '@/api/artifacts'
+import { wikiApi } from '@/api/wiki'
 import { loadArtifactBody } from '@/utils/artifact-content'
 import { PREVIEW_WINDOW_ID } from '@/constants/windows/constants'
 import { isNarrowWorkspace } from '@/utils/workspace-navigation'
@@ -322,6 +323,13 @@ export const usePreviewStore = defineStore('preview', () => {
           tab.title = metadata.title
           remember()
         }
+      } else if (tab.source.type === 'wiki-snapshot') {
+        const snapshot = await wikiApi.snapshot(
+          tab.source.wikiId,
+          tab.source.file,
+          controller.signal
+        )
+        text = snapshot.body
       } else if (tab.source.type === 'local') {
         const file = localFiles.get(tab.source.id)
         if (!file) {
