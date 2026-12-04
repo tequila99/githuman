@@ -16,9 +16,12 @@ export interface WikiOperationRow {
   requestId: string
   requestDigest: string
   wikiIds: string[]
+  question: string | null
+  sourceKind: 'note' | 'query-answer'
   currentWikiId: string | null
   noteRef: { storageId: string; noteId: string; path?: string } | null
   sourceId: string | null
+  sourceOriginId: string | null
   sourceFile: string | null
   sourceText: string | null
   sourceHash: string | null
@@ -29,6 +32,9 @@ export interface WikiOperationRow {
   requester: unknown
   routeProposal: unknown
   result: unknown
+  answerText: string | null
+  answerHash: string | null
+  citations: unknown
   error: string | null
   createdAt: string
   startedAt: string | null
@@ -72,6 +78,8 @@ export interface WikiSourceRow {
   noteStorageId: string | null
   noteId: string | null
   notePath: string | null
+  queryOperationId: string | null
+  answerHash: string | null
   contentHash: string
   images: { href: string; hash: string | null }[]
   createdAt: string
@@ -103,9 +111,12 @@ interface RawOperationRow {
   request_id: string
   request_digest: string
   wiki_ids: string
+  question: string | null
+  source_kind: 'note' | 'query-answer'
   current_wiki_id: string | null
   note_ref: string | null
   source_id: string | null
+  source_origin_id: string | null
   source_file: string | null
   source_text: string | null
   source_hash: string | null
@@ -116,6 +127,9 @@ interface RawOperationRow {
   requester: string | null
   route_proposal: string | null
   result: string | null
+  answer_text: string | null
+  answer_hash: string | null
+  citations: string | null
   error: string | null
   created_at: string
   started_at: string | null
@@ -151,6 +165,8 @@ interface RawSourceRow {
   note_storage_id: string | null
   note_id: string | null
   note_path: string | null
+  query_operation_id: string | null
+  answer_hash: string | null
   content_hash: string
   images: string
   created_at: string
@@ -180,9 +196,12 @@ function operationRow(row: RawOperationRow): WikiOperationRow {
     requestId: row.request_id,
     requestDigest: row.request_digest,
     wikiIds: JSON.parse(row.wiki_ids) as string[],
+    question: row.question,
+    sourceKind: row.source_kind,
     currentWikiId: row.current_wiki_id,
     noteRef: json(row.note_ref) as WikiOperationRow['noteRef'],
     sourceId: row.source_id,
+    sourceOriginId: row.source_origin_id,
     sourceFile: row.source_file,
     sourceText: row.source_text,
     sourceHash: row.source_hash,
@@ -193,6 +212,9 @@ function operationRow(row: RawOperationRow): WikiOperationRow {
     requester: json(row.requester),
     routeProposal: json(row.route_proposal),
     result: json(row.result),
+    answerText: row.answer_text,
+    answerHash: row.answer_hash,
+    citations: json(row.citations),
     error: row.error,
     createdAt: row.created_at,
     startedAt: row.started_at,
@@ -234,6 +256,8 @@ function sourceRow(row: RawSourceRow): WikiSourceRow {
     noteStorageId: row.note_storage_id,
     noteId: row.note_id,
     notePath: row.note_path,
+    queryOperationId: row.query_operation_id,
+    answerHash: row.answer_hash,
     contentHash: row.content_hash,
     images: JSON.parse(row.images) as WikiSourceRow['images'],
     createdAt: row.created_at
@@ -295,7 +319,7 @@ export class WikiIngestRepository {
   }
   insertOperation(row: WikiOperationRow): void {
     this.statement(
-      'INSERT INTO wiki_operations(id,kind,state,phase,request_id,request_digest,wiki_ids,current_wiki_id,note_ref,source_id,source_file,source_text,source_hash,source_note_path,preset_id,launch,session_id,requester,route_proposal,result,error,created_at,started_at,finished_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+      'INSERT INTO wiki_operations(id,kind,state,phase,request_id,request_digest,wiki_ids,question,source_kind,current_wiki_id,note_ref,source_id,source_origin_id,source_file,source_text,source_hash,source_note_path,preset_id,launch,session_id,requester,route_proposal,result,answer_text,answer_hash,citations,error,created_at,started_at,finished_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
     ).run(
       row.id,
       row.kind,
@@ -304,9 +328,12 @@ export class WikiIngestRepository {
       row.requestId,
       row.requestDigest,
       JSON.stringify(row.wikiIds),
+      row.question,
+      row.sourceKind,
       row.currentWikiId,
       row.noteRef && JSON.stringify(row.noteRef),
       row.sourceId,
+      row.sourceOriginId,
       row.sourceFile,
       row.sourceText,
       row.sourceHash,
@@ -317,6 +344,9 @@ export class WikiIngestRepository {
       row.requester === null ? null : JSON.stringify(row.requester),
       row.routeProposal === null ? null : JSON.stringify(row.routeProposal),
       row.result === null ? null : JSON.stringify(row.result),
+      row.answerText,
+      row.answerHash,
+      row.citations === null ? null : JSON.stringify(row.citations),
       row.error,
       row.createdAt,
       row.startedAt,
@@ -330,8 +360,11 @@ export class WikiIngestRepository {
       state: WikiOperationState
       phase: string
       wikiIds: string[]
+      question: string | null
+      sourceKind: 'note' | 'query-answer'
       currentWikiId: string | null
       sourceId: string | null
+      sourceOriginId: string | null
       sourceFile: string | null
       sourceText: string | null
       sourceHash: string | null
@@ -341,6 +374,9 @@ export class WikiIngestRepository {
       sessionId: string | null
       routeProposal: unknown
       result: unknown
+      answerText: string | null
+      answerHash: string | null
+      citations: unknown
       error: string | null
       startedAt: string | null
       finishedAt: string | null
@@ -351,8 +387,11 @@ export class WikiIngestRepository {
       state: 'state',
       phase: 'phase',
       wikiIds: 'wiki_ids',
+      question: 'question',
+      sourceKind: 'source_kind',
       currentWikiId: 'current_wiki_id',
       sourceId: 'source_id',
+      sourceOriginId: 'source_origin_id',
       sourceFile: 'source_file',
       sourceText: 'source_text',
       sourceHash: 'source_hash',
@@ -362,6 +401,9 @@ export class WikiIngestRepository {
       sessionId: 'session_id',
       routeProposal: 'route_proposal',
       result: 'result',
+      answerText: 'answer_text',
+      answerHash: 'answer_hash',
+      citations: 'citations',
       error: 'error',
       startedAt: 'started_at',
       finishedAt: 'finished_at',
@@ -373,7 +415,8 @@ export class WikiIngestRepository {
       'wikiIds',
       'launch',
       'routeProposal',
-      'result'
+      'result',
+      'citations'
     ])
     const params = entries.map(([key, value]) => {
       if (value === null || !jsonColumns.has(key)) {
@@ -512,6 +555,16 @@ export class WikiIngestRepository {
     ).get(wikiId, storageId, noteId, contentHash) as RawSourceRow | undefined
     return row && sourceRow(row)
   }
+  sourceByQuery(
+    wikiId: string,
+    queryOperationId: string,
+    answerHash: string
+  ): WikiSourceRow | undefined {
+    const row = this.statement(
+      'SELECT * FROM wiki_sources WHERE wiki_id=? AND query_operation_id=? AND answer_hash=? ORDER BY created_at LIMIT 1'
+    ).get(wikiId, queryOperationId, answerHash) as RawSourceRow | undefined
+    return row && sourceRow(row)
+  }
   latestSource(
     wikiId: string,
     storageId: string,
@@ -524,7 +577,7 @@ export class WikiIngestRepository {
   }
   putSource(row: WikiSourceRow): void {
     this.statement(
-      'INSERT INTO wiki_sources(id,wiki_id,file,kind,note_storage_id,note_id,note_path,content_hash,images,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)'
+      'INSERT INTO wiki_sources(id,wiki_id,file,kind,note_storage_id,note_id,note_path,query_operation_id,answer_hash,content_hash,images,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)'
     ).run(
       row.id,
       row.wikiId,
@@ -533,6 +586,8 @@ export class WikiIngestRepository {
       row.noteStorageId,
       row.noteId,
       row.notePath,
+      row.queryOperationId,
+      row.answerHash,
       row.contentHash,
       JSON.stringify(row.images),
       row.createdAt

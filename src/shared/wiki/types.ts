@@ -10,16 +10,22 @@ import type {
   WikiOperationSchema,
   WikiOperationTargetSchema,
   WikiPageSchema,
+  WikiAnswerSchema,
+  WikiCitationViewSchema,
   WikiPageSummarySchema,
   WikiPageTypeSchema,
   WikiPagesSchema,
+  WikiQueryBody,
+  WikiSaveAnswerBody,
   WikiSchema,
   WikiSearchItemSchema,
   WikiSearchResultSchema,
   WikiSnapshotSchema,
+  WikiSubmitAnswerBody,
   WikiToolCommitBody,
   WikiToolCreateBody,
   WikiToolPutPageBody,
+  WikiToolQueryBody,
   WikiToolReadSourceBody,
   WikiToolSubmitReportBody,
   WikiToolUpdateBody
@@ -79,6 +85,12 @@ export interface WikiIngestReceipt {
   logRotated: boolean
 }
 
+export type WikiAnswer = Static<typeof WikiAnswerSchema>
+export type WikiCitation = Static<typeof WikiCitationViewSchema>
+export type WikiQueryInput = Static<typeof WikiQueryBody>
+export type WikiToolQueryInput = Static<typeof WikiToolQueryBody>
+export type WikiSaveAnswerInput = Static<typeof WikiSaveAnswerBody>
+export type WikiSubmitAnswerInput = Static<typeof WikiSubmitAnswerBody>
 export type WikiOperation = Static<typeof WikiOperationSchema>
 export type WikiOperationTarget = Static<typeof WikiOperationTargetSchema>
 export type StartWikiIngestInput = Static<typeof StartWikiIngestBody>

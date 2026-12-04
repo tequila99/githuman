@@ -126,12 +126,21 @@ export class WikiWriter {
       )
     }
     const source = this.sourceState(operation)
-    const duplicate = this.ingest.sourceByDedup(
-      wiki.id,
-      operation.noteRef?.storageId ?? '',
-      operation.noteRef?.noteId ?? '',
-      source.hash
-    )
+    const duplicate =
+      operation.sourceKind === 'query-answer'
+        ? operation.sourceOriginId
+          ? this.ingest.sourceByQuery(
+              wiki.id,
+              operation.sourceOriginId,
+              source.hash
+            )
+          : this.ingest.sourceByQuery(wiki.id, operation.id, source.hash)
+        : this.ingest.sourceByDedup(
+            wiki.id,
+            operation.noteRef?.storageId ?? '',
+            operation.noteRef?.noteId ?? '',
+            source.hash
+          )
     const at = this.now().toISOString()
     if (duplicate) {
       const receipt: WikiIngestReceipt = {
@@ -529,10 +538,16 @@ export class WikiWriter {
         id: source.id,
         wikiId: wiki.id,
         file: source.file,
-        kind: 'note',
+        kind: operation.sourceKind,
         noteStorageId: operation.noteRef?.storageId ?? null,
         noteId: operation.noteRef?.noteId ?? null,
         notePath: operation.sourceNotePath,
+        queryOperationId:
+          operation.sourceKind === 'query-answer'
+            ? (operation.sourceOriginId ?? operation.id)
+            : null,
+        answerHash:
+          operation.sourceKind === 'query-answer' ? source.hash : null,
         contentHash: source.hash,
         images: images.map(href => ({ href, hash: null })),
         createdAt: at

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { mdiCogOutline, mdiStethoscope } from '@mdi/js'
+import { mdiCogOutline, mdiHelpCircleOutline, mdiStethoscope } from '@mdi/js'
 import AddButton from '@/components/buttons/AddButton.vue'
 
 defineProps<{
@@ -14,6 +14,7 @@ const emit = defineEmits<{
   create: []
   settings: []
   check: []
+  query: []
 }>()
 const { t } = useI18n()
 </script>
@@ -31,6 +32,18 @@ const { t } = useI18n()
       @update:model-value="(id: string) => emit('wiki', id)"
     />
     <AddButton :tooltip="t('wiki.new')" @click="emit('create')" />
+    <q-btn
+      flat
+      dense
+      round
+      class="app-icon-control"
+      :icon="mdiHelpCircleOutline"
+      :disable="!hasCurrent"
+      :aria-label="t('wiki.query.title')"
+      @click="emit('query')"
+    >
+      <q-tooltip>{{ t('wiki.query.title') }}</q-tooltip>
+    </q-btn>
     <q-btn
       flat
       dense

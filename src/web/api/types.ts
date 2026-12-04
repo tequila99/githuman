@@ -196,5 +196,10 @@ export type {
   UpdateWikiInput,
   WikiOperation,
   WikiOperationTarget,
-  StartWikiIngestInput
+  StartWikiIngestInput,
+  WikiAnswer,
+  WikiCitation,
+  WikiQueryInput,
+  WikiSaveAnswerInput,
+  WikiSubmitAnswerInput
 } from '../../shared/wiki/types.ts'

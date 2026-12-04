@@ -483,8 +483,10 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       notes,
       registry,
       templates,
-      eventBus
+      eventBus,
+      bus
     })
+    wikiOperations.recoverOutbox()
     app.register(wikiOperationRoutes, { service: wikiOperations })
     wiki.onDeleted(id => void wikiOperations.cancelForWiki(id))
     app.addHook('onClose', () => {

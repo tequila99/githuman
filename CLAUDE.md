@@ -197,6 +197,14 @@ pnpm run build        # tsc (server) + quasar build (web) → dist/
 put_page/commit/submit_report` доступны только сессии своей операции.
   Роль `DEFAULT_LIBRARIAN` — в шаблонах запуска. Отчёт живёт 5 минут.
   Ограничения атомарности внешних файлов — [docs/wiki-ingest.md](docs/wiki-ingest.md).
+- **Wiki: query** (ADR 0152): асинхронная операция `query` с requester из
+  авторизации и замороженным scope вики; `wiki.submit_answer` сверяет citations
+  с журналом чтений (`wiki_query_reads`) и отклоняет неизвестные/неоднозначные
+  `[[slug]]`. Terminal-ответ доставляется одним durable outbox-сообщением
+  (`wiki_query_outbox`) через системную шину; TTL сохранения 5 минут. Save
+  копирует точные байты и citations в снапшот `query-answer` и запускает
+  обычный ingest; provenance не зависит от строк query. См.
+  [docs/wiki-query.md](docs/wiki-query.md).
 - **Wiki: основа** (ADR 0150): каталог в `wiki_catalog`, содержимое — файлы
   под корнем вики (`--wiki-dir` > `GITHUMAN_WIKI_DIR` > `.githuman/wiki`).
   `wiki_pages`/`wiki_links`/`wiki_search_*` — проекции файлов, пересобираются

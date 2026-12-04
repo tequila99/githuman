@@ -40,6 +40,18 @@ export const WikiOperationNotFoundError = createError<[message?: string]>(
   '%s',
   404
 )
+/** No active wiki is available for a query. */
+export const WikiNoWikisError = createError<[]>(
+  'GHT_WIKI_NO_WIKIS',
+  'There are no active wikis to query.',
+  400
+)
+/** The answer is past its save deadline. */
+export const WikiAnswerExpiredError = createError<[message?: string]>(
+  'GHT_WIKI_ANSWER_EXPIRED',
+  '%s',
+  410
+)
 /** A failed publish left files that differ from the intent. Writes are blocked. */
 export const WikiRecoveryRequiredError = createError<[message?: string]>(
   'GHT_WIKI_RECOVERY_REQUIRED',

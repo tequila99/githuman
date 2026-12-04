@@ -27,6 +27,7 @@ import MainMenu from '@/components/MainMenu.vue'
 import DeviceRequestDialog from '@/components/devices/DeviceRequestDialog.vue'
 import { useAccessStore } from '@/stores/access-store'
 import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
+import { useWikiQueryStore } from '@/stores/wiki-query-store'
 import { isRecord } from '@/utils/guards'
 import { useWorkspaceCoordinator } from '@/composables/use-workspace-coordinator'
 import WorkspaceFooter from '@/components/WorkspaceFooter.vue'
@@ -80,6 +81,7 @@ onUnmounted(repositoryEvents.close)
 
 const { t } = useI18n()
 const wikiOperations = useWikiOperationsStore()
+const wikiQuery = useWikiQueryStore()
 const wikiOperationEvents = useServerEvents(['wiki:operation'], data => {
   const id =
     isRecord(data) && typeof data.operationId === 'string'
@@ -87,10 +89,15 @@ const wikiOperationEvents = useServerEvents(['wiki:operation'], data => {
       : undefined
   if (!id) {
     void wikiOperations.load()
+    // A catch-up after a reconnect carries no data.
+    void wikiQuery.refresh()
     return
   }
   void wikiOperations.changed(id)
+  if (wikiQuery.operation?.id === id) void wikiQuery.refresh()
   const state = isRecord(data) ? data.state : undefined
+  const kind = isRecord(data) ? data.kind : undefined
+  if (kind === 'query' || kind === 'save_answer') return
   if (state === 'completed') {
     Notify.create({ message: t('wiki.ingest.done'), color: 'positive' })
   } else if (state === 'failed') {

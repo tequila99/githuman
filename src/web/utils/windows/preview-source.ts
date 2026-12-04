@@ -29,6 +29,9 @@ export function previewSourceKey(source: PreviewSource): string {
   if (source.type === 'wiki-snapshot') {
     return JSON.stringify(['wiki-snapshot', source.wikiId, source.file])
   }
+  if (source.type === 'wiki-answer') {
+    return JSON.stringify(['wiki-answer', source.operationId])
+  }
   return source.type === 'file'
     ? JSON.stringify(['file', source.ref, source.path])
     : JSON.stringify(['message', source.sessionId, source.messageId])

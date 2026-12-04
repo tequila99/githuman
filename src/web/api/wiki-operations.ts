@@ -2,7 +2,9 @@ import { apiGet, apiPost } from '@/api/client'
 import type {
   AgentStartChoice,
   StartWikiIngestInput,
-  WikiOperation
+  WikiOperation,
+  WikiQueryInput,
+  WikiSaveAnswerInput
 } from '@/api/types'
 
 export interface WikiOperationTargetsInput {
@@ -32,6 +34,10 @@ export const wikiOperationsApi = {
     ),
   start: (input: StartWikiIngestInput) =>
     apiPost<WikiOperation>('/api/wiki/operations', input),
+  query: (input: WikiQueryInput) =>
+    apiPost<WikiOperation>('/api/wiki/queries', input),
+  saveAnswer: (id: string, input: WikiSaveAnswerInput) =>
+    apiPost<WikiOperation>(operationPath(id) + '/save', input),
   get: (id: string, signal?: AbortSignal) =>
     apiGet<WikiOperation>(operationPath(id), signal),
   choose: (id: string, choice: AgentStartChoice | null) =>

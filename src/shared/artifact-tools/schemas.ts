@@ -48,9 +48,11 @@ import {
   WikiToolListBody,
   WikiToolProposeTargetsBody,
   WikiToolPutPageBody,
+  WikiToolQueryBody,
   WikiToolReadSnapshotBody,
   WikiToolReadSourceBody,
   WikiToolSearchBody,
+  WikiSubmitAnswerBody,
   WikiToolSubmitReportBody,
   WikiToolUpdateBody
 } from '../wiki/schemas.ts'
@@ -262,7 +264,9 @@ export const ArtifactToolSchemas = {
   'wiki.propose_targets': WikiToolProposeTargetsBody,
   'wiki.put_page': WikiToolPutPageBody,
   'wiki.commit': WikiToolCommitBody,
-  'wiki.submit_report': WikiToolSubmitReportBody
+  'wiki.submit_report': WikiToolSubmitReportBody,
+  'wiki.query': WikiToolQueryBody,
+  'wiki.submit_answer': WikiSubmitAnswerBody
 } as const
 
 export const ArtifactBridgeParams = Type.Object(

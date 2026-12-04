@@ -7,12 +7,15 @@ import WikiCreateDialog from '@/components/wiki/WikiCreateDialog.vue'
 import WikiSettingsDialog from '@/components/wiki/WikiSettingsDialog.vue'
 import WikiDeleteDialog from '@/components/wiki/WikiDeleteDialog.vue'
 import WikiCheckDialog from '@/components/wiki/WikiCheckDialog.vue'
+import WikiQueryDialog from '@/components/wiki/WikiQueryDialog.vue'
 import { useWikiStore } from '@/stores/wiki-store'
+import { useWikiQueryStore } from '@/stores/wiki-query-store'
 import { useWikiRouting } from '@/composables/wiki/use-wiki-routing'
 import { useWikiDialogs } from '@/composables/wiki/use-wiki-dialogs'
 import { useWikiPageLifecycle } from '@/composables/wiki/use-wiki-page-lifecycle'
 
 const store = useWikiStore()
+const query = useWikiQueryStore()
 const { wikiLink, openWiki, openPage, openSnapshot } = useWikiRouting(store)
 const {
   createOpen,
@@ -41,6 +44,7 @@ useWikiPageLifecycle(store)
           @create="createOpen = true"
           @settings="settingsOpen = true"
           @check="check"
+          @query="query.open()"
         />
       </template>
       <template #content>
@@ -84,5 +88,6 @@ useWikiPageLifecycle(store)
       :result="checkResult"
       @page="slug => openPage(slug)"
     />
+    <WikiQueryDialog />
   </AppPage>
 </template>

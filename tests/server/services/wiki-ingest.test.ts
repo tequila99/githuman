@@ -42,6 +42,8 @@ async function sourcePage(
     requestId: operationId,
     requestDigest: 'digest',
     wikiIds: [wikiId],
+    question: null,
+    sourceKind: 'note',
     currentWikiId: wikiId,
     noteRef: {
       storageId: 'storage',
@@ -49,6 +51,7 @@ async function sourcePage(
       path: 'Notes/First note.md'
     },
     sourceId: staged.id,
+    sourceOriginId: null,
     sourceFile: staged.file,
     sourceText: staged.text,
     sourceHash: staged.hash,
@@ -59,6 +62,9 @@ async function sourcePage(
     requester: null,
     routeProposal: null,
     result: null,
+    answerText: null,
+    answerHash: null,
+    citations: null,
     error: null,
     createdAt: AT.toISOString(),
     startedAt: AT.toISOString(),

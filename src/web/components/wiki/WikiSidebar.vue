@@ -13,6 +13,7 @@ const emit = defineEmits<{
   create: []
   settings: []
   check: []
+  query: []
 }>()
 const store = useWikiStore()
 const { options, groups } = useWikiSidebar(
@@ -31,6 +32,7 @@ const { options, groups } = useWikiSidebar(
       @create="emit('create')"
       @settings="emit('settings')"
       @check="emit('check')"
+      @query="emit('query')"
     />
     <WikiSidebarSearch
       v-model="store.query"

@@ -2,14 +2,17 @@ import { Type } from '@sinclair/typebox'
 import { Nullable, LiteralUnion } from '../utils/schemas.ts'
 import { UUID_PATTERN_SOURCE } from '../utils/is-uuid.ts'
 import {
+  WIKI_ANSWER_MAX_BYTES,
   WIKI_DESCRIPTION_MAX,
   WIKI_FINDING_CODES,
   WIKI_INSTRUCTIONS_MAX,
   WIKI_LANGUAGES,
   WIKI_LIST_LIMIT_MAX,
+  WIKI_MAX_CITATIONS,
   WIKI_NAME_MAX,
   WIKI_NEW_PAGE_LIMIT_MAX,
   WIKI_PAGE_TYPES,
+  WIKI_QUESTION_MAX,
   WIKI_SEARCH_QUERY_MAX,
   WIKI_SLUG_MAX,
   WIKI_SLUG_PATTERN,
@@ -240,6 +243,7 @@ export const WikiPageSchema = Type.Object(
     }),
     body: Type.String({ description: 'Markdown body without frontmatter.' }),
     hash: Type.String({ description: 'SHA-256 of the file.' }),
+    revision: Revision,
     links: Type.Array(WikiLinkSchema, { description: 'Outgoing wikilinks.' }),
     backlinks: Type.Array(WikiBacklinkSchema, {
       description: 'Valid ordinary pages that link here.'
@@ -407,6 +411,114 @@ const OperationId = Type.String({
   pattern: UUID_PATTERN_SOURCE,
   description: 'Wiki operation UUID.'
 })
+const Question = Type.String({
+  minLength: 1,
+  maxLength: WIKI_QUESTION_MAX,
+  description: 'Question for the wiki librarian.'
+})
+const AnswerHash = Type.String({
+  pattern: '^[a-f0-9]{64}$',
+  description: 'SHA-256 of the exact answer text.'
+})
+const CitationSchema = Type.Object(
+  {
+    wikiId: WikiId,
+    slug: Slug,
+    hash: Type.String({
+      pattern: '^[a-f0-9]{64}$',
+      description: 'Page hash that the librarian read.'
+    }),
+    heading: Type.Optional(
+      Type.String({
+        maxLength: 200,
+        description: 'Heading inside the cited page.'
+      })
+    )
+  },
+  { additionalProperties: false, description: 'One verified page citation.' }
+)
+
+export const WikiQueryBody = Type.Object(
+  {
+    requestId: RequestId,
+    question: Question,
+    wikiIds: Type.Optional(
+      Type.Array(WikiId, {
+        minItems: 1,
+        maxItems: 100,
+        uniqueItems: true,
+        description: 'Wikis of the query. Omit for every active wiki.'
+      })
+    )
+  },
+  { additionalProperties: false, description: 'Start a wiki query.' }
+)
+export const WikiToolQueryBody = Type.Object(
+  {
+    requestId: RequestId,
+    question: Question,
+    wikiIds: Type.Optional(
+      Type.Array(WikiId, {
+        minItems: 1,
+        maxItems: 100,
+        uniqueItems: true,
+        description: 'Wikis of the query. Omit for every active wiki.'
+      })
+    )
+  },
+  {
+    additionalProperties: false,
+    description: 'Ask the wiki librarian and return the operation immediately.'
+  }
+)
+export const WikiSubmitAnswerBody = Type.Object(
+  {
+    operationId: OperationId,
+    body: Type.String({
+      minLength: 1,
+      maxLength: WIKI_ANSWER_MAX_BYTES,
+      description:
+        'Markdown answer in the language of the question, up to 240 KiB.'
+    }),
+    citations: Type.Array(CitationSchema, {
+      maxItems: WIKI_MAX_CITATIONS,
+      description: 'Pages that the librarian read for this answer.'
+    })
+  },
+  { additionalProperties: false, description: 'Submit the query answer.' }
+)
+export const WikiSaveAnswerBody = Type.Object(
+  {
+    requestId: RequestId,
+    wikiIds: Type.Array(WikiId, {
+      minItems: 1,
+      maxItems: 100,
+      uniqueItems: true,
+      description: 'Wikis that receive the saved answer.'
+    })
+  },
+  { additionalProperties: false, description: 'Save an answer to wikis.' }
+)
+export const WikiCitationViewSchema = Type.Object(
+  {
+    wikiId: WikiId,
+    slug: Slug,
+    hash: Type.String({ description: 'Read page hash.' }),
+    heading: Nullable(Type.String({ description: 'Heading inside the page.' }))
+  },
+  { description: 'Citation of a submitted answer.' }
+)
+export const WikiAnswerSchema = Type.Object(
+  {
+    text: Type.String({ description: 'Markdown answer body.' }),
+    hash: AnswerHash,
+    citations: Type.Array(WikiCitationViewSchema, {
+      description: 'Verified citations of the answer.'
+    }),
+    expiresAt: Type.String({ description: 'Save deadline, ISO 8601.' })
+  },
+  { description: 'Completed query answer while it can still be saved.' }
+)
 
 export const WikiOperationTargetSchema = Type.Object(
   {
@@ -472,7 +584,7 @@ export const WikiOperationSchema = Type.Object(
   {
     id: OperationId,
     kind: LiteralUnion(['route', 'ingest', 'query', 'lint', 'save_answer'], {
-      description: 'Operation kind. Stage 0151 starts ingest.'
+      description: 'Operation kind. Stage 0152 adds query and save_answer.'
     }),
     state: LiteralUnion(
       [
@@ -489,6 +601,13 @@ export const WikiOperationSchema = Type.Object(
     ),
     phase: Type.String({ description: 'Current step of the operation.' }),
     wikiIds: Type.Array(WikiId, { description: 'Target wikis.' }),
+    question: Nullable(
+      Type.String({ description: 'Question of a query operation.' })
+    ),
+    answer: Nullable(WikiAnswerSchema),
+    answerExpired: Type.Boolean({
+      description: 'The answer passed its save deadline.'
+    }),
     currentWikiId: Nullable(WikiId),
     note: Nullable(
       Type.Object(

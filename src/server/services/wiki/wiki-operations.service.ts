@@ -2,6 +2,7 @@ import PQueue from 'p-queue'
 import { randomUUID } from 'node:crypto'
 import type { ContentBlock } from '@agentclientprotocol/sdk'
 import { Value } from '@sinclair/typebox/value'
+import { stringify } from 'yaml'
 import type { DatabaseSync } from 'node:sqlite'
 import type { EventBus } from '../../event-bus.ts'
 import { canonicalJson } from '../../../shared/utils/canonical-json.ts'
@@ -13,8 +14,10 @@ import {
   type WikiSourceRow
 } from '../../repositories/wiki-ingest.repo.ts'
 import {
+  WikiAnswerExpiredError,
   WikiConflictError,
   WikiInputError,
+  WikiNoWikisError,
   WikiOperationNotFoundError
 } from '../../errors/wiki.ts'
 import { ForbiddenError } from '../../errors/http.ts'
@@ -28,7 +31,15 @@ import type {
 import type { AgentSessionRegistry } from '../agent/session-registry.ts'
 import { artifactPermissionCall } from '../../adapters/agents/artifact-permission.ts'
 import type { TrustedLaunchKind } from '../../adapters/agents/trusted-launch.ts'
-import { routePrompt, ingestPrompt } from './wiki-prompts.ts'
+import {
+  routePrompt,
+  ingestPrompt,
+  queryPrompt,
+  answerIngestPrompt
+} from './wiki-prompts.ts'
+import { WikiQueryRepository } from '../../repositories/wiki-query.repo.ts'
+import type { BusService } from '../bus.service.ts'
+import { BUS_MAX_BODY_BYTES } from '../../../shared/bus/constants.ts'
 import { DEFAULT_LIBRARIAN_ROLE } from '../../../shared/agent-templates/constants.ts'
 import type {
   AgentLaunch,
@@ -36,11 +47,15 @@ import type {
 } from '../../../shared/agent-templates/types.ts'
 import { ArtifactToolSchemas } from '../../../shared/artifact-tools/schemas.ts'
 import {
+  WIKI_ANSWER_MAX_BYTES,
+  WIKI_ANSWER_TTL_MS,
   WIKI_CHOICE_WAIT_MS,
   WIKI_IMAGE_MAX_BYTES,
   WIKI_IMAGES_TOTAL_MAX_BYTES,
   WIKI_INGEST_TIMEOUT_MS,
   WIKI_MAX_IMAGES,
+  WIKI_QUERY_OUTBOX_RETRY_MS,
+  WIKI_QUERY_TIMEOUT_MS,
   WIKI_REPORT_TTL_MS,
   WIKI_ROUTE_TIMEOUT_MS,
   WIKI_TARGETS_WAIT_MS
@@ -48,13 +63,19 @@ import {
 import { noteReferences } from '../../../shared/notes/references.ts'
 import { noteAssetFormat } from '../../../shared/notes/asset-formats.ts'
 import { isSystemSlug, isValidSlug } from '../../../shared/wiki/slug.ts'
+import { parseWikiLinks } from '../../../shared/wiki/links.ts'
 import type {
   StartWikiIngestInput,
+  WikiAnswer,
+  WikiCitation,
   WikiIngestReceipt,
   WikiOperation,
   WikiOperationTarget,
+  WikiSaveAnswerInput,
+  WikiSubmitAnswerInput,
   WikiToolCommitInput,
   WikiToolPutPageInput,
+  WikiToolQueryInput,
   WikiToolReadSourceInput,
   WikiToolSubmitReportInput
 } from '../../../shared/wiki/types.ts'
@@ -84,7 +105,20 @@ export interface WikiOperationsOptions {
   registry: AgentSessionRegistry
   templates: AgentTemplateService
   eventBus: EventBus
+  bus?: BusService
   now?: () => Date
+}
+
+export interface WikiRequester {
+  sessionId?: string
+  deviceId?: string
+}
+
+interface StoredAnswer {
+  text: string
+  hash: string
+  citations: WikiCitation[]
+  expiresAt: string
 }
 
 /**
@@ -98,8 +132,12 @@ export class WikiOperationsService {
   private readonly templates: AgentTemplateService
   private readonly bus: EventBus
   private readonly ingest: WikiIngestRepository
+  private readonly queries: WikiQueryRepository
+  private readonly busService: BusService | undefined
   private readonly now: () => Date
   private readonly timers = new Map<string, NodeJS.Timeout>()
+  private readonly outboxTimers = new Map<string, NodeJS.Timeout>()
+  private readonly purgeTimers = new Map<string, NodeJS.Timeout>()
   // One target at a time per wiki, across every operation (ADR 0151).
   private readonly wikiQueues = new Map<string, PQueue>()
   private readonly queuedTargets = new Set<string>()
@@ -117,14 +155,55 @@ export class WikiOperationsService {
     this.templates = options.templates
     this.bus = options.eventBus
     this.ingest = new WikiIngestRepository(options.db)
+    this.queries = new WikiQueryRepository(options.db)
+    this.busService = options.bus
     this.now = options.now ?? (() => new Date())
   }
 
   /** Stops timers and librarian sessions when the server closes. */
   close(): void {
     for (const id of this.timers.keys()) this.clearTimer(id)
+    for (const timer of this.outboxTimers.values()) clearTimeout(timer)
+    this.outboxTimers.clear()
+    for (const timer of this.purgeTimers.values()) clearTimeout(timer)
+    this.purgeTimers.clear()
     for (const operation of this.ingest.operations()) {
       if (operation.sessionId) this.registry.close(operation.sessionId)
+    }
+  }
+
+  /** Marks lost queries interrupted, then retries durable query results. */
+  recoverOutbox(): void {
+    const at = this.now().toISOString()
+    this.purgeExpiredAnswers()
+    for (const operation of this.ingest.operations()) {
+      if (
+        operation.kind !== 'query' ||
+        !['awaiting_choice', 'queued', 'running'].includes(operation.state)
+      ) {
+        continue
+      }
+      this.ingest.updateOperation(operation.id, {
+        state: 'interrupted',
+        phase: 'interrupted',
+        error: 'The server restarted during the query.',
+        finishedAt: at
+      })
+      this.queueQueryResult(
+        { ...operation, error: 'The server restarted during the query.' },
+        'interrupted',
+        'The server restarted during the query.'
+      )
+    }
+    // A retry that is not due yet needs a new timer: restart dropped the old one.
+    const now = this.now().getTime()
+    for (const outbox of this.queries.pendingOutbox()) {
+      const due = outbox.nextAttemptAt ? Date.parse(outbox.nextAttemptAt) : now
+      if (due <= now) {
+        this.flushOutbox(outbox.operationId)
+      } else {
+        this.armOutbox(outbox.operationId, due - now)
+      }
     }
   }
 
@@ -216,6 +295,8 @@ export class WikiOperationsService {
       requestId: input.requestId,
       requestDigest: digest,
       wikiIds,
+      question: null,
+      sourceKind: 'note',
       currentWikiId: null,
       noteRef: {
         storageId: sourceStorage,
@@ -223,6 +304,7 @@ export class WikiOperationsService {
         path: note.path
       },
       sourceId: staged.id,
+      sourceOriginId: null,
       sourceFile: staged.file,
       sourceText: staged.text,
       sourceHash: staged.hash,
@@ -233,6 +315,9 @@ export class WikiOperationsService {
       requester: deviceId ? { deviceId } : null,
       routeProposal: null,
       result: null,
+      answerText: null,
+      answerHash: null,
+      citations: null,
       error: null,
       createdAt: at,
       startedAt: null,
@@ -262,6 +347,191 @@ export class WikiOperationsService {
     return this.get(operation.id)
   }
 
+  /**
+   * Starts a query. Omitted wikiIds freeze every active wiki now, so later
+   * wikis cannot widen the scope (ADR 0152).
+   */
+  async startQuery(
+    input: WikiToolQueryInput,
+    requester: WikiRequester
+  ): Promise<WikiOperation> {
+    await this.wiki.start()
+    const question = input.question.trim()
+    if (!question) throw new WikiInputError('The question is empty.')
+    const digest = sha256Hex(
+      canonicalJson({
+        kind: 'query',
+        question,
+        wikiIds: input.wikiIds ?? null
+      })
+    )
+    const existing = this.ingest.operationByRequest(input.requestId)
+    if (existing) {
+      if (existing.requestDigest !== digest) {
+        throw new WikiConflictError(
+          'This requestId was used with other parameters.'
+        )
+      }
+      return this.get(existing.id)
+    }
+    let wikiIds = input.wikiIds ? [...input.wikiIds] : []
+    if (!input.wikiIds) {
+      wikiIds = (await this.wiki.list()).wikis.map(wiki => wiki.id)
+    }
+    if (!wikiIds.length) throw new WikiNoWikisError()
+    for (const wikiId of wikiIds) await this.wiki.get(wikiId)
+    const at = this.now().toISOString()
+    const operation: WikiOperationRow = {
+      id: randomUUID(),
+      kind: 'query',
+      state: 'queued',
+      phase: 'querying',
+      requestId: input.requestId,
+      requestDigest: digest,
+      wikiIds,
+      question,
+      sourceKind: 'note',
+      currentWikiId: null,
+      noteRef: null,
+      sourceId: null,
+      sourceOriginId: null,
+      sourceFile: null,
+      sourceText: null,
+      sourceHash: null,
+      sourceNotePath: null,
+      presetId: null,
+      launch: null,
+      sessionId: null,
+      requester: requesterOf(requester),
+      routeProposal: null,
+      result: null,
+      answerText: null,
+      answerHash: null,
+      citations: null,
+      error: null,
+      createdAt: at,
+      startedAt: null,
+      finishedAt: null,
+      expiresAt: null
+    }
+    this.ingest.insertOperation(operation)
+    const launch = await this.defaultLaunch()
+    if (!launch) {
+      this.ingest.updateOperation(operation.id, { state: 'awaiting_choice' })
+      this.arm(operation.id, WIKI_CHOICE_WAIT_MS, () =>
+        this.cancelInternal(operation.id, 'No librarian was chosen in time.')
+      )
+      this.changed(operation.id, 'awaiting_choice')
+      return this.get(operation.id)
+    }
+    this.ingest.updateOperation(operation.id, {
+      presetId: launch.presetId,
+      launch: launch.launch ?? null
+    })
+    void this.begin(operation.id, requester.deviceId)
+    return this.get(operation.id)
+  }
+
+  /**
+   * Saves the still available server answer as an ordinary ingest source.
+   * The answer bytes and citations leave the query TTL at this commit.
+   */
+  async saveAnswer(
+    id: string,
+    input: WikiSaveAnswerInput,
+    requester: WikiRequester
+  ): Promise<WikiOperation> {
+    const digest = sha256Hex(
+      canonicalJson({
+        kind: 'save_answer',
+        queryId: id,
+        wikiIds: input.wikiIds
+      })
+    )
+    const existing = this.ingest.operationByRequest(input.requestId)
+    if (existing) {
+      if (existing.requestDigest !== digest) {
+        throw new WikiConflictError(
+          'This requestId was used with other parameters.'
+        )
+      }
+      return this.get(existing.id)
+    }
+    const source = this.required(id)
+    if (source.kind !== 'query') {
+      throw new WikiInputError('Only a query answer can be saved.')
+    }
+    const answer = this.answerOf(source)
+    if (!answer) throw new WikiAnswerExpiredError('The answer expired.')
+    for (const wikiId of input.wikiIds) await this.wiki.get(wikiId)
+    const at = this.now().toISOString()
+    const answerHash = answer.hash
+    const file = `${at.slice(0, 10)}-answer-${answerHash.slice(0, 12)}.md`
+    const text = answerSourceText(
+      {
+        queryId: source.id,
+        answerHash,
+        question: source.question ?? '',
+        citations: answer.citations
+      },
+      answer.text
+    )
+    const operation: WikiOperationRow = {
+      id: randomUUID(),
+      kind: 'save_answer',
+      state: 'queued',
+      phase: 'ingesting',
+      requestId: input.requestId,
+      requestDigest: digest,
+      wikiIds: [...input.wikiIds],
+      question: source.question,
+      sourceKind: 'query-answer',
+      currentWikiId: null,
+      noteRef: null,
+      sourceId: randomUUID(),
+      sourceOriginId: source.id,
+      sourceFile: file,
+      sourceText: text,
+      sourceHash: answerHash,
+      sourceNotePath: null,
+      presetId: null,
+      launch: null,
+      sessionId: null,
+      requester: requesterOf(requester),
+      routeProposal: null,
+      result: null,
+      answerText: null,
+      answerHash: null,
+      citations: null,
+      error: null,
+      createdAt: at,
+      startedAt: null,
+      finishedAt: null,
+      expiresAt: null
+    }
+    this.ingest.insertOperation(operation)
+    this.ingest.putTargets(
+      operation.wikiIds.map(wikiId =>
+        this.target(operation.id, wikiId, 'pending')
+      )
+    )
+    const launch = await this.defaultLaunch()
+    if (!launch) {
+      this.ingest.updateOperation(operation.id, { state: 'awaiting_choice' })
+      this.arm(operation.id, WIKI_CHOICE_WAIT_MS, () =>
+        this.cancelInternal(operation.id, 'No librarian was chosen in time.')
+      )
+      this.changed(operation.id, 'awaiting_choice')
+      return this.get(operation.id)
+    }
+    this.ingest.updateOperation(operation.id, {
+      presetId: launch.presetId,
+      launch: launch.launch ?? null
+    })
+    void this.begin(operation.id, requester.deviceId)
+    return this.get(operation.id)
+  }
+
   /** Resolves the user's librarian choice. Null cancels the operation. */
   async choose(
     id: string,
@@ -280,7 +550,14 @@ export class WikiOperationsService {
       presetId: launch.presetId,
       launch: launch.launch ?? null,
       state: 'queued',
-      phase: operation.phase === 'routing' ? 'routing' : 'queued'
+      phase:
+        operation.phase === 'routing'
+          ? 'routing'
+          : operation.kind === 'query'
+            ? 'querying'
+            : operation.kind === 'save_answer'
+              ? 'ingesting'
+              : 'queued'
     })
     this.clearTimer(id)
     void this.begin(id)
@@ -488,6 +765,121 @@ export class WikiOperationsService {
     return { operationId: input.operationId, stored: true }
   }
 
+  /** Reads one page for a session and records the exact version of a query read. */
+  async readPage(
+    input: { wikiId: string; slug: string },
+    sessionId: string
+  ): Promise<unknown> {
+    const page = await this.wiki.page(input.wikiId, input.slug)
+    const operation = this.ingest
+      .operations()
+      .find(row => row.sessionId === sessionId && row.kind === 'query')
+    if (
+      operation &&
+      operation.state === 'running' &&
+      operation.phase === 'querying' &&
+      operation.wikiIds.includes(input.wikiId)
+    ) {
+      this.queries.recordRead({
+        operationId: operation.id,
+        wikiId: input.wikiId,
+        slug: input.slug,
+        hash: page.hash,
+        revision: page.revision,
+        readAt: this.now().toISOString()
+      })
+    }
+    return page
+  }
+
+  async submitAnswer(
+    input: WikiSubmitAnswerInput,
+    sessionId: string
+  ): Promise<unknown> {
+    // A repeated call with the same answer returns the first result unchanged.
+    const finished = this.ingest.operation(input.operationId)
+    if (
+      finished?.kind === 'query' &&
+      finished.state === 'completed' &&
+      finished.sessionId === sessionId &&
+      finished.answerHash === sha256Hex(input.body)
+    ) {
+      return this.get(finished.id)
+    }
+    this.assertTool(input.operationId, sessionId, 'wiki.submit_answer', input)
+    const operation = this.required(input.operationId)
+    if (operation.kind !== 'query') {
+      throw new ForbiddenError('This operation is not a query.')
+    }
+    const bytes = Buffer.byteLength(input.body, 'utf8')
+    if (!input.body.trim() || bytes > WIKI_ANSWER_MAX_BYTES) {
+      throw new WikiInputError(
+        'The answer must not be blank or exceed 240 KiB.'
+      )
+    }
+    const citations = this.verifiedCitations(operation, input.citations)
+    this.checkAnswerLinks(operation, input.body, citations)
+    const hash = sha256Hex(input.body)
+    const at = this.now()
+    const answer: StoredAnswer = {
+      text: input.body,
+      hash,
+      citations,
+      expiresAt: new Date(at.getTime() + WIKI_ANSWER_TTL_MS).toISOString()
+    }
+    // Only a chat requester gets a bus message. A UI query has no recipient.
+    const recipient = requesterSessionId(operation.requester)
+    if (recipient) {
+      const body = queryAnswerBody(operation, answer)
+      if (Buffer.byteLength(body, 'utf8') > BUS_MAX_BODY_BYTES) {
+        throw new WikiInputError(
+          'The answer and its citations exceed the bus message limit. Shorten the answer.'
+        )
+      }
+      this.queries.transaction(() => {
+        this.ingest.updateOperation(operation.id, {
+          ...answerColumns(answer),
+          state: 'completed',
+          phase: 'completed',
+          finishedAt: at.toISOString(),
+          expiresAt: answer.expiresAt
+        })
+        this.queries.putOutbox({
+          operationId: operation.id,
+          recipientSessionId: recipient,
+          body,
+          state: 'pending',
+          attempts: 0,
+          nextAttemptAt: null,
+          error: null,
+          createdAt: at.toISOString(),
+          updatedAt: at.toISOString(),
+          deliveredAt: null
+        })
+      })
+    } else {
+      this.ingest.updateOperation(operation.id, {
+        ...answerColumns(answer),
+        state: 'completed',
+        phase: 'completed',
+        finishedAt: at.toISOString(),
+        expiresAt: answer.expiresAt
+      })
+    }
+    this.clearTimer(operation.id)
+    this.armPurge(operation.id, WIKI_ANSWER_TTL_MS)
+    this.closed.add(operation.id)
+    if (operation.sessionId) this.registry.close(operation.sessionId)
+    this.record(
+      operation.id,
+      'answer',
+      `${bytes} bytes, ${citations.length} citations`
+    )
+    this.changed(operation.id, 'completed')
+    this.flushOutbox(operation.id)
+    return this.get(operation.id)
+  }
+
   // Lifecycle
 
   private async begin(id: string, deviceId?: string): Promise<void> {
@@ -502,6 +894,11 @@ export class WikiOperationsService {
         this.startSession(operation, deviceId)
         this.arm(id, WIKI_ROUTE_TIMEOUT_MS, () =>
           this.failInternal(id, 'Routing timed out.')
+        )
+      } else if (operation.kind === 'query') {
+        this.startSession(operation, deviceId)
+        this.arm(id, WIKI_QUERY_TIMEOUT_MS, () =>
+          this.failInternal(id, 'Query timed out.')
         )
       } else {
         await this.advance(id, deviceId)
@@ -571,17 +968,33 @@ export class WikiOperationsService {
     try {
       if (operation.phase === 'routing') {
         text = routePrompt(operation)
+      } else if (operation.kind === 'query') {
+        this.promptKeys.set(id, key)
+        void Promise.all(operation.wikiIds.map(wikiId => this.wiki.get(wikiId)))
+          .then(wikis => {
+            this.send(
+              operation,
+              session,
+              queryPrompt(operation, wikis, operation.question ?? '')
+            )
+            return undefined
+          })
+          .catch(error => this.failInternal(id, errorMessage(error)))
+        return
       } else {
         if (!operation.currentWikiId) return
         this.promptKeys.set(id, key)
         void this.wiki
           .get(operation.currentWikiId)
           .then(item => {
-            const prompt = ingestPrompt(
-              operation,
-              item,
-              operation.sourceFile ?? ''
-            )
+            const prompt =
+              operation.kind === 'save_answer'
+                ? answerIngestPrompt(
+                    operation,
+                    item,
+                    operation.sourceFile ?? ''
+                  )
+                : ingestPrompt(operation, item, operation.sourceFile ?? '')
             this.send(operation, session, prompt)
             return undefined
           })
@@ -787,6 +1200,13 @@ export class WikiOperationsService {
       return
     }
     if (operation.state !== 'running') return
+    if (operation.kind === 'query') {
+      this.failInternal(
+        id,
+        reason ?? 'The librarian stopped before the answer.'
+      )
+      return
+    }
     if (operation.phase !== 'ingesting') {
       this.failInternal(id, reason ?? 'The librarian stopped during routing.')
       return
@@ -894,6 +1314,9 @@ export class WikiOperationsService {
     for (const target of targets) this.settleTarget(id, target.wikiId)
     if (operation.sessionId) this.registry.close(operation.sessionId)
     this.changed(id, finalState)
+    if (operation.kind === 'query') {
+      this.queueQueryResult(operation, finalState, reason)
+    }
   }
 
   // Tool scope
@@ -925,18 +1348,26 @@ export class WikiOperationsService {
     const allowed =
       phase === 'routing'
         ? ['wiki.list', 'wiki.read_source', 'wiki.propose_targets']
-        : phase === 'ingesting'
+        : phase === 'querying'
           ? [
               'wiki.list',
               'wiki.search',
               'wiki.get_page',
               'wiki.read_snapshot',
-              'wiki.read_source',
-              'wiki.put_page',
-              'wiki.commit',
-              'wiki.submit_report'
+              'wiki.submit_answer'
             ]
-          : []
+          : phase === 'ingesting'
+            ? [
+                'wiki.list',
+                'wiki.search',
+                'wiki.get_page',
+                'wiki.read_snapshot',
+                'wiki.read_source',
+                'wiki.put_page',
+                'wiki.commit',
+                'wiki.submit_report'
+              ]
+            : []
     if (!allowed.includes(tool)) {
       throw new ForbiddenError(`${tool} is not available in phase ${phase}.`)
     }
@@ -944,14 +1375,23 @@ export class WikiOperationsService {
       isRecord(input) &&
       ['wiki.get_page', 'wiki.read_snapshot', 'wiki.search'].includes(tool)
     ) {
-      const current = operation.currentWikiId
-      const requested =
+      const scope =
+        operation.kind === 'query'
+          ? operation.wikiIds
+          : operation.currentWikiId
+            ? [operation.currentWikiId]
+            : []
+      const requested: unknown[] =
         tool === 'wiki.search'
           ? Array.isArray(input.wikiIds)
             ? input.wikiIds
             : []
           : [input.wikiId]
-      if (requested.some(wikiId => wikiId !== current)) {
+      if (
+        requested.some(
+          wikiId => typeof wikiId !== 'string' || !scope.includes(wikiId)
+        )
+      ) {
         throw new ForbiddenError('The requested wiki is outside the operation.')
       }
     }
@@ -1009,6 +1449,251 @@ export class WikiOperationsService {
       }
       return { allow: true, reason: `Wiki ingest: ${tool}` }
     }
+  }
+
+  // Query helpers
+
+  private verifiedCitations(
+    operation: WikiOperationRow,
+    citations: WikiSubmitAnswerInput['citations']
+  ): WikiCitation[] {
+    const reads = new Map(
+      this.queries
+        .reads(operation.id)
+        .map(read => [`${read.wikiId}:${read.slug}:${read.hash}`, read])
+    )
+    const seen = new Set<string>()
+    return citations.map(citation => {
+      if (!operation.wikiIds.includes(citation.wikiId)) {
+        throw new ForbiddenError('A citation is outside the query scope.')
+      }
+      const key = `${citation.wikiId}:${citation.slug}:${citation.hash}`
+      if (!reads.has(key)) {
+        throw new WikiInputError(
+          `The page ${citation.wikiId}/${citation.slug} was not read at this version.`
+        )
+      }
+      if (seen.has(key)) {
+        throw new WikiInputError('The answer repeats a citation.')
+      }
+      seen.add(key)
+      return {
+        wikiId: citation.wikiId,
+        slug: citation.slug,
+        hash: citation.hash,
+        heading: citation.heading ?? null
+      }
+    })
+  }
+
+  /**
+   * Every wikilink must point to exactly one verified citation. A bare slug
+   * with several cited wikis is ambiguous and is rejected, never guessed.
+   */
+  private checkAnswerLinks(
+    operation: WikiOperationRow,
+    body: string,
+    citations: WikiCitation[]
+  ): void {
+    for (const link of parseWikiLinks(body)) {
+      const target = link.target.trim()
+      let cited: WikiCitation | undefined
+      if (target.includes('/')) {
+        const [wikiId, ...rest] = target.split('/')
+        const slug = rest.join('/')
+        cited = citations.find(
+          citation => citation.wikiId === wikiId && citation.slug === slug
+        )
+        if (!cited || !operation.wikiIds.includes(wikiId ?? '')) {
+          throw new WikiInputError(
+            `The link [[${target}]] has no verified citation.`
+          )
+        }
+      } else {
+        // One page cited at two versions is still one target.
+        const matches = citations.filter(
+          (citation, index) =>
+            citation.slug === target &&
+            citations.findIndex(
+              other => other.slug === target && other.wikiId === citation.wikiId
+            ) === index
+        )
+        if (matches.length !== 1) {
+          throw new WikiInputError(
+            `The link [[${target}]] must match exactly one citation; use [[wikiId/slug|label]] when it is ambiguous.`
+          )
+        }
+        cited = matches[0]
+      }
+      if (!cited) {
+        throw new WikiInputError(`The link [[${target}]] has no citation.`)
+      }
+    }
+  }
+
+  private answerOf(operation: WikiOperationRow): StoredAnswer | null {
+    if (
+      !operation.answerText ||
+      !operation.answerHash ||
+      !operation.expiresAt ||
+      operation.expiresAt <= this.now().toISOString()
+    ) {
+      return null
+    }
+    const citations = Array.isArray(operation.citations)
+      ? operation.citations.flatMap(value =>
+          isRecord(value) &&
+          typeof value.wikiId === 'string' &&
+          typeof value.slug === 'string' &&
+          typeof value.hash === 'string'
+            ? [
+                {
+                  wikiId: value.wikiId,
+                  slug: value.slug,
+                  hash: value.hash,
+                  heading:
+                    typeof value.heading === 'string' ? value.heading : null
+                }
+              ]
+            : []
+        )
+      : []
+    return {
+      text: operation.answerText,
+      hash: operation.answerHash,
+      citations,
+      expiresAt: operation.expiresAt
+    }
+  }
+
+  /** Sends a stored terminal result once; retries never wake a partial answer. */
+  private flushOutbox(operationId: string): void {
+    const outbox = this.queries.outbox(operationId)
+    if (!outbox || outbox.state !== 'pending' || !outbox.body) return
+    const at = this.now()
+    const session = this.registry.get(outbox.recipientSessionId)
+    if (!session || session.status === 'closed') {
+      this.queries.markUnavailable(
+        operationId,
+        'The requester chat is closed.',
+        at.toISOString()
+      )
+      this.clearOutboxTimer(operationId)
+      return
+    }
+    if (!this.busService) return
+    try {
+      const result = this.busService.send('system', {
+        sessionId: outbox.recipientSessionId,
+        requestId: `wiki-query:${operationId}`,
+        type: 'message',
+        body: outbox.body
+      })
+      if (result.replayed || result.message) {
+        this.queries.markDelivered(operationId, at.toISOString())
+        this.clearOutboxTimer(operationId)
+      }
+    } catch (error) {
+      const created = Date.parse(outbox.createdAt)
+      const final = at.getTime() - created >= WIKI_QUERY_OUTBOX_RETRY_MS
+      if (final) {
+        this.queries.markUnavailable(
+          operationId,
+          errorMessage(error),
+          at.toISOString()
+        )
+        this.clearOutboxTimer(operationId)
+        return
+      }
+      const delay = Math.min(
+        WIKI_QUERY_OUTBOX_RETRY_MS,
+        1000 * 2 ** Math.min(outbox.attempts, 6)
+      )
+      this.queries.retryOutbox(
+        operationId,
+        errorMessage(error),
+        new Date(at.getTime() + delay).toISOString(),
+        at.toISOString()
+      )
+      this.armOutbox(operationId, delay)
+    }
+  }
+
+  /** Deletes the answer text and citations of queries whose save window ended. */
+  purgeExpiredAnswers(): void {
+    const at = this.now().toISOString()
+    for (const operation of this.ingest.operations()) {
+      if (
+        operation.kind === 'query' &&
+        operation.answerText !== null &&
+        (operation.expiresAt === null || operation.expiresAt <= at)
+      ) {
+        this.ingest.updateOperation(operation.id, {
+          answerText: null,
+          citations: null
+        })
+      }
+    }
+  }
+
+  private armPurge(operationId: string, delay: number): void {
+    const timer = setTimeout(() => {
+      this.purgeTimers.delete(operationId)
+      this.purgeExpiredAnswers()
+    }, delay + 50)
+    timer.unref()
+    this.purgeTimers.set(operationId, timer)
+  }
+
+  private armOutbox(operationId: string, delay: number): void {
+    this.clearOutboxTimer(operationId)
+    const timer = setTimeout(() => {
+      this.outboxTimers.delete(operationId)
+      try {
+        this.flushOutbox(operationId)
+      } catch {
+        // The next explicit read or restart retries the durable outbox.
+      }
+    }, delay)
+    timer.unref()
+    this.outboxTimers.set(operationId, timer)
+  }
+
+  private clearOutboxTimer(operationId: string): void {
+    const timer = this.outboxTimers.get(operationId)
+    if (timer) clearTimeout(timer)
+    this.outboxTimers.delete(operationId)
+  }
+
+  /** Queues a terminal result when a query ends without a saved answer. */
+  private queueQueryResult(
+    operation: WikiOperationRow,
+    state: string,
+    reason?: string
+  ): void {
+    const sessionId = requesterSessionId(operation.requester)
+    if (!sessionId) return
+    const at = this.now().toISOString()
+    const body = JSON.stringify({
+      type: 'wiki-query-result',
+      operationId: operation.id,
+      state,
+      question: operation.question,
+      error: reason ?? operation.error
+    })
+    this.queries.putOutbox({
+      operationId: operation.id,
+      recipientSessionId: sessionId,
+      body,
+      state: 'pending',
+      attempts: 0,
+      nextAttemptAt: null,
+      error: null,
+      createdAt: at,
+      updatedAt: at,
+      deliveredAt: null
+    })
+    this.flushOutbox(operation.id)
   }
 
   // Helpers
@@ -1123,7 +1808,13 @@ export class WikiOperationsService {
   }
 
   private changed(id: string, state: string): void {
-    this.bus.publish({ type: 'wiki:operation', operationId: id, state })
+    const kind = this.ingest.operation(id)?.kind
+    this.bus.publish({
+      type: 'wiki:operation',
+      operationId: id,
+      state,
+      ...(kind ? { kind } : {})
+    })
     this.bus.publish({ type: 'wiki:changed' })
   }
 
@@ -1136,12 +1827,28 @@ export class WikiOperationsService {
     const result = expired
       ? { report: null, imagesSkipped: 0 }
       : this.result(row)
+    const storedAnswer = this.answerOf(row)
+    // The hash outlives the purged text, so an expired answer stays visible as expired.
+    const answerExpired =
+      row.kind === 'query' &&
+      row.answerHash !== null &&
+      (row.expiresAt === null || row.expiresAt <= this.now().toISOString())
     return {
       id: row.id,
       kind: row.kind,
       state: row.state,
       phase: row.phase,
       wikiIds: row.wikiIds,
+      question: row.question,
+      answer: storedAnswer
+        ? ({
+            text: storedAnswer.text,
+            hash: storedAnswer.hash,
+            citations: storedAnswer.citations,
+            expiresAt: storedAnswer.expiresAt
+          } satisfies WikiAnswer)
+        : null,
+      answerExpired,
       currentWikiId: row.currentWikiId,
       note: row.noteRef
         ? {
@@ -1205,6 +1912,72 @@ export class WikiOperationsService {
       updatedAt: target.updatedAt
     }
   }
+}
+
+function requesterOf(requester: WikiRequester): unknown {
+  const value: Record<string, string> = {}
+  if (requester.sessionId) value.sessionId = requester.sessionId
+  if (requester.deviceId) value.deviceId = requester.deviceId
+  return Object.keys(value).length ? value : null
+}
+
+function requesterSessionId(requester: unknown): string | null {
+  return isRecord(requester) && typeof requester.sessionId === 'string'
+    ? requester.sessionId
+    : null
+}
+
+function answerColumns(answer: StoredAnswer): {
+  answerText: string
+  answerHash: string
+  citations: WikiCitation[]
+} {
+  return {
+    answerText: answer.text,
+    answerHash: answer.hash,
+    citations: answer.citations
+  }
+}
+
+function queryAnswerBody(
+  operation: WikiOperationRow,
+  answer: StoredAnswer
+): string {
+  return JSON.stringify({
+    type: 'wiki-query-answer',
+    operationId: operation.id,
+    question: operation.question,
+    answer: {
+      text: answer.text,
+      hash: answer.hash,
+      citations: answer.citations,
+      expiresAt: answer.expiresAt
+    }
+  })
+}
+
+/** The snapshot carries answer provenance in its frontmatter (ADR 0152). */
+function answerSourceText(
+  source: {
+    queryId: string
+    answerHash: string
+    question: string
+    citations: WikiCitation[]
+  },
+  body: string
+): string {
+  const frontmatter = stringify(
+    {
+      githuman_query_answer: {
+        operationId: source.queryId,
+        answerHash: source.answerHash,
+        question: source.question,
+        citations: source.citations
+      }
+    },
+    { lineWidth: 0 }
+  )
+  return `---\n${frontmatter}---\n${body}`
 }
 
 function assetId(href: string): string | null {
