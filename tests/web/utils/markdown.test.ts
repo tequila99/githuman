@@ -381,3 +381,32 @@ test('escaped clipping tool names and literal numbered paragraphs retain their c
     false
   )
 })
+
+test('wikilinks render only with a resolver and keep code, escapes and labels', () => {
+  const source =
+    'See [[alpha]], [[beta|Beta]] and [[gone#Part]]. `[[code]]` \\[[esc]]'
+  assert.doesNotMatch(renderMarkdown(source), /wiki-link/)
+  const html = renderMarkdown(source, {
+    wikiLink: (target, heading) => ({
+      href: `#/wiki/w/${target}${heading ? '?h=' + heading : ''}`,
+      resolved: target !== 'gone'
+    })
+  })
+  assert.match(
+    html,
+    /<a class="wiki-link" href="#\/wiki\/w\/alpha" data-wiki-target="alpha">alpha<\/a>/
+  )
+  assert.match(html, /data-wiki-target="beta">Beta<\/a>/)
+  assert.match(
+    html,
+    /<a class="wiki-link wiki-link--broken" href="#\/wiki\/w\/gone\?h=Part" data-wiki-target="gone" data-wiki-heading="Part">gone#Part<\/a>/
+  )
+  assert.match(html, /<code>\[\[code\]\]<\/code>/)
+  assert.match(html, /\[\[esc\]\]/)
+  assert.doesNotMatch(html, /data-wiki-target="esc"/)
+  const hostile = renderMarkdown('[[x|<img src=x onerror=alert(1)>]]', {
+    wikiLink: () => ({ href: '#/"onclick="x', resolved: true })
+  })
+  assert.doesNotMatch(hostile, /<img/)
+  assert.match(hostile, /href="#\/&quot;onclick=&quot;x"/)
+})

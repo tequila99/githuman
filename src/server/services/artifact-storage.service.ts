@@ -4,6 +4,7 @@ import type { TurnTaskContext } from './agent/turn-task-context.ts'
 import { ArtifactSearchService } from './artifact-search.service.ts'
 import { ArtifactLifecycleService } from './artifact-lifecycle.service.ts'
 import { takeWithinBytes } from '../utils/take-within-bytes.ts'
+import { decodeCursor, encodeCursor } from '../utils/cursor.ts'
 import { ArtifactTypeService } from './artifact-type.service.ts'
 import { TaskService } from './task.service.ts'
 import { ArtifactGraphService } from './artifact-graph.service.ts'
@@ -713,17 +714,7 @@ export class ArtifactStorageService {
     const epoch = this.catalog.epoch()
     let after: { createdAt: string; id: string } | undefined
     if (cursor) {
-      let decoded: {
-        storeId?: unknown
-        epoch?: unknown
-        createdAt?: unknown
-        id?: unknown
-      }
-      try {
-        decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
-      } catch {
-        throw new ArtifactInputError('Invalid artifact cursor.')
-      }
+      const decoded = decodeCursor(cursor)
       if (
         !decoded ||
         decoded.storeId !== this.storeId ||
@@ -744,14 +735,12 @@ export class ArtifactStorageService {
     const last = items.at(-1)
     const nextCursor =
       rows.length > items.length && last
-        ? Buffer.from(
-            JSON.stringify({
-              storeId: this.storeId,
-              epoch,
-              createdAt: last.createdAt,
-              id: last.id
-            })
-          ).toString('base64url')
+        ? encodeCursor({
+            storeId: this.storeId,
+            epoch,
+            createdAt: last.createdAt,
+            id: last.id
+          })
         : null
     return { storeId: this.storeId, storeEpoch: epoch, items, nextCursor }
   }

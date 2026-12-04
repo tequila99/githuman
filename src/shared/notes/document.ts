@@ -1,5 +1,6 @@
 import { isRecord } from '../utils/guards.ts'
 import { errorMessage } from '../utils/error-message.ts'
+import { uniqueStrings } from '../utils/strings.ts'
 import { isMap, isSeq, isScalar, parseDocument } from 'yaml'
 
 export function splitNote(text: string) {
@@ -52,7 +53,7 @@ export function noteMetadata(text: string): {
 }
 
 export function normalizeTags(tags: string[]): string[] {
-  return [...new Set(tags.map(tag => tag.trim()).filter(Boolean))]
+  return uniqueStrings(tags)
 }
 
 export function setNoteTags(text: string, tags: string[]): string {

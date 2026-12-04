@@ -178,3 +178,19 @@ export type {
   ArtifactTransitionPreview,
   ArtifactTransitionOperation
 } from '../../shared/artifact-transitions/types.ts'
+export type {
+  Wiki,
+  WikiList,
+  WikiLanguage,
+  WikiPage,
+  WikiPages,
+  WikiPageSummary,
+  WikiPageType,
+  WikiSnapshot,
+  WikiSearchItem,
+  WikiSearchResult,
+  WikiCheck,
+  WikiFinding,
+  CreateWikiInput,
+  UpdateWikiInput
+} from '../../shared/wiki/types.ts'

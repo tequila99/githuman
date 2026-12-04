@@ -1,3 +1,5 @@
+import { codepoints } from '../utils/strings.ts'
+
 // Grapheme boundaries retain the original range when NFC or lowercase changes its length.
 const SEGMENTER = new Intl.Segmenter('und', { granularity: 'grapheme' })
 export type SearchOffset = [number, number, number, number]
@@ -58,8 +60,9 @@ export function searchGrams(text: string, width: number): string[] {
   }
   return [...result]
 }
+
 export function searchEditLimit(token: string): number {
-  const length = Array.from(token).length
+  const length = codepoints(token)
   return length <= 3 ? 0 : length <= 7 ? 1 : 2
 }
 // Keep unrestricted transpositions while bounding useful cells to the edit-distance band.

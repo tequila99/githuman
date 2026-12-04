@@ -8,6 +8,8 @@ export interface ServerEvent {
   reviewId?: string
   storeId?: string
   storeEpoch?: number
+  /** Present for wiki:changed when one wiki changed. */
+  wikiId?: string
   /** Present for lifecycle events: the object and its new state. */
   lifecycle?: { id: string; state: string }
 }

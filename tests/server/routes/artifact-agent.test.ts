@@ -1466,3 +1466,80 @@ test(
     } satisfies Record<string, unknown> & { uri?: string; truncated?: boolean })
   }
 )
+
+test(
+  'a chat creates, reads and renames a wiki through the bridge but cannot set user-only fields',
+  { timeout: 60_000 },
+  async t => {
+    const { app } = setup(t)
+    const { authorization } = await startSession(app)
+    const bridge = (operation: string, payload: object) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/agent/artifacts/${operation}`,
+        headers: { authorization },
+        payload
+      })
+    for (const payload of [
+      { requestId: 'w', name: 'W', language: 'en', instructions: 'x' },
+      { requestId: 'w', name: 'W', language: 'en', newPageLimit: 2 },
+      { requestId: 'w', name: 'W', language: 'fr' }
+    ]) {
+      assert.equal((await bridge('wiki.create', payload)).statusCode, 400)
+    }
+    const created = await bridge('wiki.create', {
+      requestId: 'w',
+      name: 'Agent wiki',
+      description: 'from a chat',
+      language: 'ru'
+    })
+    assert.equal(created.statusCode, 200, created.body)
+    const wiki = created.json<{
+      id: string
+      newPageLimit: number
+      instructions: string
+    }>()
+    assert.equal(wiki.newPageLimit, 8)
+    assert.equal(wiki.instructions, '')
+    const listed = (await bridge('wiki.list', {})).json<{
+      wikis: { id: string }[]
+    }>()
+    assert.deepEqual(
+      listed.wikis.map(item => item.id),
+      [wiki.id]
+    )
+    const indexResponse = await bridge('wiki.get_page', {
+      wikiId: wiki.id,
+      slug: 'index'
+    })
+    assert.equal(indexResponse.statusCode, 200, indexResponse.body)
+    const index = indexResponse.json<{ system: boolean }>()
+    assert.equal(index.system, true)
+    assert.equal(
+      (
+        await bridge('wiki.update', {
+          wikiId: wiki.id,
+          expectedRevision: 1,
+          instructions: 'x'
+        })
+      ).statusCode,
+      400
+    )
+    const renamed = await bridge('wiki.update', {
+      wikiId: wiki.id,
+      expectedRevision: 1,
+      name: 'Renamed'
+    })
+    assert.equal(renamed.statusCode, 200, renamed.body)
+    assert.equal(renamed.json<{ name: string }>().name, 'Renamed')
+    const missing = await bridge('wiki.read_snapshot', {
+      wikiId: wiki.id,
+      file: 'none.md'
+    })
+    assert.equal(missing.statusCode, 404)
+    assert.equal(
+      (await bridge('wiki.search', { query: 'нет' })).statusCode,
+      200
+    )
+  }
+)

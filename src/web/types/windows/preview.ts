@@ -3,6 +3,7 @@ export type PreviewSource =
   | { type: 'local'; id: string }
   | { type: 'artifact'; storeId: string; artifactId: string }
   | { type: 'message'; sessionId: string; messageId: string }
+  | { type: 'wiki-snapshot'; wikiId: string; file: string }
 export interface PreviewTab {
   id: string
   kind: 'markdown' | 'diagram' | 'image' | 'pdf' | 'text'

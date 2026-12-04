@@ -108,6 +108,7 @@ export async function startServer(
     repositoryPath,
     projectPath: process.cwd(),
     notesDir: options.notesDir,
+    wikiDir: options.wikiDir,
     db,
     artifactPrefix: resolveDbPrefix(options.dbPrefix),
     watchFiles: true,
