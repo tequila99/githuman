@@ -56,7 +56,11 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
 const imageParser = new MarkdownIt({ html: false })
 // The editor follows CommonMark: a block HTML tag such as <iframe> ends a list
 // item or paragraph. The signature parser needs the same block rules.
-const signatureParser = new MarkdownIt({ html: true })
+// The renderer escapes HTML, so it keeps such a tag as text in the paragraph.
+// After the editor adds a blank line, the tag text shows as a new paragraph.
+// The text stays the same, so this change in position is accepted (#192).
+// Inline HTML stays text, so `<span>` and `\<span>` give the same signature.
+const signatureParser = new MarkdownIt({ html: true }).disable('html_inline')
 
 const renderLinkOpen =
   md.renderer.rules.link_open ??

@@ -453,3 +453,8 @@ test('a block HTML tag after a list item equals the same tag after a blank line'
     false
   )
 })
+
+test('inline HTML in text equals the same escaped text', () => {
+  assert.equal(sameMarkdownContent('a <span> b', 'a \\<span> b'), true)
+  assert.equal(sameMarkdownContent('a <span> b', 'a <div> b'), false)
+})
