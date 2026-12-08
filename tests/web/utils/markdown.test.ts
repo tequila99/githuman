@@ -224,6 +224,11 @@ test('text that looks like a list marker is detected for escaping', () => {
   assert.equal(startsLikeListMarker('12) item'), true)
   assert.equal(startsLikeListMarker('v1. '), false)
   assert.equal(startsLikeListMarker('1.5 liters'), false)
+  assert.equal(startsLikeListMarker('+ '), true)
+  assert.equal(startsLikeListMarker('- item'), true)
+  assert.equal(startsLikeListMarker('* '), true)
+  assert.equal(startsLikeListMarker('+1 vote'), false)
+  assert.equal(startsLikeListMarker('-5 degrees'), false)
 })
 
 test('visual link and emphasis nesting normalization preserves clipped article content', () => {
@@ -409,4 +414,47 @@ test('wikilinks render only with a resolver and keep code, escapes and labels', 
   })
   assert.doesNotMatch(hostile, /<img/)
   assert.match(hostile, /href="#\/&quot;onclick=&quot;x"/)
+})
+
+test('a mailto link with its address as text equals the email autolink', () => {
+  assert.equal(sameMarkdownContent('[a@b.ru](mailto:a@b.ru)', '<a@b.ru>'), true)
+  assert.equal(sameMarkdownContent('[y](mailto:a@b.ru)', '<a@b.ru>'), false)
+  assert.equal(
+    sameMarkdownContent('[a@b.ru](mailto:c@d.ru)', '<a@b.ru>'),
+    false
+  )
+  assert.equal(
+    sameMarkdownContent('[a@b.ru](mailto:a@b.ru "t")', '<a@b.ru>'),
+    false
+  )
+})
+
+test('a mailto link with a trailing dot is not an autolink and stays rejected', () => {
+  // CommonMark does not accept "<a@b.ru.>" as an autolink, so the link would be lost.
+  assert.equal(
+    sameMarkdownContent('[a@b.ru.](mailto:a@b.ru.)', '<a@b.ru.>'),
+    false
+  )
+})
+
+test('a block HTML tag after a list item equals the same tag after a blank line', () => {
+  assert.equal(
+    sameMarkdownContent(
+      '- item\n<iframe src="x"></iframe>',
+      '- item\n\n<iframe src="x"></iframe>'
+    ),
+    true
+  )
+  assert.equal(
+    sameMarkdownContent(
+      '- item\n<iframe src="x"></iframe>',
+      '- item\n\n<iframe src="y"></iframe>'
+    ),
+    false
+  )
+})
+
+test('inline HTML in text equals the same escaped text', () => {
+  assert.equal(sameMarkdownContent('a <span> b', 'a \\<span> b'), true)
+  assert.equal(sameMarkdownContent('a <span> b', 'a <div> b'), false)
 })
