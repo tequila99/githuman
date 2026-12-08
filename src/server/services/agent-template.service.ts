@@ -7,10 +7,7 @@ import {
   DEFAULT_VALIDATOR_ROLE,
   MAX_AGENT_TEMPLATES
 } from '../../shared/agent-templates/constants.ts'
-import {
-  normalizeTemplateName,
-  templateNameKey
-} from '../../shared/agent-templates/name.ts'
+import { nameKey, normalizeName } from '../../shared/utils/name.ts'
 import type {
   AgentLaunch,
   AgentTemplate,
@@ -228,7 +225,7 @@ export class AgentTemplateService {
   }
 
   #values(input: CreateAgentTemplateRequest): AgentTemplateValues {
-    const name = normalizeTemplateName(input.name)
+    const name = normalizeName(input.name)
     const modelId = input.modelId.trim()
     const level = input.level === null ? null : input.level.trim()
     // Count characters, not UTF-16 units: an emoji is one character.
@@ -267,7 +264,7 @@ export class AgentTemplateService {
     }
     return {
       name,
-      nameKey: templateNameKey(name),
+      nameKey: nameKey(name),
       presetId: input.presetId,
       modelId,
       level,

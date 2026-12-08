@@ -403,6 +403,7 @@ export default {
     }
   },
   notes: {
+    copyNoteName: 'Copy note name',
     writerLockTitle: 'Recover notes storage?',
     writerLockWarning:
       'The notes lock file is empty, so its owner cannot be identified. Remove it only if no other instance is writing to this notes storage. Your pending operation will be retried.',
@@ -455,6 +456,7 @@ export default {
     folderNameHint: 'Create in {folder}. Enter a folder name without a path.',
 
     addToAgent: 'Add to agent',
+    addToWiki: 'Add to wiki',
     back: 'Back',
     forward: 'Forward',
     absentNote: 'The file is missing. It may have been deleted or moved.',
@@ -569,7 +571,8 @@ export default {
       message: 'The original message is no longer available.',
       attachment: 'The attachment is no longer available.',
       diagram: 'The diagram is no longer available.',
-      binary: 'This file cannot be previewed.'
+      binary: 'This file cannot be previewed.',
+      answer: 'This wiki answer has expired. Ask again to save it.'
     }
   },
   terminal: {
@@ -608,6 +611,241 @@ export default {
   },
   failed: 'Action failed',
   success: 'Action was successful',
+
+  wiki: {
+    title: 'Wiki',
+    view: 'View',
+    cancelNamed: 'Cancel: {name}',
+    activity: {
+      ingest: 'Librarian: {name}',
+      route: 'Librarian: {name}',
+      routing: 'Choosing wikis: {name}',
+      query: 'Answering: {name}',
+      save_answer: 'Saving the answer: {name}',
+      lint: 'Checking the wiki: {name}'
+    },
+    started: {
+      ingest: 'The librarian is processing the note',
+      route: 'The librarian is processing the note',
+      routing: 'The librarian is choosing wikis for the note',
+      query: 'The librarian is looking for the answer',
+      save_answer: 'The librarian is saving the answer',
+      lint: 'The librarian is checking the wiki'
+    },
+    waiting: {
+      awaiting_choice: 'Choose a librarian to continue',
+      awaiting_targets: 'The librarian proposed wikis. Confirm the targets.',
+      answer: 'The answer is ready'
+    },
+    answer: {
+      notices: {
+        completed: 'The answer is saved to the wiki',
+        partial: 'The answer is saved to some of the wikis',
+        failed: 'Could not save the answer',
+        interrupted: 'Saving the answer was interrupted',
+        cancelled: 'Saving the answer was cancelled'
+      }
+    },
+    choose: 'Choose a wiki',
+    empty: 'No wikis yet. Create the first one.',
+    select: 'Wiki',
+    new: 'New wiki',
+    edit: 'Edit wiki',
+    editNamed: 'Edit wiki {name}',
+    deleteNamed: 'Delete wiki {name}',
+    none: 'No wikis yet',
+    settings: 'Wiki settings',
+    check: 'Check structure',
+    root: 'Wiki root: {path}',
+    name: 'Name',
+    description: 'Description',
+    language: 'Language',
+    languages: { en: 'English', ru: 'Russian' },
+    languageFixed: 'The language cannot change after creation.',
+    instructions: 'Librarian instructions',
+    newPageLimit: 'New pages per operation',
+    save: 'Save',
+    saved: 'Wiki settings saved',
+    delete: 'Delete wiki',
+    deleteTitle: 'Delete wiki “{name}”',
+    deleteHint:
+      'This removes the directory {dir} with every page and snapshot. Type the wiki name to confirm.',
+    deleteConfirm: 'Wiki name',
+    deleted: 'Wiki deleted',
+    search: 'Search pages',
+    scope: { wiki: 'This wiki', all: 'All wikis' },
+    noResults: 'Nothing found.',
+    clearSearch: 'Clear search',
+    pages: 'Pages',
+    noPages: 'No pages yet.',
+    system: 'System pages',
+    invalid: 'Invalid page',
+    types: {
+      source: 'Sources',
+      concept: 'Concepts',
+      entity: 'Entities',
+      synthesis: 'Syntheses',
+      answer: 'Answers'
+    },
+    type: {
+      source: 'source',
+      concept: 'concept',
+      entity: 'entity',
+      synthesis: 'synthesis',
+      answer: 'answer'
+    },
+    noPage: 'Choose a page',
+    pageMissing: 'This page does not exist in the wiki.',
+    invalidBanner:
+      'The frontmatter of this page is invalid. The page is not in search or in the index.',
+    created: 'Created',
+    updated: 'Updated',
+    tags: 'Tags',
+    sources: 'Sources',
+    sourceMissing: 'missing',
+    backlinks: 'Linked from',
+    noBacklinks: 'No pages link here.',
+    snapshotMissingNote: 'The note of this snapshot no longer exists.',
+    snapshotChanged: 'The snapshot was changed outside the application.',
+    checkTitle: 'Structure check',
+    checkClean: 'No structural problems found.',
+    indexRebuilt: 'The index was rebuilt.',
+    titlesFixed: 'Title restored from H1: {pages}.',
+    findings: {
+      invalid_page: 'Invalid page',
+      broken_link: 'Broken link',
+      orphan: 'Orphan page',
+      missing_provenance: 'No sources',
+      invalid_provenance: 'Invalid source',
+      raw_integrity: 'Changed snapshot',
+      date_order: 'Wrong dates',
+      merge_candidate: 'Merge candidate'
+    },
+    severity: { error: 'Error', warning: 'Warning' },
+    lint: {
+      start: 'Lint the wiki',
+      report: 'Last check report',
+      reportTitle: 'Last check report',
+      none: 'No check has run for this wiki yet.',
+      stale: 'The wiki changed after this report. Run the check again.',
+      kind: { structure: 'Structure check', semantic: 'Full lint' },
+      changed: 'Pages changed',
+      unchanged: 'No page changed',
+      semantic: {
+        none: 'No librarian took part.',
+        incomplete:
+          'The librarian sent no report. Only the facts that the server recorded are shown.',
+        complete: 'Librarian report'
+      },
+      editsTitle: 'Edits that the server applied',
+      edits: {
+        link_replaced: 'Link retargeted',
+        see_also_added: 'See Also links added',
+        pages_merged: 'Pages merged',
+        link_rewritten: 'Links rewritten',
+        title_restored: 'Title restored',
+        index_rebuilt: 'Index rebuilt'
+      },
+      remaining: 'Findings that remain',
+      before: 'Findings before',
+      shown: 'Showing {shown} of {total}',
+      more: 'Show more',
+      notices: {
+        completed: 'The lint finished',
+        failed: 'The lint failed',
+        interrupted: 'The lint was interrupted',
+        cancelled: 'The lint was cancelled'
+      }
+    },
+
+    ingest: {
+      needsDecision: 'Your decision is needed',
+      cancelConfirm:
+        'Cancel the work of the librarian? Drafts will be discarded before publication. The server will finish any package already accepted for publication.',
+      openReport: 'Open report',
+      reportExpired: 'The report has expired',
+      noReport: 'No report is available',
+      notices: {
+        completed: 'The librarian finished processing the note',
+        partial: 'The librarian processed the note partially',
+        failed: 'The note could not be processed',
+        interrupted: 'Note processing was interrupted',
+        cancelled: 'Note processing was cancelled'
+      },
+      title: 'Add note to wiki',
+      start: 'Start ingest',
+      targets: 'Target wikis',
+      auto: 'Let the librarian choose',
+      autoHint:
+        'The librarian reads the note and proposes wikis. You confirm the targets before anything is published.',
+      librarian: 'Librarian',
+      chooseLibrarian: 'Choose a librarian',
+      confirmTargets: 'Confirm targets',
+      proposed: 'Proposed targets',
+      newWiki: 'Create a new wiki',
+      progress: 'Ingest progress',
+      transcript: 'Librarian progress',
+      report: 'Report',
+      done: 'The note was added to the wiki.',
+      failedNotice: 'The wiki ingest did not finish.',
+      cancel: 'Cancel operation',
+      close: 'Close',
+      noTargets: 'Choose at least one wiki.',
+      states: {
+        awaiting_choice: 'Waiting for the librarian choice',
+        awaiting_targets: 'Waiting for target confirmation',
+        queued: 'Queued',
+        running: 'Running',
+        completed: 'Completed',
+        failed: 'Failed',
+        cancelled: 'Cancelled',
+        interrupted: 'Interrupted'
+      },
+      targetStates: {
+        pending: 'Pending',
+        running: 'Running',
+        committed: 'Published',
+        skipped: 'Already ingested',
+        failed: 'Failed',
+        cancelled: 'Cancelled',
+        recovery_required: 'Repair required'
+      }
+    },
+    query: {
+      title: 'Ask the wiki',
+      question: 'Question',
+      questionHint:
+        'The librarian answers in the language of the wiki and states missing data.',
+      scope: 'Wikis',
+      scopeHint: 'Nothing selected means every active wiki at the start.',
+      ask: 'Ask',
+      working: 'The librarian is reading the wikis…',
+      cancel: 'Cancel query',
+      close: 'Close',
+      save: 'Save answer',
+      saving: 'Saving the answer',
+      saveTargets: 'Save the answer to wikis',
+      inPreview: 'The answer is open in the preview window.',
+      expires: 'The answer can be saved until {at}.',
+      expired: 'This answer has expired. Ask again to save it.',
+      states: {
+        awaiting_choice: 'Waiting for the librarian choice',
+        queued: 'Queued',
+        running: 'The librarian is working',
+        completed: 'Answer ready',
+        failed: 'Query failed',
+        cancelled: 'Query cancelled',
+        interrupted: 'Query interrupted'
+      },
+      notices: {
+        completed: 'The query ended without an answer',
+        partial: 'The query ended without an answer',
+        failed: 'The query failed',
+        interrupted: 'The query was interrupted',
+        cancelled: 'The query was cancelled'
+      }
+    }
+  },
 
   common: {
     close: 'Close',
@@ -988,6 +1226,7 @@ export default {
     },
     templates: {
       defaultValidator: 'Default validator',
+      defaultLibrarian: 'Default librarian',
       createTitle: 'New template',
       editTitle: 'Edit template',
       name: 'Template name',

@@ -24,6 +24,8 @@ import { ForbiddenError } from '../errors/http.ts'
 import type { ArtifactStorageService } from '../services/artifact-storage.service.ts'
 import type { AgentSessionRegistry } from '../services/agent/session-registry.ts'
 import type { ArtifactActor } from '../../shared/artifacts/types.ts'
+import type { WikiService } from '../services/wiki/wiki.service.ts'
+import type { WikiOperationsService } from '../services/wiki/wiki-operations.service.ts'
 
 function checked<T extends TSchema>(
   schema: T,
@@ -42,13 +44,25 @@ export async function artifactAgentRoutes(
   {
     storage,
     registry,
-    bus
+    bus,
+    wiki,
+    wikiOperations
   }: {
     storage: ArtifactStorageService
     registry: AgentSessionRegistry
     bus: BusService
+    wiki: WikiService
+    wikiOperations: WikiOperationsService
   }
 ): Promise<void> {
+  // Server sessions (validators, librarians) have a kind; only ordinary chats change the catalog.
+  const assertChat = (actor: ArtifactActor) => {
+    if (registry.get(actor.id)?.kind !== undefined) {
+      throw new ForbiddenError(
+        'Only an ordinary chat can change the wiki catalog.'
+      )
+    }
+  }
   app.get<{ Params: { id: string } }>(
     '/api/agent/bus/messages/:id',
     {
@@ -358,6 +372,114 @@ export async function artifactAgentRoutes(
       'types.update',
       checked(ArtifactToolSchemas['types.update'], (p, a) =>
         storage.types.update(p.id, p.requestId, p.expectedVersion, p.input, a)
+      )
+    ],
+    ['wiki.list', checked(ArtifactToolSchemas['wiki.list'], () => wiki.list())],
+    [
+      'wiki.search',
+      checked(ArtifactToolSchemas['wiki.search'], p =>
+        wiki.search(p.query, p.wikiIds ?? null, p.limit, p.cursor)
+      )
+    ],
+    [
+      'wiki.get_page',
+      checked(ArtifactToolSchemas['wiki.get_page'], (p, a) =>
+        wikiOperations.readPage(p, a.id)
+      )
+    ],
+    [
+      'wiki.read_snapshot',
+      checked(ArtifactToolSchemas['wiki.read_snapshot'], p =>
+        wiki.snapshot(p.wikiId, p.file)
+      )
+    ],
+    [
+      'wiki.create',
+      checked(ArtifactToolSchemas['wiki.create'], (p, a) => {
+        assertChat(a)
+        return wiki.create(p, 'agent')
+      })
+    ],
+    [
+      'wiki.update',
+      checked(ArtifactToolSchemas['wiki.update'], ({ wikiId, ...p }, a) => {
+        assertChat(a)
+        return wiki.update(wikiId, p, 'agent')
+      })
+    ],
+    [
+      'wiki.read_source',
+      checked(ArtifactToolSchemas['wiki.read_source'], (p, a) =>
+        wikiOperations.readSource(p, a.id)
+      )
+    ],
+    [
+      'wiki.propose_targets',
+      checked(ArtifactToolSchemas['wiki.propose_targets'], (p, a) =>
+        wikiOperations.proposeTargets(p, a.id)
+      )
+    ],
+    [
+      'wiki.put_page',
+      checked(ArtifactToolSchemas['wiki.put_page'], (p, a) =>
+        wikiOperations.putPage(p, a.id)
+      )
+    ],
+    [
+      'wiki.edit_page',
+      checked(ArtifactToolSchemas['wiki.edit_page'], (p, a) =>
+        wikiOperations.editPage(p, a.id)
+      )
+    ],
+    [
+      'wiki.lint_findings',
+      checked(ArtifactToolSchemas['wiki.lint_findings'], (p, a) =>
+        wikiOperations.lintFindings(p, a.id)
+      )
+    ],
+    [
+      'wiki.merge_pages',
+      checked(ArtifactToolSchemas['wiki.merge_pages'], (p, a) =>
+        wikiOperations.mergePages(p, a.id)
+      )
+    ],
+    [
+      'wiki.commit',
+      checked(ArtifactToolSchemas['wiki.commit'], (p, a) =>
+        wikiOperations.commit(p, a.id)
+      )
+    ],
+    [
+      'wiki.submit_report',
+      checked(ArtifactToolSchemas['wiki.submit_report'], (p, a) =>
+        wikiOperations.submitReport(p, a.id)
+      )
+    ],
+    [
+      'wiki.ingest',
+      checked(ArtifactToolSchemas['wiki.ingest'], (p, a) => {
+        assertChat(a)
+        return wikiOperations.startFromChat(p, a.id)
+      })
+    ],
+    [
+      'wiki.lint',
+      checked(ArtifactToolSchemas['wiki.lint'], (p, a) => {
+        assertChat(a)
+        return wikiOperations.startLint(p, { sessionId: a.id })
+      })
+    ],
+    [
+      'wiki.query',
+      checked(ArtifactToolSchemas['wiki.query'], (p, a) => {
+        assertChat(a)
+        return wikiOperations.startQuery(p, { sessionId: a.id })
+      })
+    ],
+    [
+      'wiki.submit_answer',
+      checked(ArtifactToolSchemas['wiki.submit_answer'], (p, a) =>
+        wikiOperations.submitAnswer(p, a.id)
       )
     ]
   ])

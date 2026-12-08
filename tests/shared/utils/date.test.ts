@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   isCalendarDate,
+  isUtcIsoTimestamp,
   parseIsoTimestamp,
   toIsoString
 } from '../../../src/shared/utils/date.ts'
@@ -67,4 +68,24 @@ test('timestamps normalize offsets, fractions and epoch zero', () => {
     toIsoString(parseIsoTimestamp('0099-12-31T00:00:00Z')!),
     '0099-12-31T00:00:00.000Z'
   )
+})
+
+test('isUtcIsoTimestamp accepts only valid UTC timestamps', () => {
+  for (const value of [
+    '2026-11-12T12:00:00Z',
+    '2026-11-12T12:00:00.123Z',
+    '1970-01-01T00:00:00Z'
+  ]) {
+    assert.equal(isUtcIsoTimestamp(value), true, value)
+  }
+  for (const value of [
+    '2026-11-12T12:00:00+03:00',
+    '2026-11-12T12:00:00',
+    '2026-02-30T00:00:00Z',
+    42,
+    null,
+    undefined
+  ]) {
+    assert.equal(isUtcIsoTimestamp(value), false, String(value))
+  }
 })

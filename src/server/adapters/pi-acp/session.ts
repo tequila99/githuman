@@ -1,4 +1,5 @@
 import { RequestError } from '@agentclientprotocol/sdk'
+import { PiTurnUsage } from './turn-usage.ts'
 import { piFailureReason } from './errors.ts'
 import { promptToPiMessage } from './vendor/prompt.ts'
 import { randomUUID } from 'node:crypto'
@@ -44,6 +45,7 @@ export class PiSession {
   #cancelled = false
   #stopReason: StopReason = 'end_turn'
   #agentStarted = false
+  #usage = new PiTurnUsage()
   #thinking: string[] = []
   #completion?: { resolve: () => void; reject: (error: Error) => void }
   #idleTimer?: ReturnType<typeof setTimeout>
@@ -205,6 +207,7 @@ export class PiSession {
     this.#generation++
     this.#cancelled = false
     this.#agentStarted = false
+    this.#usage = new PiTurnUsage()
     this.#stopReason = 'end_turn'
     this.#seen.clear()
     try {
@@ -236,11 +239,16 @@ export class PiSession {
         this.#idleTimer = undefined
         this.#completion = undefined
       }
+      const usage = this.#usage.result()
       return {
-        stopReason: this.#cancelled ? ('cancelled' as const) : this.#stopReason
+        stopReason: this.#cancelled ? ('cancelled' as const) : this.#stopReason,
+        ...(usage ? { usage } : {})
       }
     } catch (error) {
-      if (this.#cancelled) return { stopReason: 'cancelled' as const }
+      if (this.#cancelled) {
+        const usage = this.#usage.result()
+        return { stopReason: 'cancelled' as const, ...(usage ? { usage } : {}) }
+      }
       throw error
     } finally {
       turn.abort()
@@ -373,6 +381,7 @@ export class PiSession {
     this.refreshIdleDeadline()
     if (event.type === 'agent_start') this.#agentStarted = true
     if (event.type === 'message_end' && isRecord(event.message)) {
+      this.#usage.add(event.message)
       if (event.message.stopReason === 'length') this.#stopReason = 'max_tokens'
       if (event.message.stopReason === 'refusal') this.#stopReason = 'refusal'
     }

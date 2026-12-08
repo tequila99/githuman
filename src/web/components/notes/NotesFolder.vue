@@ -15,7 +15,7 @@ import type { NoteEntry } from '../../../shared/notes/types.ts'
 import { noteFolderChildren } from '@/utils/note-navigation'
 
 import NotesFolderEmpty from './NotesFolderEmpty.vue'
-import NotesFolderContent from './NotesFolderContent.vue'
+import FolderContent from '@/components/folders/FolderContent.vue'
 import NotesFolderCreateFab from './NotesFolderCreateFab.vue'
 
 const props = defineProps<{ entries: NoteEntry[]; folder: string }>()
@@ -57,13 +57,13 @@ const children = computed(() => noteFolderChildren(props.entries, props.folder))
       />
       <span>{{ folder || t('notes.root') }}</span>
     </div>
-    <NotesFolderContent v-if="children.length">
+    <FolderContent v-if="children.length">
       <q-btn
         v-for="child in children"
         :key="child.path"
         flat
         no-caps
-        class="notes-folder-item note-drop-zone"
+        class="folder-item notes-folder-item note-drop-zone"
         :class="{
           'note-drop-active': child.folder && drag.hovered.value === child.path
         }"
@@ -88,10 +88,10 @@ const children = computed(() => noteFolderChildren(props.entries, props.folder))
             class="app-icon-neutral q-mb-sm"
             size="72px"
           />
-          <span class="notes-folder-name">{{ child.label }}</span>
+          <span class="folder-name notes-folder-name">{{ child.label }}</span>
         </span>
       </q-btn>
-    </NotesFolderContent>
+    </FolderContent>
     <NotesFolderEmpty v-else>
       <template #title>{{ folder || t('notes.root') }}</template>
       {{ t('notes.folderEmpty') }}

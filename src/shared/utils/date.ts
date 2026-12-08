@@ -29,3 +29,12 @@ export function parseIsoTimestamp(value: string): number | null {
   const timestamp = Date.parse(value)
   return Number.isFinite(timestamp) ? timestamp : null
 }
+
+/** True for a valid ISO 8601 timestamp written in UTC. Server dates use this form. */
+export function isUtcIsoTimestamp(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.endsWith('Z') &&
+    parseIsoTimestamp(value) !== null
+  )
+}

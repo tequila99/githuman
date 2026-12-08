@@ -10,7 +10,7 @@ import {
   ref,
   computed
 } from 'vue'
-import type { QPageContainer } from 'quasar'
+import { type QPageContainer } from 'quasar'
 import { registerPageElement } from '@/utils/windows/window-elements'
 import { useRepositoryStore } from '@/stores/repository-store'
 import { useServerEvents } from '@/composables/use-server-events'
@@ -20,10 +20,19 @@ import AgentSidebar from '@/components/agent/AgentSidebar.vue'
 import MainHeader from '@/components/MainHeader.vue'
 import ArtifactValidatorChoiceDialog from '@/components/artifacts/ArtifactValidatorChoiceDialog.vue'
 import ArtifactActionsDialog from '@/components/artifacts/ArtifactActionsDialog.vue'
+import WikiIngestDialog from '@/components/wiki/WikiIngestDialog.vue'
+import WikiQueryDialog from '@/components/wiki/WikiQueryDialog.vue'
+import WikiCatalogDialogs from '@/components/wiki/WikiCatalogDialogs.vue'
 import { useArtifactActions } from '@/composables/artifacts/use-artifact-actions'
 import MainMenu from '@/components/MainMenu.vue'
 import DeviceRequestDialog from '@/components/devices/DeviceRequestDialog.vue'
 import { useAccessStore } from '@/stores/access-store'
+import { useWikiOperationNotices } from '@/composables/wiki/use-wiki-operation-notices'
+import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
+import { useWikiStore } from '@/stores/wiki-store'
+import { useWikiPageLifecycle } from '@/composables/wiki/use-wiki-page-lifecycle'
+import { useWikiOperationPoll } from '@/composables/wiki/use-wiki-operation-poll'
+import { isRecord } from '@/utils/guards'
 import { useWorkspaceCoordinator } from '@/composables/use-workspace-coordinator'
 import WorkspaceFooter from '@/components/WorkspaceFooter.vue'
 import { useVisibleViewport } from '@/composables/use-visible-viewport'
@@ -74,6 +83,22 @@ const repositoryEvents = useServerEvents(['files:changed'], () => {
 })
 onUnmounted(repositoryEvents.close)
 
+// The menu lists the wikis on every page, so the catalog refreshes in the shell.
+useWikiPageLifecycle(useWikiStore())
+const wikiOperations = useWikiOperationsStore()
+useWikiOperationNotices()
+useWikiOperationPoll()
+void wikiOperations.load()
+const wikiOperationEvents = useServerEvents(['wiki:operation'], data => {
+  // A catch-up after a reconnect carries no data.
+  if (isRecord(data) && typeof data.operationId === 'string') {
+    void wikiOperations.changed(data.operationId)
+  } else {
+    void wikiOperations.load()
+  }
+})
+onUnmounted(wikiOperationEvents.close)
+
 // One owner of the request queue for the whole shell, so it works on every page (ADR 0116).
 const artifactActions = useArtifactActions()
 const artifactActionsOpen = ref(false)
@@ -116,6 +141,9 @@ const {
       @retry="artifactActions.retry"
     />
     <ArtifactValidatorChoiceDialog v-if="agentEnabled" />
+    <WikiCatalogDialogs />
+    <WikiIngestDialog v-if="agentEnabled" />
+    <WikiQueryDialog v-if="agentEnabled" />
     <MainMenu v-model="leftDrawerOpen" />
     <AgentSidebar v-if="agentEnabled" />
     <DeviceRequestDialog v-if="isLocal" />

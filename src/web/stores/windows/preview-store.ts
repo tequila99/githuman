@@ -1,4 +1,6 @@
 import { artifactsApi } from '@/api/artifacts'
+import { wikiApi } from '@/api/wiki'
+import { wikiOperationsApi } from '@/api/wiki-operations'
 import { loadArtifactBody } from '@/utils/artifact-content'
 import { PREVIEW_WINDOW_ID } from '@/constants/windows/constants'
 import { isNarrowWorkspace } from '@/utils/workspace-navigation'
@@ -98,7 +100,10 @@ export const usePreviewStore = defineStore('preview', () => {
       STORAGE_KEY,
       JSON.stringify({
         version: STORAGE_VERSION,
-        tabs: tabs.value.filter(tab => tab.source.type !== 'local'),
+        tabs: tabs.value.filter(
+          tab =>
+            tab.source.type !== 'local' && tab.source.type !== 'wiki-answer'
+        ),
         activeId: activeId.value
       })
     )
@@ -301,6 +306,7 @@ export const usePreviewStore = defineStore('preview', () => {
     let pdf: File | null = null
     let missing: PreviewData['missing'] = null
     let error: string | null = null
+    let wikiCitations: PreviewData['wikiCitations']
     const controller = new AbortController()
     fileControllers.set(id, controller)
     try {
@@ -321,6 +327,31 @@ export const usePreviewStore = defineStore('preview', () => {
         if (tabs.value.includes(tab) && tab.kind === 'markdown') {
           tab.title = metadata.title
           remember()
+        }
+      } else if (tab.source.type === 'wiki-snapshot') {
+        const snapshot = await wikiApi.snapshot(
+          tab.source.wikiId,
+          tab.source.file,
+          controller.signal
+        )
+        text = snapshot.body
+      } else if (tab.source.type === 'wiki-answer') {
+        const operation = await wikiOperationsApi.get(
+          tab.source.operationId,
+          controller.signal
+        )
+        if (!operation.answer) {
+          missing = 'answer'
+        } else {
+          text = operation.answer.text
+          wikiCitations = operation.answer.citations.map(citation => ({
+            wikiId: citation.wikiId,
+            slug: citation.slug
+          }))
+          if (tabs.value.includes(tab)) {
+            tab.title = operation.question ?? tab.title
+            remember()
+          }
         }
       } else if (tab.source.type === 'local') {
         const file = localFiles.get(tab.source.id)
@@ -429,7 +460,8 @@ export const usePreviewStore = defineStore('preview', () => {
           missing,
           error,
           loading: false,
-          loaded: true
+          loaded: true,
+          wikiCitations
         })
       }
     }

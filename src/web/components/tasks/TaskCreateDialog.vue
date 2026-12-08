@@ -56,6 +56,7 @@ function reset() {
       <q-input
         v-model="title"
         autofocus
+        dense
         outlined
         :maxlength="TASK_TITLE_MAX_LENGTH"
         :readonly="busy"

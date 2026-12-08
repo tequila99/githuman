@@ -179,3 +179,11 @@
   margin: 0 0 0.6em;
   padding-left: 1.4em;
 }
+
+// A wikilink to a page that does not exist in its wiki (ADR 0150).
+// The document link rule uses :is() with four classes, so this rule needs five.
+.md-content.md-document a.wiki-link.wiki-link--broken.wiki-link--broken,
+.md-content a.wiki-link.wiki-link--broken {
+  color: var(--q-negative);
+  text-decoration: underline dashed;
+}

@@ -194,6 +194,19 @@ const app = acp
       await say(JSON.stringify(mcpServerNames))
       return { stopReason: 'end_turn' }
     }
+    if (text === 'billing-usage') {
+      return {
+        stopReason: 'end_turn',
+        usage: {
+          totalTokens: 60,
+          inputTokens: 20,
+          outputTokens: 10,
+          cachedReadTokens: 30,
+          thoughtTokens: 4,
+          _meta: { privateValue: 'must not escape' }
+        }
+      }
+    }
     if (text.startsWith('json-preview:')) {
       const output = JSON.stringify({
         marker: text,
