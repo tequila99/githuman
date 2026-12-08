@@ -45,14 +45,27 @@ const METADATA_SCHEMA_VERSION = 1
 export interface IndexEntry {
   slug: string
   title: string
-  type: WikiPageType
+  type: WikiPageType | null
+  tags: readonly string[]
+  valid: boolean
+  system: boolean
 }
 
-/** Deterministic index: one section per type, pages by title, then slug. */
-export function indexText(language: WikiLanguage, pages: IndexEntry[]): string {
+/**
+ * Deterministic index: one section per type, pages by title, then slug.
+ * Tags follow each link, so a reader can match a question by tag (ADR 0157).
+ * Invalid and system pages are not listed.
+ */
+export function indexText(
+  language: WikiLanguage,
+  entries: Iterable<IndexEntry>
+): string {
   const text = TEXT[language]
+  const pages = [...entries].filter(page => page.valid && !page.system)
   const lines = [`# ${text.index}`, '']
-  if (!pages.length) return [...lines, text.empty, ''].join('\n')
+  if (!pages.some(page => page.type)) {
+    return [...lines, text.empty, ''].join('\n')
+  }
   for (const type of WIKI_PAGE_TYPES) {
     const group = pages
       .filter(page => page.type === type)
@@ -66,7 +79,8 @@ export function indexText(language: WikiLanguage, pages: IndexEntry[]): string {
     for (const page of group) {
       // A pipe or bracket in the title would break the link label.
       const label = page.title.replace(/[[\]|]/g, ' ').trim()
-      lines.push(`- [[${page.slug}|${label}]]`)
+      const tags = page.tags.length ? ` — ${page.tags.join(', ')}` : ''
+      lines.push(`- [[${page.slug}|${label}]]${tags}`)
     }
     lines.push('')
   }

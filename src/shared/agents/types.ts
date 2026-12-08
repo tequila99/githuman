@@ -110,8 +110,18 @@ export type AgentChatEvent =
   | { type: 'auto-approved'; title: string }
   | { type: 'plan'; entries: { content: string; status: string }[] }
   | { type: 'usage'; used: number; size: number; cost?: number }
-  | { type: 'stop'; stopReason: string }
+  | { type: 'stop'; stopReason: string; usage?: AgentTurnUsage }
   | { type: 'error'; message: string }
+
+/** Billing counters reported by the adapter, distinct from context occupancy. */
+export interface AgentTurnUsage {
+  totalTokens: number
+  inputTokens: number
+  outputTokens: number
+  thoughtTokens?: number
+  cachedReadTokens?: number
+  cachedWriteTokens?: number
+}
 
 /** A permission request as the stream carries it. */
 export type AgentPermissionRequest = Extract<

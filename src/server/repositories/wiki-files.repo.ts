@@ -197,6 +197,22 @@ export class WikiFilesRepository {
       throw error
     }
   }
+  /**
+   * Removes one regular file. A symbolic link or a directory is refused: the
+   * wiki never deletes what it does not own. A missing file is not an error.
+   */
+  async removeFile(dir: string, name: string): Promise<void> {
+    await this.assertDirectory(dir)
+    const target = join(dir, name)
+    const existing = await lstat(target).catch(() => null)
+    if (!existing) return
+    if (!existing.isFile()) {
+      throw new WikiUnsafePathError(
+        `${name} is a symbolic link or a directory. GitHuman does not delete it.`
+      )
+    }
+    await unlink(target)
+  }
   /** Creates a complete wiki directory in a staging place, then renames it. */
   async initialize(
     id: string,

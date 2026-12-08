@@ -11,7 +11,7 @@ const emit = defineEmits<{ page: [slug: string, wikiId?: string] }>()
 const { t } = useI18n()
 </script>
 <template>
-  <q-list dense>
+  <q-list dense class="wiki-search-results">
     <q-item
       v-for="hit in results"
       :key="hit.wikiId + '/' + hit.slug"
@@ -34,3 +34,28 @@ const { t } = useI18n()
     </q-item>
   </q-list>
 </template>
+<style scoped>
+/* Syne has no Cyrillic glyphs, so the list uses one font with Cyrillic. */
+.wiki-search-results {
+  font-family: var(--font-agent);
+}
+.wiki-search-results .q-item {
+  padding: 6px 12px;
+}
+.wiki-search-results .q-item + .q-item {
+  border-top: 1px solid var(--app-divider);
+}
+.wiki-search-results .q-item__label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.wiki-search-results .q-item__label--caption {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1.35;
+  opacity: 0.65;
+}
+</style>

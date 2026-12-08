@@ -21,6 +21,7 @@ import { notesRoutes } from './routes/notes.ts'
 import { wikiRoutes } from './routes/wiki.ts'
 import { wikiOperationRoutes } from './routes/wiki-operations.ts'
 import { WikiService } from './services/wiki/wiki.service.ts'
+import { WikiChecksService } from './services/wiki/wiki-checks.service.ts'
 import { WikiOperationsService } from './services/wiki/wiki-operations.service.ts'
 import { watchWikis } from './services/wiki/wiki-watcher.service.ts'
 import { NotesService } from './services/notes.service.ts'
@@ -294,20 +295,12 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       return note?.presence === 'present' && !note.deletedAt
     }
   })
-  app.register(wikiRoutes, { service: wiki })
+  const wikiChecks = new WikiChecksService({ db, wiki })
+  app.addHook('onReady', () => wikiChecks.recover())
+  app.register(wikiRoutes, { service: wiki, checks: wikiChecks })
   app.addHook('onClose', async () => {
     await wiki.close()
   })
-  if (options.watchFiles) {
-    const watcher = watchWikis(
-      wiki,
-      wikiId => eventBus.publish({ type: 'wiki:changed', wikiId }),
-      error => app.log.error({ err: error }, 'Wiki watcher failed')
-    )
-    app.addHook('onClose', async () => {
-      watcher.close()
-    })
-  }
   const artifacts =
     options.artifacts ??
     new ArtifactStorageService({
@@ -486,7 +479,11 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       eventBus,
       bus
     })
-    wikiOperations.recoverOutbox()
+    app.addHook('onReady', async () => {
+      await wikiOperations.recoverIngest()
+      await wikiOperations.recoverLint()
+      wikiOperations.recoverOutbox()
+    })
     app.register(wikiOperationRoutes, { service: wikiOperations })
     wiki.onDeleted(id => void wikiOperations.cancelForWiki(id))
     app.addHook('onClose', () => {
@@ -551,6 +548,21 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     }
     app.addHook('onClose', async () => {
       monitor?.close()
+      watcher?.close()
+    })
+  }
+
+  if (options.watchFiles) {
+    let watcher: ReturnType<typeof watchWikis> | undefined
+    // Recovery must capture durable decisions before polling can start the writer.
+    app.addHook('onReady', async () => {
+      watcher = watchWikis(
+        wiki,
+        wikiId => eventBus.publish({ type: 'wiki:changed', wikiId }),
+        error => app.log.error({ err: error }, 'Wiki watcher failed')
+      )
+    })
+    app.addHook('onClose', async () => {
       watcher?.close()
     })
   }

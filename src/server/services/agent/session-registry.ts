@@ -32,7 +32,10 @@ import { uniqueChatName } from '../../../shared/agents/chat-names.ts'
 import { AgentSession, type AgentPermissionPolicy } from './agent-session.ts'
 import { isLocalPiLaunch } from '../../adapters/pi-acp/launch.ts'
 import { describePreset } from '../../config/agents.ts'
-import type { AgentLaunch } from '../../../shared/agent-templates/types.ts'
+import type {
+  AgentLaunch,
+  AgentModelLaunch
+} from '../../../shared/agent-templates/types.ts'
 
 /** What the registry's single stream carries (ADR 0024). */
 export type AgentStreamMessage =
@@ -69,7 +72,7 @@ export interface AgentSessionRegistry {
     permissionPolicy?: AgentPermissionPolicy,
     kind?: AgentSessionKind,
     /** Model and level that the session applies before `ready` (ADR 0136). */
-    launch?: AgentLaunch
+    launch?: AgentModelLaunch | AgentLaunch
   ) => AgentSession
   /**
    * Starts an agent only to read its settings. The session is not listed,

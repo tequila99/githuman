@@ -1,6 +1,7 @@
 import { computed, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import { wikiApi } from '@/api/wiki'
+import { isTerminalOperationState } from '../../shared/wiki/operation-state.ts'
 import { ApiRequestError } from '@/api/client'
 import type {
   CreateWikiInput,
@@ -13,6 +14,11 @@ import type {
 } from '@/api/types'
 import { singleFlight } from '@/utils/single-flight'
 import { errorMessage } from '@/utils/error-message'
+
+// Delay between polls of a running structure check.
+const CHECK_POLL_MS = 250
+// A check that needs more polls than this failed or the server is stuck.
+const CHECK_POLL_ATTEMPTS = 240
 
 /**
  * Read-only state of the Wiki section (ADR 0150): catalog, pages of one wiki,
@@ -35,6 +41,14 @@ export const useWikiStore = defineStore('wiki', () => {
   const searchScope = shallowRef<'wiki' | 'all'>('wiki')
   const results = shallowRef<WikiSearchItem[] | null>(null)
   const searchError = shallowRef<string | null>(null)
+  // Only the last search may write results: an older response can arrive later.
+  let searchSeq = 0
+  // The catalog dialogs open from the menu, the sidebar and the empty state.
+  const createOpen = shallowRef(false)
+  const editOpen = shallowRef(false)
+  const deleteOpen = shallowRef(false)
+  // The dialogs copy their fields when they open, so the target is set before it.
+  const dialogWiki = shallowRef<Wiki | null>(null)
   const current = computed(
     () => wikis.value.find(item => item.id === wikiId.value) ?? null
   )
@@ -107,8 +121,13 @@ export const useWikiStore = defineStore('wiki', () => {
       pages.value = []
       pagesError.value = null
       results.value = null
+      searchSeq++
     }
-    if (pageChanged) page.value = null
+    if (pageChanged) {
+      page.value = null
+      pageError.value = null
+      pageMissing.value = false
+    }
     await Promise.all([
       wikiChanged ? refreshPages() : undefined,
       pageChanged ? refreshPage() : undefined
@@ -125,6 +144,7 @@ export const useWikiStore = defineStore('wiki', () => {
   }
 
   async function search() {
+    const seq = ++searchSeq
     const text = query.value.trim()
     if (!text) {
       results.value = null
@@ -134,11 +154,22 @@ export const useWikiStore = defineStore('wiki', () => {
     try {
       const ids =
         searchScope.value === 'wiki' && wikiId.value ? [wikiId.value] : null
-      results.value = (await wikiApi.search(text, ids)).items
+      const items = (await wikiApi.search(text, ids)).items
+      if (seq !== searchSeq) return
+      results.value = items
       searchError.value = null
     } catch (err) {
-      searchError.value = errorMessage(err)
+      if (seq === searchSeq) searchError.value = errorMessage(err)
     }
+  }
+
+  function openEdit(wiki: Wiki) {
+    dialogWiki.value = wiki
+    editOpen.value = true
+  }
+  function openDelete(wiki: Wiki) {
+    dialogWiki.value = wiki
+    deleteOpen.value = true
   }
 
   async function create(input: CreateWikiInput): Promise<Wiki> {
@@ -156,9 +187,22 @@ export const useWikiStore = defineStore('wiki', () => {
     await refresh()
   }
   async function check(id: string): Promise<WikiCheck> {
-    const result = await wikiApi.check(id)
+    let operation = await wikiApi.check(id)
+    // A check ends in seconds, so a short poll is simpler than an SSE wait.
+    for (
+      let attempt = 0;
+      !isTerminalOperationState(operation.state) &&
+      attempt < CHECK_POLL_ATTEMPTS;
+      attempt++
+    ) {
+      await new Promise(resolve => setTimeout(resolve, CHECK_POLL_MS))
+      operation = await wikiApi.checkStatus(id, operation.id)
+    }
+    if (operation.state !== 'completed' || !operation.check) {
+      throw new Error(operation.error ?? 'The structure check did not finish.')
+    }
     if (id === wikiId.value) await Promise.all([refreshPages(), refreshPage()])
-    return result
+    return operation.check
   }
 
   return {
@@ -180,6 +224,12 @@ export const useWikiStore = defineStore('wiki', () => {
     searchScope,
     results,
     searchError,
+    createOpen,
+    editOpen,
+    deleteOpen,
+    dialogWiki,
+    openEdit,
+    openDelete,
     refresh,
     open,
     changed,

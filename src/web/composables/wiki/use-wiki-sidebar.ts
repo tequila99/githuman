@@ -1,7 +1,7 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { WIKI_PAGE_TYPES } from '../../../shared/wiki/constants.ts'
-import type { Wiki, WikiPageSummary } from '@/api/types'
+import type { WikiPageSummary } from '@/api/types'
 
 export interface WikiPageGroup {
   key: string
@@ -9,15 +9,11 @@ export interface WikiPageGroup {
   pages: WikiPageSummary[]
 }
 
-/** Derived lists of the wiki sidebar: catalog options and grouped pages. */
+/** Pages of the open wiki, grouped for the sidebar tree. */
 export function useWikiSidebar(
-  wikis: MaybeRefOrGetter<readonly Wiki[]>,
   pages: MaybeRefOrGetter<readonly WikiPageSummary[]>
 ) {
   const { t } = useI18n()
-  const options = computed(() =>
-    toValue(wikis).map(wiki => ({ value: wiki.id, label: wiki.name }))
-  )
   // System pages first, then one group per type, then invalid files.
   const groups = computed<WikiPageGroup[]>(() => {
     const all = toValue(pages)
@@ -53,5 +49,5 @@ export function useWikiSidebar(
     }
     return result
   })
-  return { options, groups }
+  return { groups }
 }

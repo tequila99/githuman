@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import SubmitButton from '@/components/buttons/SubmitButton.vue'
+import WikiTargetPicker from './WikiTargetPicker.vue'
 
 defineProps<{
   options: { label: string; value: string }[]
@@ -17,7 +18,7 @@ const { t } = useI18n()
 <template>
   <div class="text-caption">{{ t('wiki.ingest.proposed') }}</div>
   <div v-if="reason" class="text-body2">{{ reason }}</div>
-  <q-option-group v-model="targets" :options="options" type="checkbox" dense />
+  <WikiTargetPicker v-model="targets" :options="options" />
   <q-checkbox v-model="newWiki" :label="t('wiki.ingest.newWiki')" />
   <q-input
     v-if="newWiki"

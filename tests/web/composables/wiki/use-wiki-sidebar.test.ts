@@ -9,7 +9,7 @@ import {
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/en-US/index'
 import { useWikiSidebar } from '@/composables/wiki/use-wiki-sidebar'
-import type { Wiki, WikiPageSummary } from '@/api/types'
+import type { WikiPageSummary } from '@/api/types'
 
 // Exercise the derived lists without a browser DOM.
 const renderer = createRenderer<object, object>({
@@ -41,15 +41,12 @@ function page(
   }
 }
 
-function mount(
-  wikis: MaybeRefOrGetter<readonly Wiki[]>,
-  pages: MaybeRefOrGetter<readonly WikiPageSummary[]>
-) {
+function mount(pages: MaybeRefOrGetter<readonly WikiPageSummary[]>) {
   let state!: ReturnType<typeof useWikiSidebar>
   const app = renderer.createApp(
     defineComponent({
       setup() {
-        state = useWikiSidebar(wikis, pages)
+        state = useWikiSidebar(pages)
         return () => null
       }
     })
@@ -69,7 +66,7 @@ test('system pages come first, then type groups, then invalid pages', () => {
     page('concept', { type: 'concept' }),
     page('log-2026-01-01', { system: true })
   ])
-  const { groups } = mount([], () => pages.value)
+  const { groups } = mount(() => pages.value)
 
   assert.deepEqual(
     groups.value.map(group => group.key),
@@ -82,18 +79,10 @@ test('system pages come first, then type groups, then invalid pages', () => {
   assert.equal(groups.value.at(-1)?.label, 'Invalid page')
 })
 
-test('the catalog options and page groups follow reactive inputs', () => {
-  const wikis = shallowRef([
-    { id: 'alpha', name: 'Alpha' },
-    { id: 'beta', name: 'Beta' }
-  ] as unknown as Wiki[])
+test('the page groups follow reactive inputs', () => {
   const pages = shallowRef([page('first')])
-  const state = mount(() => wikis.value, pages)
+  const state = mount(pages)
 
-  assert.deepEqual(state.options.value, [
-    { value: 'alpha', label: 'Alpha' },
-    { value: 'beta', label: 'Beta' }
-  ])
   assert.deepEqual(
     state.groups.value.map(group => group.key),
     ['concept']

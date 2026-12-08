@@ -5,12 +5,17 @@ import {
   CreateWikiBody,
   DeleteWikiQuery,
   UpdateWikiBody,
-  WikiCheckSchema,
   WikiListQuery,
   WikiListSchema,
   WikiPageParams,
   WikiPageSchema,
   WikiPagesSchema,
+  StartWikiCheckBody,
+  WikiLintFindingsPageSchema,
+  WikiLintFindingsQuery,
+  WikiLintReportSchema,
+  WikiCheckOperationSchema,
+  WikiCheckParams,
   WikiParams,
   WikiSchema,
   WikiSearchQuery,
@@ -22,12 +27,13 @@ import { isUuid } from '../../shared/utils/is-uuid.ts'
 import { requireNotesOrigin } from '../hooks/notes/same-origin.ts'
 import { WikiInputError } from '../errors/wiki.ts'
 import type { WikiService } from '../services/wiki/wiki.service.ts'
+import type { WikiChecksService } from '../services/wiki/wiki-checks.service.ts'
 
 // The global access hook admits local requests and trusted devices (ADR 0079).
 // Like notes, wiki routes also reject a foreign Origin on reads.
 export async function wikiRoutes(
   app: FastifyInstance,
-  { service }: { service: WikiService }
+  { service, checks }: { service: WikiService; checks: WikiChecksService }
 ): Promise<void> {
   const typed = app.withTypeProvider<TypeBoxTypeProvider>()
   app.addHook('onRequest', requireNotesOrigin)
@@ -169,11 +175,58 @@ export async function wikiRoutes(
     {
       schema: {
         tags: ['wiki'],
-        summary: 'Check the structure and rebuild the index',
+        summary: 'Start a structure check',
         params: WikiParams,
-        response: { 200: WikiCheckSchema, ...ERROR_RESPONSES }
+        body: StartWikiCheckBody,
+        response: { 202: WikiCheckOperationSchema, ...ERROR_RESPONSES }
       }
     },
-    request => service.check(request.params.wikiId)
+    async (request, reply) => {
+      reply.code(202)
+      return checks.start(request.params.wikiId, request.body.requestId)
+    }
+  )
+  typed.get(
+    '/api/wiki/:wikiId/check/:operationId',
+    {
+      schema: {
+        tags: ['wiki'],
+        summary: 'Read a structure check',
+        params: WikiCheckParams,
+        response: { 200: WikiCheckOperationSchema, ...ERROR_RESPONSES }
+      }
+    },
+    request => checks.get(request.params.wikiId, request.params.operationId)
+  )
+  typed.get(
+    '/api/wiki/:wikiId/lint-report',
+    {
+      schema: {
+        tags: ['wiki'],
+        summary: 'Read the last lint report',
+        params: WikiParams,
+        response: { 200: WikiLintReportSchema, ...ERROR_RESPONSES }
+      }
+    },
+    request => checks.report(request.params.wikiId)
+  )
+  typed.get(
+    '/api/wiki/:wikiId/lint-report/findings',
+    {
+      schema: {
+        tags: ['wiki'],
+        summary: 'Read findings of the last lint report',
+        params: WikiParams,
+        querystring: WikiLintFindingsQuery,
+        response: { 200: WikiLintFindingsPageSchema, ...ERROR_RESPONSES }
+      }
+    },
+    request =>
+      checks.reportFindings(
+        request.params.wikiId,
+        request.query.phase,
+        request.query.offset,
+        request.query.limit
+      )
   )
 }

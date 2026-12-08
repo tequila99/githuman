@@ -212,7 +212,36 @@ export function applyWikiMigrations(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS wiki_write_intents_pending
       ON wiki_write_intents(wiki_id) WHERE state <> 'committed';
+
+    CREATE TABLE IF NOT EXISTS wiki_checks (
+      id TEXT PRIMARY KEY,
+      wiki_id TEXT NOT NULL,
+      request_id TEXT NOT NULL UNIQUE,
+      request_digest TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('queued','running','completed','failed','interrupted')),
+      result TEXT,
+      error TEXT,
+      created_at TEXT NOT NULL,
+      started_at TEXT,
+      finished_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS wiki_lint_reports (
+      wiki_id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK(kind IN ('structure','semantic')),
+      operation_id TEXT NOT NULL,
+      analysis_started_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      evaluated_manifest TEXT NOT NULL,
+      committed_manifest TEXT,
+      pre_findings TEXT NOT NULL,
+      post_findings TEXT NOT NULL,
+      edits TEXT NOT NULL,
+      semantic_status TEXT NOT NULL CHECK(semantic_status IN ('none','complete','incomplete')),
+      semantic_text TEXT
+    );
   `)
+  // Stage 0153 first kept structure checks as lint rows without a preset.
+  db.exec("DELETE FROM wiki_operations WHERE kind='lint' AND preset_id IS NULL")
   ensureCatalogStates(db)
   const operations = db.prepare('PRAGMA table_info(wiki_operations)').all() as {
     name: string

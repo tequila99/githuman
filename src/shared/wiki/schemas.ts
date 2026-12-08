@@ -1,12 +1,15 @@
 import { Type } from '@sinclair/typebox'
 import { Nullable, LiteralUnion } from '../utils/schemas.ts'
 import { UUID_PATTERN_SOURCE } from '../utils/is-uuid.ts'
+import { WIKI_MERGE_MAX_SOURCES } from './merge.ts'
+import { WIKI_SEE_ALSO_MAX_TARGETS } from './structural-edit.ts'
 import {
   WIKI_ANSWER_MAX_BYTES,
   WIKI_DESCRIPTION_MAX,
   WIKI_FINDING_CODES,
   WIKI_INSTRUCTIONS_MAX,
   WIKI_LANGUAGES,
+  WIKI_LINT_EDIT_KINDS,
   WIKI_LIST_LIMIT_MAX,
   WIKI_MAX_CITATIONS,
   WIKI_NAME_MAX,
@@ -16,7 +19,9 @@ import {
   WIKI_SEARCH_QUERY_MAX,
   WIKI_SLUG_MAX,
   WIKI_SLUG_PATTERN,
-  WIKI_SNAPSHOT_FILE_PATTERN
+  WIKI_SNAPSHOT_FILE_PATTERN,
+  WIKI_SOURCE_MARKDOWN_MAX,
+  WIKI_SOURCE_TITLE_MAX
 } from './constants.ts'
 
 const WikiId = Type.String({
@@ -343,6 +348,10 @@ export const WikiCheckSchema = Type.Object(
     indexRebuilt: Type.Boolean({
       description: 'The check wrote a new index.md.'
     }),
+    fixedPages: Type.Array(
+      Type.String({ description: 'Slug of a page whose title was restored.' }),
+      { description: 'Pages whose missing title the check restored from H1.' }
+    ),
     checkedAt: Type.String({ description: 'Check time, ISO 8601 UTC.' })
   },
   { description: 'Result of the structure check.' }
@@ -469,6 +478,63 @@ export const WikiToolQueryBody = Type.Object(
   {
     additionalProperties: false,
     description: 'Ask the wiki librarian and return the operation immediately.'
+  }
+)
+export const WikiToolIngestBody = Type.Object(
+  {
+    requestId: RequestId,
+    note: Type.Optional(
+      Type.Object(
+        {
+          storageId: Type.String({
+            pattern: UUID_PATTERN_SOURCE,
+            description:
+              'Notes storage UUID from githuman://note/<storageId>/<noteId>.'
+          }),
+          noteId: Type.String({
+            pattern: UUID_PATTERN_SOURCE,
+            description: 'Note UUID from githuman://note/<storageId>/<noteId>.'
+          })
+        },
+        { additionalProperties: false, description: 'Saved note to ingest.' }
+      )
+    ),
+    title: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: WIKI_SOURCE_TITLE_MAX,
+        description: 'Title of the composed source. Use it with markdown.'
+      })
+    ),
+    markdown: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: WIKI_SOURCE_MARKDOWN_MAX,
+        description:
+          'Composed Markdown source: the facts of the chat, its files and images. The server saves it as a note.'
+      })
+    ),
+    wikiIds: Type.Optional(
+      Type.Array(WikiId, {
+        minItems: 1,
+        maxItems: 100,
+        uniqueItems: true,
+        description:
+          'Target wikis. Omit to let the librarian propose targets; the user confirms them.'
+      })
+    )
+  },
+  {
+    additionalProperties: false,
+    description:
+      'Start an ingest of one note or one composed Markdown source. Set note or title with markdown.'
+  }
+)
+export const WikiToolLintBody = Type.Object(
+  { requestId: RequestId, wikiId: WikiId },
+  {
+    additionalProperties: false,
+    description: 'Start a full lint of one wiki.'
   }
 )
 export const WikiSubmitAnswerBody = Type.Object(
@@ -625,11 +691,17 @@ export const WikiOperationSchema = Type.Object(
     launch: Nullable(
       Type.Object(
         {
-          templateId: Type.String({ description: 'Chosen template UUID.' }),
-          templateRevision: Type.Integer({
-            minimum: 1,
-            description: 'Template revision that the server fixed.'
-          }),
+          templateId: Type.Optional(
+            Type.String({
+              description: 'Chosen template UUID. A chat launch has none.'
+            })
+          ),
+          templateRevision: Type.Optional(
+            Type.Integer({
+              minimum: 1,
+              description: 'Template revision that the server fixed.'
+            })
+          ),
           presetId: Type.String({ description: 'Agent preset.' }),
           modelId: Type.String({ description: 'Exact model.' }),
           level: Nullable(
@@ -678,6 +750,155 @@ export const WikiOperationSchema = Type.Object(
   { description: 'Ingest operation with target receipts.' }
 )
 
+export const WikiCheckOperationSchema = Type.Object(
+  {
+    id: OperationId,
+    wikiId: WikiId,
+    state: LiteralUnion(
+      ['queued', 'running', 'completed', 'failed', 'interrupted'],
+      { description: 'Lifecycle state of the check.' }
+    ),
+    check: Nullable(WikiCheckSchema),
+    error: Nullable(Type.String({ description: 'Failure text.' })),
+    createdAt: Type.String({ description: 'Start time, ISO 8601 UTC.' }),
+    startedAt: Nullable(Type.String({ description: 'Queue exit time.' })),
+    finishedAt: Nullable(Type.String({ description: 'End time.' }))
+  },
+  { description: 'Structure check operation. A check uses no librarian.' }
+)
+
+export const WikiCheckParams = Type.Object(
+  {
+    wikiId: WikiId,
+    operationId: OperationId
+  },
+  { description: 'Path of a structure check operation.' }
+)
+
+export const WikiLintEditSchema = Type.Object(
+  {
+    kind: LiteralUnion(WIKI_LINT_EDIT_KINDS, {
+      description: 'Edit kind. The UI translates it by code.'
+    }),
+    slug: Nullable(Type.String({ description: 'Page the edit concerns.' })),
+    detail: Type.String({ description: 'Short machine-made description.' })
+  },
+  { description: 'One edit that the server recorded for a lint.' }
+)
+export const WikiLintReceiptSchema = Type.Object(
+  {
+    pagesUpdated: Type.Array(Type.String({ description: 'Page slug.' }), {
+      description: 'Pages whose file the package wrote.'
+    }),
+    pagesDeleted: Type.Array(Type.String({ description: 'Page slug.' }), {
+      description: 'Pages that a merge removed.'
+    }),
+    merged: Nullable(
+      Type.Object(
+        {
+          from: Type.Array(Type.String({ description: 'Page slug.' }), {
+            description: 'Pages that moved.'
+          }),
+          into: Type.String({ description: 'Page that stayed.' })
+        },
+        { description: 'The merge of the package.' }
+      )
+    ),
+    rewrittenLinks: Type.Integer({
+      minimum: 0,
+      description: 'Link tokens retargeted by the merge.'
+    }),
+    edits: Type.Array(WikiLintEditSchema, {
+      description: 'Edits that the package applies.'
+    }),
+    logRotated: Type.Boolean({ description: 'The log moved to an archive.' }),
+    manifest: Type.String({
+      description: 'Manifest after the publish. Empty before it.'
+    })
+  },
+  { description: 'What one lint package changed.' }
+)
+export const WikiLintReportSchema = Type.Object(
+  {
+    wikiId: WikiId,
+    kind: LiteralUnion(['structure', 'semantic'], {
+      description: 'structure: a level 1 check. semantic: a full lint.'
+    }),
+    operationId: OperationId,
+    createdAt: Type.String({ description: 'Report time, ISO 8601 UTC.' }),
+    analysisStartedAt: Type.String({
+      description: 'Start of the analysis, ISO 8601 UTC.'
+    }),
+    committed: Type.Boolean({ description: 'The lint changed the wiki.' }),
+    stale: Type.Boolean({
+      description: 'The wiki changed after the report was made.'
+    }),
+    preTotal: Type.Integer({
+      minimum: 0,
+      description: 'Findings before the lint.'
+    }),
+    postTotal: Type.Integer({
+      minimum: 0,
+      description: 'Findings that the final check still reports.'
+    }),
+    edits: Type.Array(WikiLintEditSchema, {
+      description: 'Every edit that the server applied.'
+    }),
+    semanticStatus: LiteralUnion(['none', 'complete', 'incomplete'], {
+      description:
+        'none: no model part. incomplete: the model did not report. complete: the model reported.'
+    }),
+    semanticText: Nullable(
+      Type.String({ description: 'Semantic observations of the librarian.' })
+    )
+  },
+  { description: 'Last permanent lint report of a wiki.' }
+)
+export const WikiLintFindingsQuery = Type.Object(
+  {
+    phase: Type.Union([Type.Literal('pre'), Type.Literal('post')], {
+      description: 'Findings before or after the lint.'
+    }),
+    offset: Type.Optional(
+      Type.Integer({ minimum: 0, description: 'Findings to skip.' })
+    ),
+    limit: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        maximum: 100,
+        description: 'Findings per page. The default is 50.'
+      })
+    )
+  },
+  { description: 'Page of report findings.' }
+)
+export const WikiLintFindingsPageSchema = Type.Object(
+  {
+    phase: Type.Union([Type.Literal('pre'), Type.Literal('post')], {
+      description: 'Requested phase.'
+    }),
+    total: Type.Integer({
+      minimum: 0,
+      description: 'All findings of the phase.'
+    }),
+    offset: Type.Integer({ minimum: 0, description: 'Findings skipped.' }),
+    nextOffset: Nullable(
+      Type.Integer({ minimum: 0, description: 'Offset of the next page.' })
+    ),
+    findings: Type.Array(WikiFindingSchema, {
+      description: 'Findings of this page.'
+    })
+  },
+  { description: 'Page of lint report findings.' }
+)
+export const StartWikiCheckBody = Type.Object(
+  { requestId: RequestId },
+  {
+    additionalProperties: false,
+    description: 'Start of a structure check. A repeated requestId is a replay.'
+  }
+)
+
 export const WikiOperationsSchema = Type.Object(
   {
     operations: Type.Array(WikiOperationSchema, {
@@ -714,6 +935,19 @@ export const WikiLaunchChoiceSchema = Type.Union(
     )
   ],
   { description: 'Agent choice of an operation.' }
+)
+
+export const StartWikiLintBody = Type.Object(
+  {
+    requestId: RequestId,
+    wikiId: WikiId,
+    launch: Type.Optional(WikiLaunchChoiceSchema)
+  },
+  {
+    additionalProperties: false,
+    description:
+      'Start a full lint of one wiki. A repeated requestId is a replay.'
+  }
 )
 
 export const StartWikiIngestBody = Type.Object(
@@ -883,6 +1117,120 @@ export const WikiToolPutPageBody = Type.Object(
     )
   },
   { additionalProperties: false, description: 'Add or replace a page draft.' }
+)
+const WikiStructuralEditSchema = Type.Union(
+  [
+    Type.Object(
+      {
+        kind: Type.Literal('replace_link', {
+          description: 'Retarget one broken wiki link.'
+        }),
+        start: Type.Integer({
+          minimum: 0,
+          description: 'Start of the [[...]] token in the page body (UTF-16).'
+        }),
+        end: Type.Integer({
+          minimum: 1,
+          description: 'End of the token, exclusive.'
+        }),
+        expected: Type.String({
+          maxLength: 500,
+          description: 'Exact old token. A mismatch rejects the edit.'
+        }),
+        replacement: Type.String({
+          maxLength: 500,
+          description:
+            'New token. Only its target differs; label and heading stay.'
+        })
+      },
+      { additionalProperties: false, description: 'Retarget a broken link.' }
+    ),
+    Type.Object(
+      {
+        kind: Type.Literal('add_see_also', {
+          description: 'Add links to the See Also section.'
+        }),
+        targets: Type.Array(Slug, {
+          minItems: 1,
+          maxItems: WIKI_SEE_ALSO_MAX_TARGETS,
+          description: 'Existing pages that the page does not link to yet.'
+        })
+      },
+      { additionalProperties: false, description: 'Add See Also links.' }
+    )
+  ],
+  { description: 'One structural edit.' }
+)
+export const WikiToolEditPageBody = Type.Object(
+  {
+    operationId: OperationId,
+    wikiId: WikiId,
+    slug: Slug,
+    baseHash: Type.String({
+      minLength: 64,
+      maxLength: 64,
+      description: 'Hash of the page that wiki.lint_findings or get_page gave.'
+    }),
+    edits: Type.Array(WikiStructuralEditSchema, {
+      minItems: 1,
+      maxItems: 50,
+      description:
+        'Edits of one page. Link ranges refer to the page body as read; the server applies them from the end.'
+    })
+  },
+  {
+    additionalProperties: false,
+    description:
+      'Stage structural edits of one existing page. Prose, new pages and other fields cannot change.'
+  }
+)
+const WikiPageRefSchema = Type.Object(
+  {
+    slug: Slug,
+    baseHash: Type.String({
+      minLength: 64,
+      maxLength: 64,
+      description: 'Hash of the page as read.'
+    })
+  },
+  { additionalProperties: false, description: 'Page and the hash read.' }
+)
+export const WikiToolMergePagesBody = Type.Object(
+  {
+    operationId: OperationId,
+    wikiId: WikiId,
+    target: WikiPageRefSchema,
+    from: Type.Array(WikiPageRefSchema, {
+      minItems: 1,
+      maxItems: WIKI_MERGE_MAX_SOURCES,
+      description: 'Merge candidates that move into the target.'
+    })
+  },
+  {
+    additionalProperties: false,
+    description:
+      'Stage the merge of small candidate pages into one page. The server keeps every block and rewrites incoming links; deletion happens at commit.'
+  }
+)
+export const WikiToolLintFindingsBody = Type.Object(
+  {
+    operationId: OperationId,
+    wikiId: WikiId,
+    offset: Type.Optional(
+      Type.Integer({ minimum: 0, description: 'Findings to skip.' })
+    ),
+    limit: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        maximum: 100,
+        description: 'Findings per page. The default is 50.'
+      })
+    )
+  },
+  {
+    additionalProperties: false,
+    description: 'Read structure findings of the wiki under check.'
+  }
 )
 export const WikiToolCommitBody = Type.Object(
   {

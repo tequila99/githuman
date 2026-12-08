@@ -3,7 +3,9 @@ import type {
   CreateWikiInput,
   UpdateWikiInput,
   Wiki,
-  WikiCheck,
+  WikiCheckOperation,
+  WikiLintFindingsPage,
+  WikiLintReport,
   WikiList,
   WikiPage,
   WikiPages,
@@ -62,5 +64,24 @@ export const wikiApi = {
       signal
     )
   },
-  check: (id: string) => apiPost<WikiCheck>(`${wikiPath(id)}/check`)
+  /** Starts a structure check. The result arrives with the finished operation. */
+  check: (id: string) =>
+    apiPost<WikiCheckOperation>(`${wikiPath(id)}/check`, {
+      requestId: crypto.randomUUID()
+    }),
+  lintReport: (id: string) =>
+    apiGet<WikiLintReport>(`${wikiPath(id)}/lint-report`),
+  lintFindings: (
+    id: string,
+    phase: 'pre' | 'post',
+    offset: number,
+    limit: number
+  ) =>
+    apiGet<WikiLintFindingsPage>(
+      `${wikiPath(id)}/lint-report/findings?phase=${phase}&offset=${offset}&limit=${limit}`
+    ),
+  checkStatus: (id: string, operationId: string) =>
+    apiGet<WikiCheckOperation>(
+      `${wikiPath(id)}/check/${encodeURIComponent(operationId)}`
+    )
 }

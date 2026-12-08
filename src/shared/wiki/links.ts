@@ -1,5 +1,5 @@
-// A fence opens with three or more backticks or tildes after up to three spaces.
-const FENCE_PATTERN = /^ {0,3}(`{3,}|~{3,})/
+import { wikiMarkdownLines } from './markdown-lines.ts'
+
 // Inner text of a link: no brackets, pipes after the label, or line breaks.
 const LINK_PATTERN =
   /\[\[([^[\]\n|#]*)(?:#([^[\]\n|]*))?(?:\|([^[\]\n]*))?\]\]/y
@@ -21,28 +21,8 @@ export interface WikiLink {
  */
 export function parseWikiLinks(markdown: string): WikiLink[] {
   const links: WikiLink[] = []
-  let fence: string | null = null
-  let offset = 0
-  for (const line of markdown.split('\n')) {
-    const lineStart = offset
-    offset += line.length + 1
-    const marker = FENCE_PATTERN.exec(line)?.[1]
-    if (fence) {
-      if (
-        marker &&
-        marker[0] === fence[0] &&
-        marker.length >= fence.length &&
-        !line.slice(line.indexOf(marker) + marker.length).trim()
-      ) {
-        fence = null
-      }
-      continue
-    }
-    if (marker) {
-      fence = marker
-      continue
-    }
-    scanLine(line, lineStart, links)
+  for (const line of wikiMarkdownLines(markdown)) {
+    if (!line.code) scanLine(line.text, line.offset, links)
   }
   return links
 }

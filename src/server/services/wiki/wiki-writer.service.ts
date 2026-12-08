@@ -9,6 +9,7 @@ import {
 } from '../../repositories/wiki.repo.ts'
 import {
   WikiIngestRepository,
+  type WikiDraftRow,
   type WikiIntentFile,
   type WikiOperationRow,
   type WikiWriteIntentRow
@@ -20,17 +21,26 @@ import {
 } from '../../errors/wiki.ts'
 import {
   WIKI_DRAFT_MAX_BYTES,
+  WIKI_LINT_MAX_EDITS,
   WIKI_LOG_ROTATE_LINES,
   WIKI_MAX_IMAGES,
   WIKI_PAGE_MAX_BYTES,
   WIKI_RAW_DIR
 } from '../../../shared/wiki/constants.ts'
 import { noteReferences } from '../../../shared/notes/references.ts'
-import { formatWikiPage } from '../../../shared/wiki/page.ts'
+import { formatWikiPage, parseWikiPage } from '../../../shared/wiki/page.ts'
+import { planMerge, WikiMergeError } from '../../../shared/wiki/merge.ts'
+import { lintWorkOf, withLintWork } from './wiki-lint-work.ts'
 import { indexText, logEntry } from './wiki-content.ts'
-import { projectWikiText, type WikiPageProjection } from './wiki-projection.ts'
+import {
+  manifestOf,
+  projectWikiText,
+  type WikiPageProjection
+} from './wiki-projection.ts'
 import type {
   WikiIngestReceipt,
+  WikiLintEdit,
+  WikiLintReceipt,
   WikiOperationTargetState
 } from '../../../shared/wiki/types.ts'
 
@@ -75,18 +85,24 @@ export class WikiWriter {
       if (!intent.decision) {
         this.ingest.transaction(() => {
           this.ingest.finishIntent(intent.id, this.now().toISOString())
-          // A prepared row is not evidence of a write.
-          this.ingest.updateOperation(intent.operationId, {
-            state: 'interrupted',
-            phase: 'interrupted',
-            error: 'The server restarted before the commit decision.',
-            finishedAt: this.now().toISOString()
-          })
+          const kind = this.ingest.operation(intent.operationId)?.kind
+          if (kind !== 'ingest' && kind !== 'lint') {
+            this.ingest.updateOperation(intent.operationId, {
+              state: 'interrupted',
+              phase: 'interrupted',
+              error: 'The server restarted before the commit decision.',
+              finishedAt: this.now().toISOString()
+            })
+          }
         })
         continue
       }
       try {
-        await this.publishIntent(intent)
+        if (this.ingest.operation(intent.operationId)?.kind === 'lint') {
+          await this.publishLintIntent(intent)
+        } else {
+          await this.publishIntent(intent)
+        }
       } catch (error) {
         blocked.push(intent.wikiId)
         this.blockWiki(intent.wikiId, error)
@@ -159,6 +175,9 @@ export class WikiWriter {
       return receipt
     }
     const prepared = await this.prepare(operation, wiki, source)
+    if (this.ingest.operation(operation.id)?.state !== 'running') {
+      throw new WikiConflictError('The operation no longer accepts a commit.')
+    }
     const intent: WikiWriteIntentRow = {
       id: randomUUID(),
       operationId: operation.id,
@@ -286,7 +305,7 @@ export class WikiWriter {
     for (const [slug, projection] of packagePages) {
       resulting.set(slug, projection.row)
     }
-    this.checkProvenance(source.file, packagePages, resulting)
+    this.checkProvenance(source.file, current, packagePages, resulting)
     const sourceFile = `${WIKI_RAW_DIR}/${source.file}`
     const rawHash = await this.fileHash(wiki, sourceFile)
     const snapshotHash = sha256Hex(source.text)
@@ -301,16 +320,7 @@ export class WikiWriter {
       afterHash: snapshotHash,
       text: source.text
     })
-    const index = indexText(
-      wiki.language,
-      [...resulting.values()]
-        .filter(page => page.valid && !page.system && page.type)
-        .map(page => ({
-          slug: page.slug,
-          title: page.title,
-          type: page.type!
-        }))
-    )
+    const index = indexText(wiki.language, resulting.values())
     const indexHash = await this.fileHash(wiki, 'index.md')
     if (indexHash !== null && indexHash === sha256Hex(index)) {
       packagePages.set('index', projectWikiText('index', index))
@@ -323,7 +333,11 @@ export class WikiWriter {
         text: index
       })
     }
-    const log = await this.prepareLog(wiki, operation, source, drafts.length)
+    const log = await this.prepareLog(
+      wiki,
+      'ingest',
+      `${source.file} | ${drafts.length} pages | ${operation.id.slice(0, 8)}`
+    )
     if (log.entry) intentFiles.push(log.entry)
     if (log.archive) intentFiles.push(log.archive)
     const total = intentFiles.reduce(
@@ -353,14 +367,26 @@ export class WikiWriter {
 
   private checkProvenance(
     sourceFile: string,
+    current: Map<string, WikiPageRow>,
     packagePages: Map<string, WikiPageProjection>,
     resulting: Map<string, WikiPageRow>
   ): void {
-    const hasSourcePage = [...resulting.values()].some(
-      page => page.valid && page.type === 'source'
-    )
-    if (!hasSourcePage) {
-      throw new WikiInputError('The package has no valid source page.')
+    const snapshot = `${WIKI_RAW_DIR}/${sourceFile}`
+    // An update may touch an old source page, but this ingest must publish its
+    // own snapshot through a new source page.
+    const namesSnapshot = [...packagePages.values()].some(projection => {
+      const page = projection.row
+      return (
+        page.valid &&
+        page.type === 'source' &&
+        page.sources.includes(snapshot) &&
+        current.get(page.slug)?.type !== 'source'
+      )
+    })
+    if (!namesSnapshot) {
+      throw new WikiInputError(
+        `The package has no new source page for ${snapshot}.`
+      )
     }
     for (const projection of packagePages.values()) {
       if (projection.row.system) continue
@@ -376,15 +402,29 @@ export class WikiWriter {
       if (!page.sources.length) {
         throw new WikiInputError(`The page ${page.slug} has no provenance.`)
       }
-      for (const ref of page.sources) {
-        if (page.type === 'source') {
-          if (ref !== `${WIKI_RAW_DIR}/${sourceFile}`) {
+      if (page.type === 'source') {
+        const before = current.get(page.slug)
+        if (before?.type !== 'source') {
+          if (page.sources.some(ref => ref !== snapshot)) {
             throw new WikiInputError(
-              `The source page ${page.slug} must name raw/${sourceFile}.`
+              `The new source page ${page.slug} must name ${snapshot}.`
             )
           }
           continue
         }
+        // A source page describes one saved snapshot. Its provenance is
+        // immutable, so an update cannot switch to another raw file.
+        const unchanged =
+          page.sources.length === before.sources.length &&
+          page.sources.every(ref => before.sources.includes(ref))
+        if (!unchanged) {
+          throw new WikiInputError(
+            `The source page ${page.slug} must keep its original raw snapshot.`
+          )
+        }
+        continue
+      }
+      for (const ref of page.sources) {
         const origin = resulting.get(ref)
         if (!origin?.valid || origin.type !== 'source') {
           throw new WikiInputError(
@@ -397,9 +437,8 @@ export class WikiWriter {
 
   private async prepareLog(
     wiki: WikiRow,
-    operation: WikiOperationRow,
-    source: { file: string },
-    pageCount: number
+    kind: string,
+    subject: string
   ): Promise<{
     entry: WikiIntentFile | null
     archive: WikiIntentFile | null
@@ -407,11 +446,7 @@ export class WikiWriter {
     const dir = this.files.dir(wiki.dirSlug)
     const current = await this.files.read(join(dir, 'log.md'))
     const old = current.ok ? current.text : ''
-    const entry = logEntry(
-      this.now().toISOString(),
-      'ingest',
-      `${source.file} | ${pageCount} pages | ${operation.id.slice(0, 8)}`
-    )
+    const entry = logEntry(this.now().toISOString(), kind, subject)
     if (
       lineCount(old) + lineCount(entry) > WIKI_LOG_ROTATE_LINES &&
       old.trim()
@@ -464,6 +499,401 @@ export class WikiWriter {
     return read.ok ? sha256Hex(read.text) : null
   }
 
+  /**
+   * Commits the staged edits and the merge of one lint (ADR 0153). It reuses
+   * the intent, the decision and the recovery of an ingest. The package has no
+   * source, no new page and no new provenance. Pages that change get a new
+   * updated date; the rest of the wiki stays as it is.
+   */
+  async commitLint(
+    operation: WikiOperationRow,
+    wiki: WikiRow
+  ): Promise<WikiLintReceipt> {
+    if (wiki.state === 'recovery_required') {
+      throw new WikiRecoveryRequiredError(
+        'The wiki has an unresolved publish conflict.'
+      )
+    }
+    const at = this.now().toISOString()
+    const drafts = this.ingest.drafts(operation.id, wiki.id)
+    if (!drafts.length) {
+      // An empty lint is valid. It records completion and changes nothing.
+      const receipt: WikiLintReceipt = {
+        pagesUpdated: [],
+        pagesDeleted: [],
+        merged: null,
+        rewrittenLinks: 0,
+        edits: [],
+        logRotated: false,
+        manifest: manifestOf(this.repo.pages(wiki.id))
+      }
+      this.ingest.transaction(() => {
+        this.storeLintReceipt(operation.id, 'receipt', receipt)
+        this.putLintTarget(operation.id, wiki.id, 'skipped', at)
+      })
+      return receipt
+    }
+    const prepared = await this.prepareLint(operation, wiki, drafts, at)
+    if (this.ingest.operation(operation.id)?.state !== 'running') {
+      throw new WikiConflictError('The operation no longer accepts a commit.')
+    }
+    const intent: WikiWriteIntentRow = {
+      id: randomUUID(),
+      operationId: operation.id,
+      wikiId: wiki.id,
+      files: prepared.files,
+      decision: false,
+      state: 'prepared',
+      createdAt: at,
+      updatedAt: at
+    }
+    // The receipt is durable before the decision, so recovery can finish it.
+    this.ingest.transaction(() => {
+      this.storeLintReceipt(operation.id, 'pending', prepared.receipt)
+      this.ingest.insertIntent(intent)
+      this.ingest.decide(intent.id, at)
+    })
+    try {
+      return await this.publishLintIntent({ ...intent, decision: true })
+    } catch (error) {
+      this.blockWiki(wiki.id, error)
+      throw new WikiRecoveryRequiredError(
+        error instanceof Error
+          ? error.message
+          : 'The package cannot be published.'
+      )
+    }
+  }
+
+  private async prepareLint(
+    operation: WikiOperationRow,
+    wiki: WikiRow,
+    drafts: WikiDraftRow[],
+    at: string
+  ): Promise<{ files: WikiIntentFile[]; receipt: WikiLintReceipt }> {
+    const dir = this.files.dir(wiki.dirSlug)
+    const current = new Map(
+      this.repo.pages(wiki.id).map(page => [page.slug, page])
+    )
+    // Effective body of every valid ordinary page: the file, or its edit draft.
+    const bodies = new Map<string, string>()
+    const hashes = new Map<string, string | null>()
+    for (const page of current.values()) {
+      if (page.system || !page.valid) continue
+      const read = await this.files.read(join(dir, `${page.slug}.md`))
+      hashes.set(page.slug, read.ok ? sha256Hex(read.text) : null)
+      if (read.ok) bodies.set(page.slug, parseWikiPage(read.text, true).body)
+    }
+    for (const draft of drafts) {
+      if (draft.isNew) {
+        throw new WikiInputError('A lint cannot create a page.')
+      }
+      const before = current.get(draft.slug)
+      if (
+        !before ||
+        draft.baseHash === null ||
+        draft.baseHash !== hashes.get(draft.slug) ||
+        draft.baseHash !== before.hash
+      ) {
+        throw new WikiConflictError(
+          `The page ${draft.slug} changed while the package was prepared.`
+        )
+      }
+    }
+    const out = new Map<
+      string,
+      { payload: WikiDraftRow['payload']; edits: WikiLintEdit[] }
+    >()
+    const deleted: string[] = []
+    let merged: WikiLintReceipt['merged'] = null
+    let rewrittenLinks = 0
+    for (const draft of drafts) {
+      const lint = draft.payload.lint
+      if (lint?.mergedInto) {
+        deleted.push(draft.slug)
+      } else if (!lint?.merge) {
+        out.set(draft.slug, {
+          payload: draft.payload,
+          edits: lint?.edits ?? []
+        })
+        bodies.set(draft.slug, draft.payload.body)
+      }
+    }
+    const mergeDraft = drafts.find(draft => draft.payload.lint?.merge)
+    const from = mergeDraft?.payload.lint?.merge?.from
+    if (mergeDraft && from) {
+      const asPage = (slug: string) => {
+        const row = current.get(slug)
+        const body = bodies.get(slug)
+        if (!row?.type || body === undefined) {
+          throw new WikiConflictError(`The page ${slug} is no longer valid.`)
+        }
+        return {
+          slug,
+          title: row.title,
+          type: row.type,
+          tags: row.tags,
+          sources: row.sources,
+          body
+        }
+      }
+      let plan
+      try {
+        plan = planMerge({
+          target: asPage(mergeDraft.slug),
+          from: from.map(asPage),
+          others: [...bodies]
+            .filter(
+              ([slug]) => slug !== mergeDraft.slug && !from.includes(slug)
+            )
+            .map(([slug, body]) => ({ slug, body }))
+        })
+      } catch (error) {
+        if (error instanceof WikiMergeError) {
+          throw new WikiInputError(error.message)
+        }
+        throw error
+      }
+      if (plan.merged.body !== mergeDraft.payload.body) {
+        throw new WikiConflictError('The merged pages changed. Merge again.')
+      }
+      out.set(mergeDraft.slug, {
+        payload: { ...mergeDraft.payload, ...plan.merged },
+        edits: mergeDraft.payload.lint?.edits ?? []
+      })
+      merged = { from, into: mergeDraft.slug }
+      rewrittenLinks = plan.rewrittenLinks
+      for (const [slug, body] of plan.rewrites) {
+        const row = current.get(slug)
+        if (!row?.type) continue
+        const existing = out.get(slug)
+        out.set(slug, {
+          payload: existing
+            ? { ...existing.payload, body }
+            : {
+                title: row.title,
+                type: row.type,
+                tags: row.tags,
+                sources: row.sources,
+                body
+              },
+          edits: [
+            ...(existing?.edits ?? []),
+            {
+              kind: 'link_rewritten',
+              slug,
+              detail: `Links to merged pages now point to ${mergeDraft.slug}.`
+            }
+          ]
+        })
+      }
+    }
+    const resulting = new Map(current)
+    for (const slug of deleted) resulting.delete(slug)
+    const intentFiles: WikiIntentFile[] = []
+    const projections = new Map<string, WikiPageProjection>()
+    for (const [slug, item] of out) {
+      const before = current.get(slug)
+      if (!before) throw new WikiConflictError(`The page ${slug} disappeared.`)
+      const text = formatWikiPage(
+        {
+          title: item.payload.title,
+          type: item.payload.type,
+          tags: item.payload.tags,
+          created: before.created ?? at,
+          updated: at,
+          sources: item.payload.sources
+        },
+        item.payload.body
+      )
+      const bytes = Buffer.byteLength(text)
+      if (bytes > WIKI_PAGE_MAX_BYTES) {
+        throw new WikiInputError(`The page ${slug} is larger than 1 MiB.`)
+      }
+      const projection = projectWikiText(slug, text, bytes)
+      if (!projection.row.valid) {
+        throw new WikiInputError(
+          `The page ${slug} is invalid: ${projection.row.errors.join('; ')}`
+        )
+      }
+      projections.set(slug, projection)
+      resulting.set(slug, projection.row)
+      intentFiles.push({
+        name: `${slug}.md`,
+        beforeHash: hashes.get(slug) ?? null,
+        afterHash: projection.row.hash,
+        text
+      })
+    }
+    for (const slug of deleted) {
+      intentFiles.push({
+        name: `${slug}.md`,
+        beforeHash: hashes.get(slug) ?? null,
+        afterHash: null,
+        text: ''
+      })
+    }
+    this.checkLintLinks(wiki.id, projections, resulting, deleted)
+    const index = indexText(wiki.language, resulting.values())
+    const indexHash = await this.fileHash(wiki, 'index.md')
+    if (indexHash !== sha256Hex(index)) {
+      intentFiles.push({
+        name: 'index.md',
+        beforeHash: indexHash,
+        afterHash: sha256Hex(index),
+        text: index
+      })
+    }
+    const log = await this.prepareLog(
+      wiki,
+      'lint',
+      `${out.size} updated | ${deleted.length} removed | ${operation.id.slice(0, 8)}`
+    )
+    if (log.entry) intentFiles.push(log.entry)
+    if (log.archive) intentFiles.push(log.archive)
+    const edits = [...out.values()].flatMap(item => item.edits)
+    if (edits.length > WIKI_LINT_MAX_EDITS) {
+      throw new WikiInputError(
+        `The package records ${edits.length} edits, but the limit is ${WIKI_LINT_MAX_EDITS}.`
+      )
+    }
+    const total = intentFiles.reduce(
+      (sum, file) => sum + Buffer.byteLength(file.text),
+      0
+    )
+    if (total > WIKI_DRAFT_MAX_BYTES) {
+      throw new WikiInputError('The package is larger than 16 MiB.')
+    }
+    return {
+      files: intentFiles,
+      receipt: {
+        pagesUpdated: [...out.keys()],
+        pagesDeleted: deleted,
+        merged,
+        rewrittenLinks,
+        edits,
+        logRotated: Boolean(log.archive),
+        manifest: ''
+      }
+    }
+  }
+
+  /** Every link of a changed page, and of any page, must keep a valid target. */
+  private checkLintLinks(
+    wikiId: string,
+    projections: Map<string, WikiPageProjection>,
+    resulting: Map<string, WikiPageRow>,
+    deleted: string[]
+  ): void {
+    for (const projection of projections.values()) {
+      for (const target of projection.targets) {
+        if (!resulting.get(target)?.valid) {
+          throw new WikiInputError(
+            `The page ${projection.row.slug} links to the missing page ${target}.`
+          )
+        }
+      }
+    }
+    // A page outside the package must not keep a link to a removed page.
+    const removed = new Set(deleted)
+    for (const link of this.repo.links(wikiId)) {
+      const source = resulting.get(link.source)
+      if (
+        removed.has(link.target) &&
+        source?.valid &&
+        !source.system &&
+        !projections.has(link.source)
+      ) {
+        throw new WikiConflictError(
+          `The page ${link.source} still links to the removed page ${link.target}.`
+        )
+      }
+    }
+  }
+
+  private storeLintReceipt(
+    operationId: string,
+    field: 'pending' | 'receipt',
+    receipt: WikiLintReceipt
+  ): void {
+    const operation = this.ingest.operation(operationId)
+    const work = lintWorkOf(operation?.result)
+    if (!operation || !work) {
+      throw new WikiInputError('The lint operation has no work record.')
+    }
+    this.ingest.updateOperation(operationId, {
+      result: withLintWork(operation.result, { ...work, [field]: receipt })
+    })
+  }
+
+  private putLintTarget(
+    operationId: string,
+    wikiId: string,
+    state: WikiOperationTargetState,
+    at: string
+  ): void {
+    this.ingest.putTarget({
+      operationId,
+      wikiId,
+      state,
+      phase: 'committing',
+      sourceId: null,
+      receipt: null,
+      error: null,
+      updatedAt: at
+    })
+  }
+
+  private async publishLintIntent(
+    intent: WikiWriteIntentRow
+  ): Promise<WikiLintReceipt> {
+    const wiki = this.repo.get(intent.wikiId)
+    const operation = this.ingest.operation(intent.operationId)
+    if (!wiki || !operation) {
+      throw new WikiInputError('The operation or its wiki no longer exists.')
+    }
+    await this.writeFiles(wiki, intent.files)
+    return this.applyLintProjection(wiki, operation, intent)
+  }
+
+  private applyLintProjection(
+    wiki: WikiRow,
+    operation: WikiOperationRow,
+    intent: WikiWriteIntentRow
+  ): WikiLintReceipt {
+    const work = lintWorkOf(operation.result)
+    const pending = work?.pending
+    if (!work || !pending) {
+      throw new WikiInputError('The lint package has no prepared receipt.')
+    }
+    const at = this.now().toISOString()
+    return this.ingest.transaction(() => {
+      for (const file of intent.files) {
+        if (!file.name.endsWith('.md') || file.name.includes('/')) continue
+        const slug = file.name.slice(0, -3)
+        if (file.afterHash === null) {
+          this.repo.deletePage(wiki.id, slug)
+          continue
+        }
+        const page = projectWikiText(
+          slug,
+          file.text,
+          Buffer.byteLength(file.text)
+        )
+        this.repo.putPage(wiki.id, page.row, page.targets, page.search)
+      }
+      const receipt: WikiLintReceipt = {
+        ...pending,
+        manifest: manifestOf(this.repo.pages(wiki.id))
+      }
+      this.storeLintReceipt(operation.id, 'receipt', receipt)
+      this.putLintTarget(operation.id, wiki.id, 'committed', at)
+      this.ingest.finishIntent(intent.id, at)
+      this.ingest.clearDrafts(operation.id, wiki.id)
+      return receipt
+    })
+  }
+
   private async publishIntent(
     intent: WikiWriteIntentRow
   ): Promise<WikiIngestReceipt> {
@@ -493,6 +923,10 @@ export class WikiWriter {
         throw new WikiConflictError(
           `The file ${file.name} changed outside GitHuman.`
         )
+      }
+      if (file.afterHash === null) {
+        await this.files.removeFile(dir, file.name)
+        continue
       }
       const parent = file.name.includes('/')
         ? join(dir, file.name.split('/')[0] ?? '')

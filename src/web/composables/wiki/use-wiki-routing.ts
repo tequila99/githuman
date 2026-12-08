@@ -8,13 +8,15 @@ import { usePreviewStore } from '@/stores/windows/preview-store'
 import type { useWikiStore } from '@/stores/wiki-store'
 import type { WikiLinkTarget } from '@/utils/markdown'
 
-// A wiki opens on its index page.
-const INDEX_SLUG = 'index'
-
-function pageRoute(wikiId: string, slug: string, heading?: string | null) {
+/** A route without a slug selects the wiki folder; with a slug it opens a page. */
+export function pageRoute(
+  wikiId: string,
+  slug?: string,
+  heading?: string | null
+) {
   return {
     name: 'wiki-page',
-    params: { wikiId, slug },
+    params: slug ? { wikiId, slug } : { wikiId },
     ...(heading ? { hash: '#' + encodeURIComponent(heading) } : {})
   }
 }
@@ -38,7 +40,7 @@ export function useWikiRouting(store: ReturnType<typeof useWikiStore>) {
     }
   }
   function openWiki(id: string) {
-    void router.push(pageRoute(id, INDEX_SLUG))
+    void router.push(pageRoute(id))
   }
   /** In the narrow workspace a chosen page also shows the content pane (ADR 0081). */
   function openPage(slug: string, wikiId?: string, heading?: string | null) {
@@ -61,17 +63,17 @@ export function useWikiRouting(store: ReturnType<typeof useWikiStore>) {
   watch(
     () => [param('wikiId'), param('slug')] as const,
     ([wikiId, slug]) => {
-      void store.open(wikiId, wikiId ? (slug ?? INDEX_SLUG) : null)
+      void store.open(wikiId, wikiId ? slug : null)
     },
     { immediate: true }
   )
-  // Without a selected wiki the first one opens, so the section is never empty by accident.
+  // Without a selected wiki the first folder opens, so the section is never empty by accident.
   watch(
     () => [store.loaded, store.wikis.length] as const,
     () => {
       const first = store.wikis[0]
       if (store.loaded && !param('wikiId') && first) {
-        void router.replace(pageRoute(first.id, INDEX_SLUG))
+        void router.replace(pageRoute(first.id))
       }
     },
     { immediate: true }

@@ -16,6 +16,24 @@ the user can save the server answer into one or more wikis.
   data returns `GHT_WIKI_CONFLICT`.
 - The librarian choice and the three-session limit are shared with ingest. A
   query runs for at most 15 minutes after the librarian starts.
+- A query from a chat runs with the preset, model and level of that chat
+  (ADR 0157). A query from the UI uses the librarian template.
+
+## Search method
+
+The prompt follows the query workflow that the user verified (ADR 0157):
+
+1. 3-6 keywords in the wiki language, plus English variants of technical terms.
+2. `wiki.search` once per keyword (substring match, case ignored); the hits are
+   combined and deduplicated. The librarian also reads `index` of each wiki:
+   the index lists the tags of every page.
+3. At most 15 pages: most matched keywords first, then a newer `updated`, then
+   pages that other matching pages link to.
+4. The answer is in the wiki language, starts with the direct answer, cites
+   pages inline as `[[slug]]` and states missing data with a fixed phrase.
+
+A saved answer becomes an `answer` page: the title is the question, the tags
+include `query-answer`, and a See Also section links the used pages.
 
 ## Answers and citations
 

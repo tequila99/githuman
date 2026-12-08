@@ -12,10 +12,12 @@ import { WikiOperationsService } from '../../../src/server/services/wiki/wiki-op
 import { NotesService } from '../../../src/server/services/notes.service.ts'
 import { AgentTemplateService } from '../../../src/server/services/agent-template.service.ts'
 import { WikiIngestRepository } from '../../../src/server/repositories/wiki-ingest.repo.ts'
+import type { WikiFilesRepository } from '../../../src/server/repositories/wiki-files.repo.ts'
 import { WikiQueryRepository } from '../../../src/server/repositories/wiki-query.repo.ts'
 import type { BusService } from '../../../src/server/services/bus.service.ts'
 import type { AgentSessionRegistry } from '../../../src/server/services/agent/session-registry.ts'
 import type { AgentSession } from '../../../src/server/services/agent/agent-session.ts'
+import type { AgentChatEvent } from '../../../src/shared/agents/types.ts'
 import { DEFAULT_LIBRARIAN_ROLE } from '../../../src/shared/agent-templates/constants.ts'
 import {
   WIKI_ANSWER_MAX_BYTES,
@@ -32,6 +34,11 @@ const PRESET = {
 function stubRegistry() {
   const sessions = new Map<string, AgentSession>()
   const prompts: string[] = []
+  const listeners = new Map<
+    string,
+    Set<Parameters<AgentSession['onEvent']>[0]>
+  >()
+  let eventId = 0
   const registry = {
     listPresets: () => [PRESET],
     get: (id: string) => sessions.get(id),
@@ -43,25 +50,33 @@ function stubRegistry() {
     },
     create: () => {
       const id = randomUUID()
-      const listeners: Parameters<AgentSession['onEvent']>[0][] = []
+      const own = new Set<Parameters<AgentSession['onEvent']>[0]>()
+      listeners.set(id, own)
       const session = {
         id,
         kind: 'wiki',
         status: 'ready',
         trustedLaunchKind: undefined,
+        presetId: 'test',
+        modelLaunch: () => null,
         prompt: (_blocks: unknown, display: { text: string }) => {
           prompts.push(display.text)
         },
         onEvent: (listener: Parameters<AgentSession['onEvent']>[0]) => {
-          listeners.push(listener)
-          return () => listeners.splice(listeners.indexOf(listener), 1)
+          own.add(listener)
+          return () => own.delete(listener)
         }
       } as unknown as AgentSession
       sessions.set(id, session)
       return session
     }
   } as unknown as AgentSessionRegistry
-  return { registry, sessions, prompts }
+  const emit = (id: string, event: AgentChatEvent) => {
+    for (const listener of listeners.get(id) ?? []) {
+      listener({ id: ++eventId, event })
+    }
+  }
+  return { registry, sessions, prompts, emit }
 }
 
 test('a manual ingest goes through a librarian session to a published package', async t => {
@@ -81,13 +96,18 @@ test('a manual ingest goes through a librarian session to a published package', 
   )
   const { registry, prompts } = stubRegistry()
   const templates = new AgentTemplateService(db, () => registry.listPresets())
+  const eventBus = createEventBus()
+  const events: { state?: string; kind?: string }[] = []
+  eventBus.subscribe(event => {
+    if (event.type === 'wiki:operation') events.push(event)
+  })
   const service = new WikiOperationsService({
     db,
     wiki,
     notes,
     registry,
     templates,
-    eventBus: createEventBus()
+    eventBus
   })
   t.after(async () => {
     service.close()
@@ -158,6 +178,22 @@ test('a manual ingest goes through a librarian session to a published package', 
     },
     sessionId
   )
+  const files = (wiki as unknown as { files: WikiFilesRepository }).files
+  const writeAtomic = files.writeAtomic.bind(files)
+  let cancelledDuringCommit = false
+  t.mock.method(
+    files,
+    'writeAtomic',
+    async (...args: Parameters<WikiFilesRepository['writeAtomic']>) => {
+      if (!cancelledDuringCommit) {
+        cancelledDuringCommit = true
+        const during = await service.cancel(operation.id)
+        assert.equal(during.state, 'running')
+        assert.notEqual(registry.get(sessionId)?.status, 'closed')
+      }
+      return writeAtomic(...args)
+    }
+  )
   const committed = (await service.commit(
     {
       operationId: operation.id,
@@ -165,6 +201,13 @@ test('a manual ingest goes through a librarian session to a published package', 
     },
     sessionId
   )) as { pagesCreated: string[] }
+  assert.equal(cancelledDuringCommit, true)
+  assert.equal((await service.get(operation.id)).state, 'completed')
+  assert.deepEqual(
+    events.map(event => event.state),
+    ['queued', 'running', 'completed']
+  )
+  assert.ok(events.every(event => event.kind === 'ingest'))
   assert.deepEqual(committed.pagesCreated, ['first-note', 'the-source'])
   const page = await wiki.page(target.id, 'the-source')
   assert.equal(page.valid, true)
@@ -172,6 +215,66 @@ test('a manual ingest goes through a librarian session to a published package', 
     page.sources.map(source => source.ref),
     ['first-note']
   )
+})
+
+test('a normal end before commit gets one continuation', async t => {
+  const project = await mkdtemp(join(tmpdir(), 'wiki-continue-'))
+  const db = createTestDatabase()
+  const wiki = new WikiService({
+    db,
+    root: join(project, 'wiki'),
+    eventBus: createEventBus()
+  })
+  const notes = new NotesService(
+    project,
+    join(project, 'notes'),
+    true,
+    createEventBus(),
+    db
+  )
+  const { registry, prompts, emit } = stubRegistry()
+  const templates = new AgentTemplateService(db, () => registry.listPresets())
+  const service = new WikiOperationsService({
+    db,
+    wiki,
+    notes,
+    registry,
+    templates,
+    eventBus: createEventBus()
+  })
+  t.after(async () => {
+    service.close()
+    await notes.identity.close()
+    await wiki.close()
+    await rm(project, { recursive: true, force: true })
+  })
+  const target = await wiki.create(
+    { requestId: 'w', name: 'Wiki', language: 'en' },
+    'user'
+  )
+  const note = await notes.save('Notes/First.md', '# First')
+  const started = await service.start({
+    requestId: 'op',
+    kind: 'ingest',
+    note: { storageId: note.storageId!, noteId: note.id! },
+    wikiIds: [target.id],
+    launch: { presetId: 'test' }
+  })
+  const operation = await service.get(started.id)
+  const sessionId = operation.sessionId
+  assert.ok(sessionId)
+  assert.equal(prompts.length, 1)
+
+  emit(sessionId, { type: 'stop', stopReason: 'end_turn' })
+  emit(sessionId, { type: 'status', status: 'ready' })
+  assert.equal(prompts.length, 2)
+  assert.match(prompts[1] ?? '', /wiki\.commit/)
+  assert.equal((await service.get(operation.id)).state, 'running')
+
+  emit(sessionId, { type: 'stop', stopReason: 'end_turn' })
+  emit(sessionId, { type: 'status', status: 'ready' })
+  assert.equal((await service.get(operation.id)).state, 'failed')
+  assert.equal(prompts.length, 2)
 })
 
 test('a query answers only from pages read by its own operation', async t => {
@@ -229,7 +332,7 @@ test('a query answers only from pages read by its own operation', async t => {
     { sessionId: 'chat' }
   )
   assert.equal(query.kind, 'query')
-  assert.match(prompts[0] ?? '', /Answer a question from the wiki/)
+  assert.match(prompts[0] ?? '', /Answer a question with the wiki/)
   assert.ok(query.sessionId)
 
   const read = (await service.readPage(
@@ -704,4 +807,272 @@ test('a cancelled query reports once and accepts no later answer', async t => {
   assert.equal(messages.size, 1)
   assert.match([...messages.values()][0] ?? '', /"state":"cancelled"/)
   assert.equal((await harness.service.get(query.id)).answer, null)
+})
+
+test('restart interrupts every active ingest state and cancels unfinished targets', async t => {
+  const project = await mkdtemp(join(tmpdir(), 'wiki-restart-'))
+  const db = createTestDatabase()
+  const eventBus = createEventBus()
+  const events: { state?: string; kind?: string }[] = []
+  eventBus.subscribe(event => {
+    if (event.type === 'wiki:operation') events.push(event)
+  })
+  const wiki = new WikiService({ db, root: join(project, 'wiki'), eventBus })
+  const notes = new NotesService(
+    project,
+    join(project, 'notes'),
+    true,
+    eventBus,
+    db
+  )
+  const { registry } = stubRegistry()
+  const templates = new AgentTemplateService(db, () => registry.listPresets())
+  const service = new WikiOperationsService({
+    db,
+    wiki,
+    notes,
+    registry,
+    templates,
+    eventBus
+  })
+  t.after(async () => {
+    service.close()
+    await notes.identity.close()
+    await wiki.close()
+    await rm(project, { recursive: true, force: true })
+  })
+  const target = await wiki.create(
+    { requestId: 'w', name: 'Wiki', language: 'en' },
+    'user'
+  )
+  const note = await notes.save('Note.md', '# Note')
+  const repo = new WikiIngestRepository(db)
+  const ids: string[] = []
+  for (const state of [
+    'awaiting_choice',
+    'awaiting_targets',
+    'queued',
+    'running'
+  ] as const) {
+    const op = await service.start({
+      requestId: state,
+      kind: 'ingest',
+      note: { storageId: note.storageId!, noteId: note.id! },
+      wikiIds: [target.id]
+    })
+    repo.updateOperation(op.id, { state })
+    ids.push(op.id)
+  }
+  const secondWiki = await wiki.create(
+    { requestId: 'w2', name: 'Second', language: 'en' },
+    'user'
+  )
+  const mixed = await service.start({
+    requestId: 'mixed',
+    kind: 'ingest',
+    note: { storageId: note.storageId!, noteId: note.id! },
+    wikiIds: [target.id, secondWiki.id]
+  })
+  repo.updateOperation(mixed.id, { state: 'running' })
+  const committed = repo.target(mixed.id, target.id)!
+  repo.putTarget({ ...committed, state: 'committed', phase: 'committed' })
+  events.length = 0
+  await service.recoverIngest()
+  for (const id of ids) {
+    const op = await service.get(id)
+    assert.equal(op.state, 'interrupted')
+    assert.ok(op.finishedAt)
+    assert.match(op.error!, /restarted/)
+    assert.ok(op.targets.every(item => item.state === 'cancelled'))
+  }
+  assert.equal((await service.get(mixed.id)).state, 'interrupted')
+  assert.equal(repo.target(mixed.id, target.id)?.state, 'committed')
+  assert.equal(repo.target(mixed.id, secondWiki.id)?.state, 'cancelled')
+  assert.equal(events.length, 5)
+  assert.ok(
+    events.every(
+      event => event.state === 'interrupted' && event.kind === 'ingest'
+    )
+  )
+})
+
+test('ingest publishes state and kind for choice, targets and cancellation', async t => {
+  const project = await mkdtemp(join(tmpdir(), 'wiki-transitions-'))
+  const db = createTestDatabase()
+  const eventBus = createEventBus()
+  const events: { state?: string; kind?: string }[] = []
+  eventBus.subscribe(event => {
+    if (event.type === 'wiki:operation') events.push(event)
+  })
+  const wiki = new WikiService({ db, root: join(project, 'wiki'), eventBus })
+  const notes = new NotesService(
+    project,
+    join(project, 'notes'),
+    true,
+    eventBus,
+    db
+  )
+  const { registry } = stubRegistry()
+  const templates = new AgentTemplateService(db, () => registry.listPresets())
+  const service = new WikiOperationsService({
+    db,
+    wiki,
+    notes,
+    registry,
+    templates,
+    eventBus
+  })
+  t.after(async () => {
+    service.close()
+    await notes.identity.close()
+    await wiki.close()
+    await rm(project, { recursive: true, force: true })
+  })
+  const wikiTarget = await wiki.create(
+    { requestId: 'w', name: 'Wiki', language: 'en' },
+    'user'
+  )
+  const note = await notes.save('Note.md', '# Note')
+  const op = await service.start({
+    requestId: 'auto',
+    kind: 'ingest',
+    note: { storageId: note.storageId!, noteId: note.id! },
+    auto: true
+  })
+  assert.equal(op.state, 'awaiting_choice')
+  const beforeChoice = events.length
+  const chosen = await service.choose(op.id, { presetId: 'test' })
+  assert.equal(chosen.state, 'running')
+  assert.equal(events[beforeChoice]?.state, 'queued')
+  assert.equal(events[beforeChoice + 1]?.state, 'running')
+  await service.proposeTargets(
+    { operationId: op.id, wikiIds: [wikiTarget.id], reason: 'Reason' },
+    chosen.sessionId!
+  )
+  const before = events.length
+  await service.confirmTargets(op.id, { wikiIds: [wikiTarget.id] })
+  assert.equal(events[before]?.state, 'queued')
+  assert.equal(events[before + 1]?.state, 'running')
+  await service.cancel(op.id)
+  assert.equal(events.at(-1)?.state, 'cancelled')
+  assert.deepEqual(
+    new Set(events.map(event => event.state)),
+    new Set([
+      'queued',
+      'awaiting_choice',
+      'running',
+      'awaiting_targets',
+      'cancelled'
+    ])
+  )
+  t.mock.method(registry, 'create', () => {
+    throw new Error('Agent unavailable')
+  })
+  const failed = await service.start({
+    requestId: 'failed',
+    kind: 'ingest',
+    note: { storageId: note.storageId!, noteId: note.id! },
+    auto: true,
+    launch: { presetId: 'test' }
+  })
+  assert.equal(failed.state, 'failed')
+  assert.equal(events.at(-1)?.state, 'failed')
+  assert.ok(events.every(event => event.kind === 'ingest'))
+})
+
+function chatWithModel(registry: AgentSessionRegistry) {
+  const chat = registry.create('test', null)
+  Object.assign(chat, {
+    kind: undefined,
+    modelLaunch: () => ({
+      presetId: 'test',
+      modelId: 'chat-model',
+      level: 'high'
+    })
+  })
+  return chat
+}
+
+test('a chat ingest saves composed Markdown as an inbox note and runs with the chat model', async t => {
+  const { service, registry } = await queryHarness(t)
+  const chat = chatWithModel(registry)
+  const input = {
+    requestId: 'chat-ingest',
+    title: 'Факты: из чата?',
+    markdown: 'Текст со скриншота.'
+  }
+  const started = await service.startFromChat(input, chat.id)
+  assert.equal(started.kind, 'ingest')
+  assert.equal(started.phase, 'routing')
+  assert.match(
+    started.note?.path ?? '',
+    /^Wiki inbox\/\d{4}-\d{2}-\d{2} Факты из чата\.md$/
+  )
+  assert.deepEqual(started.launch, {
+    presetId: 'test',
+    modelId: 'chat-model',
+    level: 'high'
+  })
+  assert.equal((await service.startFromChat(input, chat.id)).id, started.id)
+  await assert.rejects(
+    service.startFromChat({ ...input, markdown: 'Other.' }, chat.id),
+    /other parameters/
+  )
+  // A second source with the same title gets its own note.
+  const second = await service.startFromChat(
+    { ...input, requestId: 'chat-ingest-2' },
+    chat.id
+  )
+  assert.notEqual(second.note?.noteId, started.note?.noteId)
+})
+
+test('a chat ingest needs exactly one source', async t => {
+  const { service, registry, target } = await queryHarness(t)
+  const chat = chatWithModel(registry)
+  await assert.rejects(
+    service.startFromChat({ requestId: 'none', wikiIds: [target.id] }, chat.id),
+    /either note or markdown/
+  )
+  await assert.rejects(
+    service.startFromChat(
+      {
+        requestId: 'both',
+        note: { storageId: randomUUID(), noteId: randomUUID() },
+        title: 'T',
+        markdown: 'M'
+      },
+      chat.id
+    ),
+    /either note or markdown/
+  )
+})
+
+test('a chat query runs with the chat model', async t => {
+  const { service, registry } = await queryHarness(t)
+  const chat = chatWithModel(registry)
+  const query = await service.startQuery(
+    { requestId: 'chat-query', question: 'What is here?' },
+    { sessionId: chat.id }
+  )
+  assert.equal(query.launch?.modelId, 'chat-model')
+  assert.equal(query.launch?.templateId, undefined)
+})
+
+test('a chat lint reports its end to the chat', async t => {
+  const { bus, messages } = fakeBus()
+  const { service, registry, target } = await queryHarness(t, bus)
+  const chat = chatWithModel(registry)
+  const lint = await service.startLint(
+    { requestId: 'chat-lint', wikiId: target.id },
+    { sessionId: chat.id }
+  )
+  await service.cancel(lint.id)
+  const body = JSON.parse(messages.get(`wiki-query:${lint.id}`) ?? '{}')
+  assert.equal(body.type, 'wiki-operation-result')
+  assert.equal(body.kind, 'lint')
+  assert.equal(body.state, 'cancelled')
+  assert.deepEqual(
+    body.targets.map((item: { wikiId: string }) => item.wikiId),
+    [target.id]
+  )
 })

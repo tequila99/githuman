@@ -74,6 +74,17 @@ test('open loads pages once per wiki and the page per slug; 404 marks a missing 
   assert.equal(store.page, null)
   assert.equal(store.pageMissing, true)
   assert.equal(store.pageError, null)
+  const requestCount = calls.length
+  await store.open(WIKI.id, null)
+  assert.equal(store.slug, null)
+  assert.equal(store.page, null)
+  assert.equal(store.pageMissing, false)
+  assert.equal(store.pageError, null)
+  assert.deepEqual(
+    store.pages.map(item => item.slug),
+    ['alpha', 'bad']
+  )
+  assert.equal(calls.length, requestCount)
 })
 
 test('wiki:changed for another wiki refreshes only the catalog; search uses the scope', async t => {
@@ -105,5 +116,28 @@ test('wiki:changed for another wiki refreshes only the catalog; search uses the 
   assert.deepEqual(searches, [[WIKI.id], null])
   store.query = ' '
   await store.search()
+  assert.equal(store.results, null)
+})
+
+test('a late search response does not bring back results after the query is cleared', async t => {
+  setActivePinia(createPinia())
+  let resolve!: () => void
+  t.mock.method(wikiApi, 'list', async () => ({ wikis: [WIKI], root: '/r' }))
+  t.mock.method(wikiApi, 'pages', async () => [SUMMARY])
+  t.mock.method(wikiApi, 'page', async (_id: string, slug: string) =>
+    page(slug)
+  )
+  t.mock.method(wikiApi, 'search', async () => {
+    await new Promise<void>(done => (resolve = done))
+    return { items: [], nextCursor: null }
+  })
+  const store = useWikiStore()
+  await store.open(WIKI.id, 'index')
+  store.query = 'x'
+  const pending = store.search()
+  store.query = ''
+  await store.search()
+  resolve()
+  await pending
   assert.equal(store.results, null)
 })

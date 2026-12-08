@@ -1,12 +1,41 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useTimeout } from 'quasar'
+import { isTerminalOperationState } from '../../../shared/wiki/operation-state'
 import { useI18n } from 'vue-i18n'
 import type { WikiOperation } from '@/api/types'
+import WikiTranscript from './WikiTranscript.vue'
 
-defineProps<{
+const props = defineProps<{
   operation: WikiOperation
   transcript: readonly { kind: string; text: string }[]
 }>()
 const { t } = useI18n()
+const now = ref(Date.now())
+const { registerTimeout, removeTimeout } = useTimeout()
+const expired = computed(
+  () =>
+    isTerminalOperationState(props.operation.state) &&
+    props.operation.expiresAt !== null &&
+    Date.parse(props.operation.expiresAt) <= now.value
+)
+watch(
+  () => [props.operation.id, props.operation.state, props.operation.expiresAt],
+  () => {
+    removeTimeout()
+    now.value = Date.now()
+    const expiresAt = props.operation.expiresAt
+    if (expiresAt && Date.parse(expiresAt) > now.value) {
+      registerTimeout(
+        () => {
+          now.value = Date.now()
+        },
+        Date.parse(expiresAt) - now.value + 1
+      )
+    }
+  },
+  { immediate: true }
+)
 </script>
 <template>
   <div class="text-caption">{{ t('wiki.ingest.progress') }}</div>
@@ -21,22 +50,22 @@ const { t } = useI18n()
       </q-item-section>
     </q-item>
   </q-list>
-  <div v-if="transcript.length" class="wiki-transcript text-caption">
-    <div v-for="(entry, index) in transcript" :key="index">
-      <span class="text-grey-6">{{ entry.kind }}</span>
-      {{ entry.text }}
-    </div>
-  </div>
-  <div v-if="operation.report">
+  <WikiTranscript :entries="transcript" />
+  <div v-if="operation.report && !expired">
     <div class="text-caption">{{ t('wiki.ingest.report') }}</div>
     <div class="wiki-report">{{ operation.report }}</div>
+  </div>
+  <div
+    v-else-if="isTerminalOperationState(operation.state)"
+    class="text-caption"
+  >
+    {{ t(expired ? 'wiki.ingest.reportExpired' : 'wiki.ingest.noReport') }}
   </div>
   <div v-if="operation.error" class="text-negative">
     {{ operation.error }}
   </div>
 </template>
 <style scoped>
-.wiki-transcript,
 .wiki-report {
   max-height: 220px;
   overflow: auto;

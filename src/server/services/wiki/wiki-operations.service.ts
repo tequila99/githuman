@@ -1,4 +1,7 @@
-import PQueue from 'p-queue'
+import {
+  isTerminalOperationState,
+  isActiveIngest
+} from '../../../shared/wiki/operation-state.ts'
 import { randomUUID } from 'node:crypto'
 import type { ContentBlock } from '@agentclientprotocol/sdk'
 import { Value } from '@sinclair/typebox/value'
@@ -7,6 +10,12 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { EventBus } from '../../event-bus.ts'
 import { canonicalJson } from '../../../shared/utils/canonical-json.ts'
 import { sha256Hex } from '../../utils/hash.ts'
+import { WikiLintRepository } from '../../repositories/wiki-lint.repo.ts'
+import {
+  lintWorkOf,
+  withLintWork,
+  type WikiLintWork
+} from './wiki-lint-work.ts'
 import {
   WikiIngestRepository,
   type WikiOperationRow,
@@ -35,7 +44,8 @@ import {
   routePrompt,
   ingestPrompt,
   queryPrompt,
-  answerIngestPrompt
+  answerIngestPrompt,
+  lintPrompt
 } from './wiki-prompts.ts'
 import { WikiQueryRepository } from '../../repositories/wiki-query.repo.ts'
 import type { BusService } from '../bus.service.ts'
@@ -43,8 +53,10 @@ import { BUS_MAX_BODY_BYTES } from '../../../shared/bus/constants.ts'
 import { DEFAULT_LIBRARIAN_ROLE } from '../../../shared/agent-templates/constants.ts'
 import type {
   AgentLaunch,
+  AgentModelLaunch,
   AgentStartChoice
 } from '../../../shared/agent-templates/types.ts'
+import { NoteExistsError } from '../../errors/notes.ts'
 import { ArtifactToolSchemas } from '../../../shared/artifact-tools/schemas.ts'
 import {
   WIKI_ANSWER_MAX_BYTES,
@@ -52,28 +64,52 @@ import {
   WIKI_CHOICE_WAIT_MS,
   WIKI_IMAGE_MAX_BYTES,
   WIKI_IMAGES_TOTAL_MAX_BYTES,
+  WIKI_INBOX_FOLDER,
   WIKI_INGEST_TIMEOUT_MS,
   WIKI_MAX_IMAGES,
   WIKI_QUERY_OUTBOX_RETRY_MS,
   WIKI_QUERY_TIMEOUT_MS,
   WIKI_REPORT_TTL_MS,
+  WIKI_RESULT_REPORT_MAX,
   WIKI_ROUTE_TIMEOUT_MS,
+  WIKI_SOURCE_TITLE_MAX,
   WIKI_TARGETS_WAIT_MS
 } from '../../../shared/wiki/constants.ts'
 import { noteReferences } from '../../../shared/notes/references.ts'
 import { noteAssetFormat } from '../../../shared/notes/asset-formats.ts'
 import { isSystemSlug, isValidSlug } from '../../../shared/wiki/slug.ts'
 import { parseWikiLinks } from '../../../shared/wiki/links.ts'
+import {
+  WIKI_LINT_MAX_EDITS,
+  WIKI_LINT_REPORT_MAX_BYTES,
+  WIKI_LINT_TIMEOUT_MS
+} from '../../../shared/wiki/constants.ts'
+import {
+  planMerge,
+  WikiMergeError,
+  type WikiMergePage
+} from '../../../shared/wiki/merge.ts'
+import {
+  applyStructuralEdit,
+  WikiStructuralEditError
+} from '../../../shared/wiki/structural-edit.ts'
 import type {
   StartWikiIngestInput,
   WikiAnswer,
   WikiCitation,
+  StartWikiLintInput,
   WikiIngestReceipt,
+  WikiLintEdit,
   WikiOperation,
+  WikiPage,
   WikiOperationTarget,
   WikiSaveAnswerInput,
   WikiSubmitAnswerInput,
   WikiToolCommitInput,
+  WikiToolEditPageInput,
+  WikiToolIngestInput,
+  WikiToolLintFindingsInput,
+  WikiToolMergePagesInput,
   WikiToolPutPageInput,
   WikiToolQueryInput,
   WikiToolReadSourceInput,
@@ -82,10 +118,20 @@ import type {
 import { isRecord } from '../../../shared/utils/guards.ts'
 import { errorMessage } from '../../../shared/utils/error-message.ts'
 
+// Phase of a lint librarian. The tool allow-list of the phase is in assertTool.
+const LINT_PHASE = 'linting'
+// A lint librarian that ends with an unpublished package gets one more turn.
+const LINT_CONTINUE_PROMPT =
+  'Your turn ended before wiki.commit, so the staged edits are not published. Call wiki.commit { operationId, wikiId } now, then wiki.submit_report. Do not stage the same page again.'
+// Default page size of wiki.lint_findings.
+const LINT_FINDINGS_PAGE = 50
 // One transcript keeps only the tail of the librarian history.
 const TRANSCRIPT_LIMIT = 200
 // A finished operation closes its session when the turn ends.
 const PROMPT_TEXT_LIMIT = 200
+// One nudge keeps a normal end_turn from failing an unfinished ingest.
+const INGEST_CONTINUE_PROMPT =
+  'Your turn ended before wiki.commit, so the package is not published. Continue the ingest: finish the prepared pages, call wiki.commit, then wiki.submit_report. Do not repeat work that is already complete.'
 
 interface TranscriptEntry {
   at: string
@@ -96,6 +142,7 @@ interface TranscriptEntry {
 interface StoredResult {
   report: string | null
   imagesSkipped: number
+  lint: WikiLintWork | null
 }
 
 export interface WikiOperationsOptions {
@@ -112,6 +159,12 @@ export interface WikiOperationsOptions {
 export interface WikiRequester {
   sessionId?: string
   deviceId?: string
+}
+
+/** Preset and optional model of a librarian session. */
+interface LibrarianLaunch {
+  presetId: string
+  launch?: AgentModelLaunch
 }
 
 interface StoredAnswer {
@@ -132,14 +185,13 @@ export class WikiOperationsService {
   private readonly templates: AgentTemplateService
   private readonly bus: EventBus
   private readonly ingest: WikiIngestRepository
+  private readonly lint: WikiLintRepository
   private readonly queries: WikiQueryRepository
   private readonly busService: BusService | undefined
   private readonly now: () => Date
   private readonly timers = new Map<string, NodeJS.Timeout>()
   private readonly outboxTimers = new Map<string, NodeJS.Timeout>()
   private readonly purgeTimers = new Map<string, NodeJS.Timeout>()
-  // One target at a time per wiki, across every operation (ADR 0151).
-  private readonly wikiQueues = new Map<string, PQueue>()
   private readonly queuedTargets = new Set<string>()
   private readonly targetDone = new Map<string, () => void>()
   private readonly promptKeys = new Map<string, string>()
@@ -147,6 +199,10 @@ export class WikiOperationsService {
   private readonly imagesSkipped = new Map<string, number>()
   private readonly transcripts = new Map<string, TranscriptEntry[]>()
   private readonly closed = new Set<string>()
+  // A continuation waits for the ready event of the ended turn.
+  private readonly nudgePending = new Set<string>()
+  // Each target gets one continuation at most.
+  private readonly nudged = new Set<string>()
 
   constructor(options: WikiOperationsOptions) {
     this.wiki = options.wiki
@@ -155,6 +211,7 @@ export class WikiOperationsService {
     this.templates = options.templates
     this.bus = options.eventBus
     this.ingest = new WikiIngestRepository(options.db)
+    this.lint = new WikiLintRepository(options.db)
     this.queries = new WikiQueryRepository(options.db)
     this.busService = options.bus
     this.now = options.now ?? (() => new Date())
@@ -162,12 +219,17 @@ export class WikiOperationsService {
 
   /** Stops timers and librarian sessions when the server closes. */
   close(): void {
+    // Release analysis reservations when this coordinator stops.
+    for (const done of this.targetDone.values()) done()
+    this.targetDone.clear()
+    this.queuedTargets.clear()
     for (const id of this.timers.keys()) this.clearTimer(id)
     for (const timer of this.outboxTimers.values()) clearTimeout(timer)
     this.outboxTimers.clear()
     for (const timer of this.purgeTimers.values()) clearTimeout(timer)
     this.purgeTimers.clear()
     for (const operation of this.ingest.operations()) {
+      this.closed.add(operation.id)
       if (operation.sessionId) this.registry.close(operation.sessionId)
     }
   }
@@ -207,16 +269,52 @@ export class WikiOperationsService {
     }
   }
 
+  /** Recover accepted packages before ending operations that lost their session. */
+  async recoverIngest(): Promise<void> {
+    if (!this.ingest.operations().some(isActiveIngest)) return
+    const decided = new Set(
+      this.ingest
+        .pendingIntents()
+        .filter(intent => intent.decision)
+        .map(intent => intent.operationId)
+    )
+    await this.wiki.start()
+    for (const operation of this.ingest.operations()) {
+      if (!isActiveIngest(operation)) continue
+      const targets = this.ingest.targets(operation.id)
+      for (const target of targets) {
+        if (target.state !== 'pending' && target.state !== 'running') continue
+        this.ingest.putTarget({
+          ...target,
+          state: 'cancelled',
+          phase: 'interrupted',
+          updatedAt: this.now().toISOString()
+        })
+      }
+      const recovered = decided.has(operation.id)
+      const complete =
+        recovered &&
+        targets.length > 0 &&
+        targets.every(
+          target => target.state === 'committed' || target.state === 'skipped'
+        )
+      const blocked =
+        recovered &&
+        targets.some(target => target.state === 'recovery_required')
+      this.finish(
+        operation.id,
+        complete ? 'completed' : blocked ? 'failed' : 'interrupted',
+        complete ? undefined : 'The server restarted during the ingest.'
+      )
+    }
+  }
+
   async list(activeOnly = false): Promise<WikiOperation[]> {
     const rows = this.ingest.operations()
     return Promise.all(
       rows
         .filter(row =>
-          activeOnly
-            ? !['completed', 'failed', 'cancelled', 'interrupted'].includes(
-                row.state
-              )
-            : true
+          activeOnly ? !isTerminalOperationState(row.state) : true
         )
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .map(row => this.view(row))
@@ -236,14 +334,11 @@ export class WikiOperationsService {
     return { entries: this.transcripts.get(id) ?? [] }
   }
 
-  /** Starts one ingest. The note is frozen before any session starts. */
+  /** Starts one ingest of a saved note. The note is frozen before any session starts. */
   async start(
     input: StartWikiIngestInput,
-    deviceId?: string
+    requester: WikiRequester = {}
   ): Promise<WikiOperation> {
-    if (!this.notes.identity.catalog.storageId) {
-      throw new WikiInputError('Notes storage is unavailable.')
-    }
     const digest = sha256Hex(
       canonicalJson({
         kind: input.kind,
@@ -253,98 +348,98 @@ export class WikiOperationsService {
         launch: input.launch ?? null
       })
     )
-    const existing = this.ingest.operationByRequest(input.requestId)
-    if (existing) {
-      if (existing.requestDigest !== digest) {
-        throw new WikiConflictError(
-          'This requestId was used with other parameters.'
-        )
-      }
-      return this.view(existing)
-    }
+    const replayed = await this.replay(input.requestId, digest)
+    if (replayed) return replayed
     if (!input.wikiIds?.length && !input.auto) {
       throw new WikiInputError('Set wikiIds or auto=true.')
     }
-    const note = await this.notes.identity.readId(
-      input.note.noteId,
-      input.note.storageId
+    return this.createIngest(
+      input.requestId,
+      digest,
+      input.note,
+      input.wikiIds ?? [],
+      input.launch,
+      requester
     )
-    const sourceStorage = note.storageId ?? input.note.storageId
-    const sourceId = note.id ?? input.note.noteId
-    const wikiIds = input.wikiIds ?? []
-    for (const id of wikiIds) await this.wiki.get(id)
-    const staged = wikiIds.length
-      ? await this.wiki.freezeSource(wikiIds[0], {
-          storageId: sourceStorage,
-          id: sourceId,
-          path: note.path,
-          text: note.text
-        })
-      : await this.wiki.freezeRoutingSource({
-          storageId: sourceStorage,
-          id: sourceId,
-          path: note.path,
-          text: note.text
-        })
-    const at = this.now().toISOString()
-    const operation: WikiOperationRow = {
-      id: randomUUID(),
-      kind: 'ingest',
-      state: 'queued',
-      phase: input.auto ? 'routing' : 'queued',
+  }
+
+  /**
+   * Starts an ingest from a chat with the model of the chat (ADR 0157).
+   * Markdown of the chat becomes a new note first, so the ingest keeps the
+   * provenance of an ordinary note. Without wikiIds the librarian routes.
+   */
+  async startFromChat(
+    input: WikiToolIngestInput,
+    sessionId: string
+  ): Promise<WikiOperation> {
+    if (Boolean(input.note) === Boolean(input.markdown)) {
+      throw new WikiInputError('Set either note or markdown.')
+    }
+    const digest = sha256Hex(
+      canonicalJson({
+        kind: 'chat-ingest',
+        note: input.note ?? null,
+        title: input.title ?? null,
+        markdown: input.markdown ?? null,
+        wikiIds: input.wikiIds ?? null
+      })
+    )
+    const replayed = await this.replay(input.requestId, digest)
+    if (replayed) return replayed
+    const note =
+      input.note ??
+      (await this.inboxNote(
+        input.title ?? '',
+        input.markdown ?? '',
+        input.requestId
+      ))
+    return this.createIngest(
+      input.requestId,
+      digest,
+      note,
+      input.wikiIds ?? [],
+      undefined,
+      { sessionId }
+    )
+  }
+
+  /**
+   * Starts a full lint of one wiki (ADR 0153). The librarian runs in the wiki
+   * queue after any ingest that is already waiting. One lint per wiki at a time.
+   */
+  async startLint(
+    input: StartWikiLintInput,
+    requester: WikiRequester = {}
+  ): Promise<WikiOperation> {
+    await this.wiki.start()
+    const digest = sha256Hex(
+      canonicalJson({
+        kind: 'lint',
+        wikiId: input.wikiId,
+        launch: input.launch ?? null
+      })
+    )
+    const replayed = await this.replay(input.requestId, digest)
+    if (replayed) return replayed
+    await this.wiki.get(input.wikiId)
+    const running = this.ingest
+      .operations()
+      .some(row => isActiveLint(row) && row.wikiIds.includes(input.wikiId))
+    if (running) {
+      throw new WikiConflictError('A lint of this wiki is already running.')
+    }
+    const operation = this.newOperation({
+      kind: 'lint',
+      phase: 'queued',
       requestId: input.requestId,
       requestDigest: digest,
-      wikiIds,
-      question: null,
-      sourceKind: 'note',
-      currentWikiId: null,
-      noteRef: {
-        storageId: sourceStorage,
-        noteId: sourceId,
-        path: note.path
-      },
-      sourceId: staged.id,
-      sourceOriginId: null,
-      sourceFile: staged.file,
-      sourceText: staged.text,
-      sourceHash: staged.hash,
-      sourceNotePath: note.path,
-      presetId: null,
-      launch: null,
-      sessionId: null,
-      requester: deviceId ? { deviceId } : null,
-      routeProposal: null,
-      result: null,
-      answerText: null,
-      answerHash: null,
-      citations: null,
-      error: null,
-      createdAt: at,
-      startedAt: null,
-      finishedAt: null,
-      expiresAt: null
-    }
-    this.ingest.insertOperation(operation)
-    this.ingest.putTargets(
-      wikiIds.map(wikiId => this.target(operation.id, wikiId, 'pending'))
-    )
-    const launch = input.launch
-      ? await this.resolveChoice(input.launch)
-      : await this.defaultLaunch()
-    if (!launch) {
-      this.ingest.updateOperation(operation.id, { state: 'awaiting_choice' })
-      this.arm(operation.id, WIKI_CHOICE_WAIT_MS, () =>
-        this.cancelInternal(operation.id, 'No librarian was chosen in time.')
-      )
-      this.changed(operation.id, 'awaiting_choice')
-      return this.get(operation.id)
-    }
-    this.ingest.updateOperation(operation.id, {
-      presetId: launch.presetId,
-      launch: launch.launch ?? null
+      wikiIds: [input.wikiId],
+      requester: requesterOf(requester)
     })
-    void this.begin(operation.id, deviceId)
-    return this.get(operation.id)
+    this.ingest.insertOperation(operation)
+    this.ingest.putTargets([this.target(operation.id, input.wikiId, 'pending')])
+    this.changed(operation.id, 'queued')
+    return this.launch(operation.id, input.launch, requester)
   }
 
   /**
@@ -365,71 +460,24 @@ export class WikiOperationsService {
         wikiIds: input.wikiIds ?? null
       })
     )
-    const existing = this.ingest.operationByRequest(input.requestId)
-    if (existing) {
-      if (existing.requestDigest !== digest) {
-        throw new WikiConflictError(
-          'This requestId was used with other parameters.'
-        )
-      }
-      return this.get(existing.id)
-    }
-    let wikiIds = input.wikiIds ? [...input.wikiIds] : []
-    if (!input.wikiIds) {
-      wikiIds = (await this.wiki.list()).wikis.map(wiki => wiki.id)
-    }
+    const replayed = await this.replay(input.requestId, digest)
+    if (replayed) return replayed
+    const wikiIds = input.wikiIds
+      ? [...input.wikiIds]
+      : (await this.wiki.list()).wikis.map(wiki => wiki.id)
     if (!wikiIds.length) throw new WikiNoWikisError()
     for (const wikiId of wikiIds) await this.wiki.get(wikiId)
-    const at = this.now().toISOString()
-    const operation: WikiOperationRow = {
-      id: randomUUID(),
+    const operation = this.newOperation({
       kind: 'query',
-      state: 'queued',
       phase: 'querying',
       requestId: input.requestId,
       requestDigest: digest,
       wikiIds,
       question,
-      sourceKind: 'note',
-      currentWikiId: null,
-      noteRef: null,
-      sourceId: null,
-      sourceOriginId: null,
-      sourceFile: null,
-      sourceText: null,
-      sourceHash: null,
-      sourceNotePath: null,
-      presetId: null,
-      launch: null,
-      sessionId: null,
-      requester: requesterOf(requester),
-      routeProposal: null,
-      result: null,
-      answerText: null,
-      answerHash: null,
-      citations: null,
-      error: null,
-      createdAt: at,
-      startedAt: null,
-      finishedAt: null,
-      expiresAt: null
-    }
-    this.ingest.insertOperation(operation)
-    const launch = await this.defaultLaunch()
-    if (!launch) {
-      this.ingest.updateOperation(operation.id, { state: 'awaiting_choice' })
-      this.arm(operation.id, WIKI_CHOICE_WAIT_MS, () =>
-        this.cancelInternal(operation.id, 'No librarian was chosen in time.')
-      )
-      this.changed(operation.id, 'awaiting_choice')
-      return this.get(operation.id)
-    }
-    this.ingest.updateOperation(operation.id, {
-      presetId: launch.presetId,
-      launch: launch.launch ?? null
+      requester: requesterOf(requester)
     })
-    void this.begin(operation.id, requester.deviceId)
-    return this.get(operation.id)
+    this.ingest.insertOperation(operation)
+    return this.launch(operation.id, undefined, requester)
   }
 
   /**
@@ -448,15 +496,8 @@ export class WikiOperationsService {
         wikiIds: input.wikiIds
       })
     )
-    const existing = this.ingest.operationByRequest(input.requestId)
-    if (existing) {
-      if (existing.requestDigest !== digest) {
-        throw new WikiConflictError(
-          'This requestId was used with other parameters.'
-        )
-      }
-      return this.get(existing.id)
-    }
+    const replayed = await this.replay(input.requestId, digest)
+    if (replayed) return replayed
     const source = this.required(id)
     if (source.kind !== 'query') {
       throw new WikiInputError('Only a query answer can be saved.')
@@ -465,71 +506,36 @@ export class WikiOperationsService {
     if (!answer) throw new WikiAnswerExpiredError('The answer expired.')
     for (const wikiId of input.wikiIds) await this.wiki.get(wikiId)
     const at = this.now().toISOString()
-    const answerHash = answer.hash
-    const file = `${at.slice(0, 10)}-answer-${answerHash.slice(0, 12)}.md`
-    const text = answerSourceText(
-      {
-        queryId: source.id,
-        answerHash,
-        question: source.question ?? '',
-        citations: answer.citations
-      },
-      answer.text
-    )
-    const operation: WikiOperationRow = {
-      id: randomUUID(),
+    const operation = this.newOperation({
       kind: 'save_answer',
-      state: 'queued',
       phase: 'ingesting',
       requestId: input.requestId,
       requestDigest: digest,
       wikiIds: [...input.wikiIds],
       question: source.question,
       sourceKind: 'query-answer',
-      currentWikiId: null,
-      noteRef: null,
       sourceId: randomUUID(),
       sourceOriginId: source.id,
-      sourceFile: file,
-      sourceText: text,
-      sourceHash: answerHash,
-      sourceNotePath: null,
-      presetId: null,
-      launch: null,
-      sessionId: null,
-      requester: requesterOf(requester),
-      routeProposal: null,
-      result: null,
-      answerText: null,
-      answerHash: null,
-      citations: null,
-      error: null,
-      createdAt: at,
-      startedAt: null,
-      finishedAt: null,
-      expiresAt: null
-    }
+      sourceFile: `${at.slice(0, 10)}-answer-${answer.hash.slice(0, 12)}.md`,
+      sourceText: answerSourceText(
+        {
+          queryId: source.id,
+          answerHash: answer.hash,
+          question: source.question ?? '',
+          citations: answer.citations
+        },
+        answer.text
+      ),
+      sourceHash: answer.hash,
+      requester: requesterOf(requester)
+    })
     this.ingest.insertOperation(operation)
     this.ingest.putTargets(
       operation.wikiIds.map(wikiId =>
         this.target(operation.id, wikiId, 'pending')
       )
     )
-    const launch = await this.defaultLaunch()
-    if (!launch) {
-      this.ingest.updateOperation(operation.id, { state: 'awaiting_choice' })
-      this.arm(operation.id, WIKI_CHOICE_WAIT_MS, () =>
-        this.cancelInternal(operation.id, 'No librarian was chosen in time.')
-      )
-      this.changed(operation.id, 'awaiting_choice')
-      return this.get(operation.id)
-    }
-    this.ingest.updateOperation(operation.id, {
-      presetId: launch.presetId,
-      launch: launch.launch ?? null
-    })
-    void this.begin(operation.id, requester.deviceId)
-    return this.get(operation.id)
+    return this.launch(operation.id, undefined, requester)
   }
 
   /** Resolves the user's librarian choice. Null cancels the operation. */
@@ -559,6 +565,7 @@ export class WikiOperationsService {
               ? 'ingesting'
               : 'queued'
     })
+    this.changed(id, 'queued')
     this.clearTimer(id)
     void this.begin(id)
     return this.get(id)
@@ -619,6 +626,7 @@ export class WikiOperationsService {
         phase: 'ingesting'
       })
     })
+    this.changed(id, 'queued')
     this.clearTimer(id)
     await this.advance(id)
     return this.get(id)
@@ -633,11 +641,7 @@ export class WikiOperationsService {
   async cancelForWiki(wikiId: string): Promise<void> {
     for (const operation of this.ingest.operations()) {
       if (!operation.wikiIds.includes(wikiId)) continue
-      if (
-        ['completed', 'failed', 'cancelled', 'interrupted'].includes(
-          operation.state
-        )
-      ) {
+      if (isTerminalOperationState(operation.state)) {
         continue
       }
       await this.cancelInternal(operation.id, 'A target wiki was deleted.')
@@ -736,6 +740,274 @@ export class WikiOperationsService {
     return { slug: input.slug, isNew: current === null, baseHash: current }
   }
 
+  /**
+   * Reads structure findings for a lint librarian (ADR 0153). Pages are
+   * ranges and hashes taken under the queue of the wiki, so they match the
+   * edits that follow.
+   */
+  async lintFindings(
+    input: WikiToolLintFindingsInput,
+    sessionId: string
+  ): Promise<unknown> {
+    const operation = this.assertTool(
+      input.operationId,
+      sessionId,
+      'wiki.lint_findings',
+      input
+    )
+    if (operation.kind !== 'lint' || input.wikiId !== operation.currentWikiId) {
+      throw new ForbiddenError('This wiki is not the wiki under lint.')
+    }
+    const all = await this.wiki.lintReport(input.wikiId)
+    const offset = input.offset ?? 0
+    const limit = input.limit ?? LINT_FINDINGS_PAGE
+    const findings = all.slice(offset, offset + limit)
+    return {
+      total: all.length,
+      offset,
+      nextOffset:
+        offset + findings.length < all.length ? offset + findings.length : null,
+      findings
+    }
+  }
+
+  /**
+   * Stages structural edits of one existing page as an ordinary draft, so the
+   * writer keeps its hash checks and recovery. Prose and new pages stay out of
+   * reach: the edit engine changes a link token or appends See Also links.
+   */
+  async editPage(
+    input: WikiToolEditPageInput,
+    sessionId: string
+  ): Promise<unknown> {
+    const operation = this.assertTool(
+      input.operationId,
+      sessionId,
+      'wiki.edit_page',
+      input
+    )
+    if (operation.kind !== 'lint' || input.wikiId !== operation.currentWikiId) {
+      throw new ForbiddenError('This wiki is not the wiki under lint.')
+    }
+    if (this.ingest.draft(input.operationId, input.wikiId, input.slug)) {
+      throw new WikiConflictError(
+        'This page is already edited in this lint. Send all its edits in one call.'
+      )
+    }
+    const page = await this.wiki.page(input.wikiId, input.slug)
+    if (page.system || !page.valid || !page.type) {
+      throw new WikiInputError('Only a valid ordinary page can be edited.')
+    }
+    if (input.baseHash !== page.hash) {
+      throw new WikiConflictError('The page changed. Read it again.')
+    }
+    const existing = await this.wiki.existingSlugs(input.wikiId)
+    // Link edits go from the end so earlier ranges stay valid. See Also goes last.
+    const links = input.edits
+      .filter(edit => edit.kind === 'replace_link')
+      .sort((a, b) => b.start - a.start)
+    const seeAlso = input.edits.filter(edit => edit.kind === 'add_see_also')
+    if (seeAlso.length > 1) {
+      throw new WikiInputError('Send one add_see_also edit per page.')
+    }
+    for (let i = 1; i < links.length; i++) {
+      if (links[i - 1].start < links[i].end) {
+        throw new WikiInputError('Link ranges overlap.')
+      }
+    }
+    const recorded = this.lintEditCount(input.operationId, input.wikiId)
+    if (recorded + input.edits.length > WIKI_LINT_MAX_EDITS) {
+      throw new WikiInputError(
+        `A lint records at most ${WIKI_LINT_MAX_EDITS} edits. Commit this package and run another lint.`
+      )
+    }
+    let body = page.body
+    const edits: WikiLintEdit[] = []
+    try {
+      for (const edit of [...links, ...seeAlso]) {
+        body = applyStructuralEdit(body, edit, input.slug, existing)
+        edits.push(
+          edit.kind === 'replace_link'
+            ? {
+                kind: 'link_replaced',
+                slug: input.slug,
+                detail: `${edit.expected} -> ${edit.replacement}`
+              }
+            : {
+                kind: 'see_also_added',
+                slug: input.slug,
+                detail: edit.targets.join(', ')
+              }
+        )
+      }
+    } catch (error) {
+      if (error instanceof WikiStructuralEditError) {
+        throw new WikiInputError(error.message)
+      }
+      throw error
+    }
+    this.ingest.putDraft({
+      operationId: input.operationId,
+      wikiId: input.wikiId,
+      slug: input.slug,
+      baseHash: page.hash,
+      isNew: false,
+      payload: {
+        title: page.title,
+        type: page.type,
+        tags: page.tags,
+        sources: page.sources.map(source => source.ref),
+        body,
+        lint: { edits }
+      }
+    })
+    this.record(input.operationId, 'edit', input.slug)
+    return { slug: input.slug, edits: input.edits.length, baseHash: page.hash }
+  }
+
+  /**
+   * Stages one merge of small pages (ADR 0153). Nothing is deleted now: the
+   * target gets the merged text and each moved page gets a removal marker.
+   * The package keeps one merge. Only pages that the check flagged as merge
+   * candidates may move, and the planner refuses a lossy merge.
+   */
+  async mergePages(
+    input: WikiToolMergePagesInput,
+    sessionId: string
+  ): Promise<unknown> {
+    const operation = this.assertTool(
+      input.operationId,
+      sessionId,
+      'wiki.merge_pages',
+      input
+    )
+    if (operation.kind !== 'lint' || input.wikiId !== operation.currentWikiId) {
+      throw new ForbiddenError('This wiki is not the wiki under lint.')
+    }
+    const drafts = this.ingest.drafts(input.operationId, input.wikiId)
+    if (drafts.some(draft => draft.payload.lint?.merge)) {
+      throw new WikiConflictError('This lint already stages a merge.')
+    }
+    const slugs = [input.target.slug, ...input.from.map(item => item.slug)]
+    if (drafts.some(draft => slugs.includes(draft.slug))) {
+      throw new WikiConflictError(
+        'A page of the merge is already edited in this lint.'
+      )
+    }
+    const report = await this.wiki.lintReport(input.wikiId)
+    const candidates = new Set(
+      report
+        .filter(item => item.code === 'merge_candidate' && item.slug)
+        .map(item => item.slug)
+    )
+    for (const item of input.from) {
+      if (!candidates.has(item.slug)) {
+        throw new WikiInputError(
+          `The page ${item.slug} is not a merge candidate of the structure check.`
+        )
+      }
+    }
+    const read = async (slug: string, baseHash: string) => {
+      const page = await this.wiki.page(input.wikiId, slug)
+      if (page.system || !page.valid || !page.type) {
+        throw new WikiInputError(`${slug} is not a valid ordinary page.`)
+      }
+      if (page.hash !== baseHash) {
+        throw new WikiConflictError(`The page ${slug} changed. Read it again.`)
+      }
+      return page
+    }
+    const target = await read(input.target.slug, input.target.baseHash)
+    const from: WikiPage[] = []
+    for (const item of input.from) {
+      from.push(await read(item.slug, item.baseHash))
+    }
+    // Drafts of other pages count: their edited body is what the merge sees.
+    const draftBodies = new Map(
+      drafts.map(draft => [draft.slug, draft.payload.body])
+    )
+    const others: { slug: string; body: string }[] = []
+    let cursor: string | undefined
+    do {
+      const listed = await this.wiki.pages(input.wikiId, undefined, cursor)
+      for (const row of listed.pages) {
+        if (row.system || !row.valid || slugs.includes(row.slug)) continue
+        const body =
+          draftBodies.get(row.slug) ??
+          (await this.wiki.page(input.wikiId, row.slug)).body
+        others.push({ slug: row.slug, body })
+      }
+      cursor = listed.nextCursor ?? undefined
+    } while (cursor)
+    let plan
+    try {
+      plan = planMerge({
+        target: toMergePage(target),
+        from: from.map(toMergePage),
+        others
+      })
+    } catch (error) {
+      if (error instanceof WikiMergeError) {
+        throw new WikiInputError(error.message)
+      }
+      throw error
+    }
+    const recorded = this.lintEditCount(input.operationId, input.wikiId)
+    if (recorded + 1 + plan.rewrites.size > WIKI_LINT_MAX_EDITS) {
+      throw new WikiInputError(
+        `A lint records at most ${WIKI_LINT_MAX_EDITS} edits. Merge in a later lint.`
+      )
+    }
+    this.ingest.transaction(() => {
+      this.ingest.putDraft({
+        operationId: input.operationId,
+        wikiId: input.wikiId,
+        slug: target.slug,
+        baseHash: target.hash,
+        isNew: false,
+        payload: {
+          ...plan.merged,
+          lint: {
+            merge: { from: from.map(page => page.slug) },
+            edits: [
+              {
+                kind: 'pages_merged',
+                slug: target.slug,
+                detail: `Merged ${from.map(page => page.slug).join(', ')}.`
+              }
+            ]
+          }
+        }
+      })
+      for (const page of from) {
+        this.ingest.putDraft({
+          operationId: input.operationId,
+          wikiId: input.wikiId,
+          slug: page.slug,
+          baseHash: page.hash,
+          isNew: false,
+          payload: {
+            ...toMergePage(page),
+            lint: { edits: [], mergedInto: target.slug }
+          }
+        })
+      }
+    })
+    this.record(input.operationId, 'merge', target.slug)
+    return {
+      into: target.slug,
+      from: from.map(page => page.slug),
+      rewrittenLinks: plan.rewrittenLinks,
+      pagesRewritten: [...plan.rewrites.keys()]
+    }
+  }
+
+  private lintEditCount(operationId: string, wikiId: string): number {
+    return this.ingest
+      .drafts(operationId, wikiId)
+      .reduce((sum, draft) => sum + (draft.payload.lint?.edits.length ?? 0), 0)
+  }
+
   async commit(
     input: WikiToolCommitInput,
     sessionId: string
@@ -744,6 +1016,15 @@ export class WikiOperationsService {
     const operation = this.required(input.operationId)
     if (input.wikiId !== operation.currentWikiId) {
       throw new ForbiddenError('This wiki is not the current ingest target.')
+    }
+    if (operation.kind === 'lint') {
+      const lintReceipt = await this.wiki.publishLint(
+        input.operationId,
+        input.wikiId
+      )
+      this.record(operation.id, 'commit', input.wikiId)
+      await this.afterLintPublish(operation.id, input.wikiId)
+      return lintReceipt
     }
     const receipt = await this.wiki.publish(input.operationId, input.wikiId)
     this.committed(operation.id, input.wikiId, receipt)
@@ -758,8 +1039,12 @@ export class WikiOperationsService {
     this.assertTool(input.operationId, sessionId, 'wiki.submit_report', input)
     const result = this.result(this.required(input.operationId))
     this.ingest.updateOperation(input.operationId, {
-      result: { ...result, report: input.report }
+      result: this.storedJson({ ...result, report: input.report })
     })
+    // A lint report gets its model part as soon as the model sends it.
+    if (this.required(input.operationId).kind === 'lint') {
+      this.storeLintReport(input.operationId)
+    }
     this.record(input.operationId, 'report', input.report.slice(0, 200))
     this.changed(input.operationId, 'running')
     return { operationId: input.operationId, stored: true }
@@ -882,14 +1167,184 @@ export class WikiOperationsService {
 
   // Lifecycle
 
+  // Lint lifecycle (ADR 0153)
+
+  /** Fixes the level 1 baseline and the manifest under the queue of the wiki. */
+  private async freezeLint(id: string, wikiId: string): Promise<void> {
+    const pre = await this.wiki.lintReport(wikiId)
+    const evaluatedManifest = await this.wiki.manifest(wikiId)
+    const operation = this.required(id)
+    this.ingest.updateOperation(id, {
+      result: withLintWork(operation.result, {
+        analysisStartedAt: this.now().toISOString(),
+        evaluatedManifest,
+        preFindings: pre.map(
+          ({ baseHash: _hash, ranges: _ranges, ...finding }) => finding
+        )
+      })
+    })
+  }
+
+  /**
+   * The turn of a lint librarian ended. A published or empty package ends the
+   * operation. A staged package gets one reminder, then the lint fails.
+   */
+  private lintStopped(
+    operation: WikiOperationRow,
+    reason: string | undefined,
+    stopReason: string | undefined
+  ): void {
+    const id = operation.id
+    const wikiId = operation.currentWikiId
+    const target = wikiId ? this.ingest.target(id, wikiId) : undefined
+    if (target?.state === 'committed' || target?.state === 'skipped') {
+      void this.advance(id)
+      return
+    }
+    const staged = wikiId ? this.ingest.drafts(id, wikiId).length : 0
+    if (reason === undefined && staged === 0 && wikiId) {
+      // Nothing to publish is a valid lint: record it and finish.
+      void this.wiki
+        .publishLint(id, wikiId)
+        .then(() => this.afterLintPublish(id, wikiId))
+        .then(() => this.advance(id))
+        .catch(error => this.failInternal(id, errorMessage(error)))
+      return
+    }
+    const key = this.nudgeKey(operation)
+    if (
+      reason === undefined &&
+      stopReason === 'end_turn' &&
+      key !== null &&
+      !this.nudged.has(key)
+    ) {
+      this.nudged.add(key)
+      this.nudgePending.add(id)
+      return
+    }
+    void this.advance(id)
+  }
+
+  /** Runs the final level 1 check and stores the permanent report. */
+  private async afterLintPublish(id: string, wikiId: string): Promise<void> {
+    const operation = this.required(id)
+    const work = lintWorkOf(operation.result)
+    if (!work?.receipt) return
+    const check = await this.wiki.check(wikiId)
+    const finalManifest = await this.wiki.manifest(wikiId)
+    this.ingest.updateOperation(id, {
+      result: withLintWork(operation.result, {
+        ...work,
+        post: check.findings,
+        finalManifest
+      })
+    })
+    this.storeLintReport(id, check.fixedPages, check.indexRebuilt)
+    this.changed(id, 'running')
+  }
+
+  /**
+   * Writes the last report of the wiki from the stored work. Calls repeat, for
+   * the commit, the model report and the end, and each call gives one report.
+   */
+  private storeLintReport(
+    id: string,
+    fixedPages: string[] = [],
+    indexRebuilt = false
+  ): void {
+    const operation = this.ingest.operation(id)
+    const work = lintWorkOf(operation?.result)
+    const wikiId = operation?.wikiIds[0]
+    if (!operation || !work?.receipt || !wikiId) return
+    const previous = this.lint.report(wikiId)
+    const sameRun = previous?.operationId === id
+    const post = work.post ?? work.preFindings
+    const receipt = work.receipt
+    const committed =
+      receipt.pagesUpdated.length > 0 || receipt.pagesDeleted.length > 0
+    const edits: WikiLintEdit[] = sameRun
+      ? (previous?.edits ?? [])
+      : [
+          ...receipt.edits,
+          ...fixedPages.map(slug => ({
+            kind: 'title_restored' as const,
+            slug,
+            detail: 'The title was restored from the first heading.'
+          })),
+          ...(indexRebuilt
+            ? [
+                {
+                  kind: 'index_rebuilt' as const,
+                  slug: 'index',
+                  detail: 'The index was rebuilt.'
+                }
+              ]
+            : [])
+        ]
+    const text = this.result(operation).report
+    this.lint.putReport({
+      wikiId,
+      kind: 'semantic',
+      operationId: id,
+      analysisStartedAt: work.analysisStartedAt,
+      createdAt: this.now().toISOString(),
+      evaluatedManifest: work.evaluatedManifest,
+      committedManifest: committed
+        ? (work.finalManifest ?? receipt.manifest)
+        : null,
+      preFindings: work.preFindings,
+      postFindings: post,
+      edits,
+      semanticStatus: text ? 'complete' : 'incomplete',
+      semanticText: text ? text.slice(0, WIKI_LINT_REPORT_MAX_BYTES) : null
+    })
+  }
+
+  /** A restart ends every lint. A package that was published first is kept. */
+  async recoverLint(): Promise<void> {
+    if (!this.ingest.operations().some(isActiveLint)) return
+    await this.wiki.start()
+    for (const operation of this.ingest.operations()) {
+      if (!isActiveLint(operation)) continue
+      const wikiId = operation.wikiIds[0]
+      const work = lintWorkOf(operation.result)
+      const target = wikiId
+        ? this.ingest.target(operation.id, wikiId)
+        : undefined
+      if (wikiId && work?.receipt && target?.state === 'committed') {
+        try {
+          await this.afterLintPublish(operation.id, wikiId)
+        } catch {
+          // The server report stays from the commit; the final check can fail.
+        }
+        this.finish(operation.id, 'completed')
+      } else if (target?.state === 'recovery_required') {
+        this.finish(
+          operation.id,
+          'failed',
+          target.error ?? 'The wiki needs repair after the lint.'
+        )
+      } else {
+        this.finish(
+          operation.id,
+          'interrupted',
+          'The server restarted during the lint.'
+        )
+      }
+    }
+  }
+
   private async begin(id: string, deviceId?: string): Promise<void> {
     const operation = this.required(id)
     try {
+      const startingSession =
+        operation.phase === 'routing' || operation.kind === 'query'
       this.ingest.updateOperation(id, {
-        state: 'running',
+        state: startingSession ? 'running' : 'queued',
         startedAt: operation.startedAt ?? this.now().toISOString(),
         error: null
       })
+      if (startingSession) this.changed(id, 'running')
       if (operation.phase === 'routing') {
         this.startSession(operation, deviceId)
         this.arm(id, WIKI_ROUTE_TIMEOUT_MS, () =>
@@ -925,7 +1380,7 @@ export class WikiOperationsService {
     const active = this.registry.create(
       presetId,
       null,
-      'Wiki ingest',
+      operation.kind === 'lint' ? 'Wiki lint' : 'Wiki ingest',
       deviceId,
       policy,
       'wiki',
@@ -943,12 +1398,14 @@ export class WikiOperationsService {
       } else if (event.type === 'message') {
         this.record(operation.id, event.role, event.text)
       } else if (event.type === 'status') {
-        if (event.status === 'ready') this.flush(operation.id)
+        if (event.status === 'ready') {
+          if (!this.flushNudge(operation.id)) this.flush(operation.id)
+        }
         if (event.status === 'closed' && !this.closed.has(operation.id)) {
           this.stopped(operation.id, event.error)
         }
       } else if (event.type === 'stop') {
-        this.stopped(operation.id, undefined)
+        this.stopped(operation.id, undefined, event.stopReason)
       } else if (event.type === 'error') {
         this.stopped(operation.id, event.message)
       }
@@ -988,13 +1445,15 @@ export class WikiOperationsService {
           .get(operation.currentWikiId)
           .then(item => {
             const prompt =
-              operation.kind === 'save_answer'
-                ? answerIngestPrompt(
-                    operation,
-                    item,
-                    operation.sourceFile ?? ''
-                  )
-                : ingestPrompt(operation, item, operation.sourceFile ?? '')
+              operation.kind === 'lint'
+                ? lintPrompt(operation, item)
+                : operation.kind === 'save_answer'
+                  ? answerIngestPrompt(
+                      operation,
+                      item,
+                      operation.sourceFile ?? ''
+                    )
+                  : ingestPrompt(operation, item, operation.sourceFile ?? '')
             this.send(operation, session, prompt)
             return undefined
           })
@@ -1144,32 +1603,52 @@ export class WikiOperationsService {
     const key = `${operationId}:${wikiId}`
     if (this.queuedTargets.has(key)) return
     this.queuedTargets.add(key)
-    let queue = this.wikiQueues.get(wikiId)
-    if (!queue) {
-      queue = new PQueue({ concurrency: 1 })
-      this.wikiQueues.set(wikiId, queue)
-    }
-    void queue.add(async () => {
+    void this.wiki.scheduleOperation(wikiId, async () => {
       const operation = this.ingest.operation(operationId)
       const target = this.ingest.target(operationId, wikiId)
-      if (!operation || !target || target.state !== 'pending') {
+      if (
+        !operation ||
+        this.closed.has(operationId) ||
+        isTerminalOperationState(operation.state) ||
+        !target ||
+        target.state !== 'pending'
+      ) {
         this.queuedTargets.delete(key)
         return
+      }
+      const lint = operation.kind === 'lint'
+      const phase = lint ? LINT_PHASE : 'ingesting'
+      if (lint) {
+        // The baseline is fixed under the queue, before the librarian reads it.
+        try {
+          await this.freezeLint(operationId, wikiId)
+        } catch (error) {
+          this.queuedTargets.delete(key)
+          this.failInternal(operationId, errorMessage(error))
+          return
+        }
       }
       this.ingest.putTarget({
         ...target,
         state: 'running',
-        phase: 'ingesting',
+        phase,
         updatedAt: this.now().toISOString()
       })
       this.ingest.updateOperation(operationId, {
         state: 'running',
-        phase: 'ingesting',
+        phase,
         currentWikiId: wikiId
       })
       this.promptKeys.delete(operationId)
-      this.arm(operationId, WIKI_INGEST_TIMEOUT_MS, () =>
-        this.failTargetInternal(operationId, wikiId, 'Ingest timed out.')
+      this.arm(
+        operationId,
+        lint ? WIKI_LINT_TIMEOUT_MS : WIKI_INGEST_TIMEOUT_MS,
+        () =>
+          this.failTargetInternal(
+            operationId,
+            wikiId,
+            lint ? 'Lint timed out.' : 'Ingest timed out.'
+          )
       )
       this.changed(operationId, 'running')
       if (!operation.sessionId || !this.registry.get(operation.sessionId)) {
@@ -1190,7 +1669,11 @@ export class WikiOperationsService {
     this.targetDone.delete(key)
   }
 
-  private stopped(id: string, reason: string | undefined): void {
+  private stopped(
+    id: string,
+    reason: string | undefined,
+    stopReason?: string
+  ): void {
     const operation = this.ingest.operation(id)
     if (!operation || this.closed.has(id)) return
     if (operation.state === 'awaiting_targets') {
@@ -1207,11 +1690,71 @@ export class WikiOperationsService {
       )
       return
     }
+    if (operation.kind === 'lint') {
+      this.lintStopped(operation, reason, stopReason)
+      return
+    }
     if (operation.phase !== 'ingesting') {
       this.failInternal(id, reason ?? 'The librarian stopped during routing.')
       return
     }
+    const key = this.nudgeKey(operation)
+    if (
+      reason === undefined &&
+      stopReason === 'end_turn' &&
+      key !== null &&
+      !this.nudged.has(key)
+    ) {
+      this.nudged.add(key)
+      this.nudgePending.add(id)
+      return
+    }
     void this.advance(id)
+  }
+
+  /** Returns true when the ready event belongs to a pending continuation. */
+  private flushNudge(id: string): boolean {
+    if (!this.nudgePending.delete(id)) return false
+    const operation = this.ingest.operation(id)
+    const session = operation?.sessionId
+      ? this.registry.get(operation.sessionId)
+      : undefined
+    if (
+      !operation ||
+      operation.state !== 'running' ||
+      !session ||
+      session.status !== 'ready'
+    ) {
+      void this.advance(id)
+      return true
+    }
+    try {
+      this.send(
+        operation,
+        session,
+        operation.kind === 'lint'
+          ? LINT_CONTINUE_PROMPT
+          : INGEST_CONTINUE_PROMPT
+      )
+    } catch (error) {
+      this.failInternal(id, errorMessage(error))
+    }
+    return true
+  }
+
+  /** The current target key, or null when a continuation makes no sense. */
+  private nudgeKey(operation: WikiOperationRow): string | null {
+    if (
+      (operation.kind !== 'ingest' &&
+        operation.kind !== 'save_answer' &&
+        operation.kind !== 'lint') ||
+      !operation.currentWikiId
+    ) {
+      return null
+    }
+    const target = this.ingest.target(operation.id, operation.currentWikiId)
+    if (target?.state !== 'running') return null
+    return `${operation.id}:${operation.currentWikiId}`
   }
 
   private committed(
@@ -1220,7 +1763,7 @@ export class WikiOperationsService {
     receipt: WikiIngestReceipt
   ): void {
     this.putReceipt(id, wikiId, receipt)
-    this.changed(id, 'running')
+    if (this.required(id).state === 'running') this.changed(id, 'running')
   }
 
   private putReceipt(
@@ -1240,12 +1783,17 @@ export class WikiOperationsService {
       updatedAt: this.now().toISOString()
     })
     this.settleTarget(id, wikiId)
-    void this.advance(id)
+    // Let the active turn submit its report and final usage before closing it.
+    const operation = this.required(id)
+    const session = operation.sessionId
+      ? this.registry.get(operation.sessionId)
+      : undefined
+    if (session?.status !== 'busy') void this.advance(id)
   }
 
   private failTargetInternal(id: string, wikiId: string, reason: string): void {
     const target = this.ingest.target(id, wikiId)
-    if (target) {
+    if (target && (target.state === 'pending' || target.state === 'running')) {
       this.ingest.putTarget({
         ...target,
         state: 'failed',
@@ -1271,10 +1819,22 @@ export class WikiOperationsService {
   private async cancelInternal(id: string, reason: string): Promise<void> {
     const operation = this.ingest.operation(id)
     if (!operation) throw new WikiOperationNotFoundError('Operation not found.')
+    if (isTerminalOperationState(operation.state)) {
+      return
+    }
+    // A published package still needs its active turn's report and usage.
     if (
-      ['completed', 'failed', 'cancelled', 'interrupted'].includes(
-        operation.state
-      )
+      operation.currentWikiId &&
+      this.ingest.target(id, operation.currentWikiId)?.state === 'committed' &&
+      operation.sessionId &&
+      this.registry.get(operation.sessionId)?.status === 'busy'
+    ) {
+      return
+    }
+    if (
+      this.ingest
+        .pendingIntents()
+        .some(intent => intent.operationId === id && intent.decision)
     ) {
       return
     }
@@ -1289,6 +1849,10 @@ export class WikiOperationsService {
   ): void {
     const operation = this.ingest.operation(id)
     if (!operation) return
+    this.nudgePending.delete(id)
+    for (const key of this.nudged) {
+      if (key.startsWith(`${id}:`)) this.nudged.delete(key)
+    }
     const now = this.now()
     const at = now.toISOString()
     const targets = this.ingest.targets(id)
@@ -1297,17 +1861,32 @@ export class WikiOperationsService {
     ).length
     const finalState = state === 'failed' && committed > 0 ? 'completed' : state
     const result = this.result(operation)
-    this.ingest.updateOperation(id, {
-      state: finalState,
-      phase: finalState,
-      currentWikiId: null,
-      result: {
-        ...result,
-        imagesSkipped: this.imagesSkipped.get(id) ?? result.imagesSkipped
-      },
-      finishedAt: at,
-      expiresAt: new Date(now.getTime() + WIKI_REPORT_TTL_MS).toISOString(),
-      ...(reason ? { error: reason } : {})
+    this.ingest.transaction(() => {
+      this.ingest.updateOperation(id, {
+        state: finalState,
+        phase: finalState,
+        currentWikiId: null,
+        result: this.storedJson({
+          ...result,
+          imagesSkipped: this.imagesSkipped.get(id) ?? result.imagesSkipped
+        }),
+        finishedAt: at,
+        expiresAt: new Date(now.getTime() + WIKI_REPORT_TTL_MS).toISOString(),
+        ...(reason ? { error: reason } : {})
+      })
+      for (const target of targets) {
+        if (target.state === 'pending' || target.state === 'running') {
+          this.ingest.putTarget({
+            ...target,
+            state: 'cancelled',
+            phase: finalState,
+            updatedAt: at
+          })
+        }
+      }
+      if (operation.kind === 'lint' && finalState === 'completed') {
+        this.storeLintReport(id)
+      }
     })
     this.clearTimer(id)
     this.closed.add(id)
@@ -1316,6 +1895,8 @@ export class WikiOperationsService {
     this.changed(id, finalState)
     if (operation.kind === 'query') {
       this.queueQueryResult(operation, finalState, reason)
+    } else {
+      this.queueOperationResult(id)
     }
   }
 
@@ -1356,18 +1937,30 @@ export class WikiOperationsService {
               'wiki.read_snapshot',
               'wiki.submit_answer'
             ]
-          : phase === 'ingesting'
+          : phase === LINT_PHASE
             ? [
                 'wiki.list',
                 'wiki.search',
                 'wiki.get_page',
                 'wiki.read_snapshot',
-                'wiki.read_source',
-                'wiki.put_page',
+                'wiki.lint_findings',
+                'wiki.edit_page',
+                'wiki.merge_pages',
                 'wiki.commit',
                 'wiki.submit_report'
               ]
-            : []
+            : phase === 'ingesting'
+              ? [
+                  'wiki.list',
+                  'wiki.search',
+                  'wiki.get_page',
+                  'wiki.read_snapshot',
+                  'wiki.read_source',
+                  'wiki.put_page',
+                  'wiki.commit',
+                  'wiki.submit_report'
+                ]
+              : []
     if (!allowed.includes(tool)) {
       throw new ForbiddenError(`${tool} is not available in phase ${phase}.`)
     }
@@ -1397,14 +1990,19 @@ export class WikiOperationsService {
     }
     if (
       isRecord(input) &&
-      ['wiki.put_page', 'wiki.commit', 'wiki.submit_report'].includes(tool)
+      [
+        'wiki.put_page',
+        'wiki.edit_page',
+        'wiki.merge_pages',
+        'wiki.commit'
+      ].includes(tool)
     ) {
       const current = operation.currentWikiId
       if (!current || input.wikiId !== current) {
         throw new ForbiddenError('This wiki is not the current ingest target.')
       }
       const target = this.ingest.target(operationId, current)
-      if (tool !== 'wiki.submit_report' && target?.state !== 'running') {
+      if (target?.state !== 'running') {
         throw new ForbiddenError('The current target is not accepting writes.')
       }
     }
@@ -1671,16 +2269,51 @@ export class WikiOperationsService {
     state: string,
     reason?: string
   ): void {
+    this.queueResult(
+      operation,
+      JSON.stringify({
+        type: 'wiki-query-result',
+        operationId: operation.id,
+        state,
+        question: operation.question,
+        error: reason ?? operation.error
+      })
+    )
+  }
+
+  /** Tells the requesting chat how its ingest or lint ended (ADR 0157). */
+  private queueOperationResult(id: string): void {
+    const operation = this.ingest.operation(id)
+    if (!operation) return
+    const report = this.result(operation).report
+    this.queueResult(
+      operation,
+      JSON.stringify({
+        type: 'wiki-operation-result',
+        operationId: operation.id,
+        kind: operation.kind,
+        state: operation.state,
+        note: operation.noteRef?.path ?? null,
+        targets: this.ingest.targets(id).map(target => ({
+          wikiId: target.wikiId,
+          state: target.state,
+          pagesCreated: target.receipt?.pagesCreated ?? [],
+          pagesUpdated: target.receipt?.pagesUpdated ?? [],
+          error: target.error
+        })),
+        report:
+          report &&
+          Array.from(report).slice(0, WIKI_RESULT_REPORT_MAX).join(''),
+        error: operation.error
+      })
+    )
+  }
+
+  /** Stores one durable result for the requesting chat, then sends it. */
+  private queueResult(operation: WikiOperationRow, body: string): void {
     const sessionId = requesterSessionId(operation.requester)
     if (!sessionId) return
     const at = this.now().toISOString()
-    const body = JSON.stringify({
-      type: 'wiki-query-result',
-      operationId: operation.id,
-      state,
-      question: operation.question,
-      error: reason ?? operation.error
-    })
     this.queries.putOutbox({
       operationId: operation.id,
       recipientSessionId: sessionId,
@@ -1698,10 +2331,175 @@ export class WikiOperationsService {
 
   // Helpers
 
-  private async defaultLaunch(): Promise<{
-    presetId: string
-    launch?: AgentLaunch
-  } | null> {
+  /** The operation of a repeated requestId, or null for a new request. */
+  private async replay(
+    requestId: string,
+    digest: string
+  ): Promise<WikiOperation | null> {
+    const existing = this.ingest.operationByRequest(requestId)
+    if (!existing) return null
+    if (existing.requestDigest !== digest) {
+      throw new WikiConflictError(
+        'This requestId was used with other parameters.'
+      )
+    }
+    return this.view(existing)
+  }
+
+  private async createIngest(
+    requestId: string,
+    digest: string,
+    ref: { storageId: string; noteId: string },
+    wikiIds: string[],
+    choice: AgentStartChoice | undefined,
+    requester: WikiRequester
+  ): Promise<WikiOperation> {
+    if (!this.notes.identity.catalog.storageId) {
+      throw new WikiInputError('Notes storage is unavailable.')
+    }
+    const note = await this.notes.identity.readId(ref.noteId, ref.storageId)
+    const frozen = {
+      storageId: note.storageId ?? ref.storageId,
+      id: note.id ?? ref.noteId,
+      path: note.path,
+      text: note.text
+    }
+    for (const id of wikiIds) await this.wiki.get(id)
+    const staged = wikiIds.length
+      ? await this.wiki.freezeSource(wikiIds[0], frozen)
+      : await this.wiki.freezeRoutingSource(frozen)
+    const operation = this.newOperation({
+      kind: 'ingest',
+      phase: wikiIds.length ? 'queued' : 'routing',
+      requestId,
+      requestDigest: digest,
+      wikiIds,
+      noteRef: {
+        storageId: frozen.storageId,
+        noteId: frozen.id,
+        path: note.path
+      },
+      sourceId: staged.id,
+      sourceFile: staged.file,
+      sourceText: staged.text,
+      sourceHash: staged.hash,
+      sourceNotePath: note.path,
+      requester: requesterOf(requester)
+    })
+    this.ingest.insertOperation(operation)
+    this.ingest.putTargets(
+      wikiIds.map(wikiId => this.target(operation.id, wikiId, 'pending'))
+    )
+    this.changed(operation.id, 'queued')
+    return this.launch(operation.id, choice, requester)
+  }
+
+  /** Saves chat Markdown as a new note, the ordinary source of an ingest. */
+  private async inboxNote(
+    title: string,
+    markdown: string,
+    requestId: string
+  ): Promise<{ storageId: string; noteId: string }> {
+    const name = noteName(title)
+    const prefix = `${WIKI_INBOX_FOLDER}/${this.now().toISOString().slice(0, 10)} ${name}`
+    const text = /^#\s/.test(markdown.trimStart())
+      ? markdown
+      : `# ${title.trim() || name}\n\n${markdown}`
+    let note
+    try {
+      note = await this.notes.save(`${prefix}.md`, text)
+    } catch (error) {
+      if (!(error instanceof NoteExistsError)) throw error
+      note = await this.notes.save(
+        `${prefix} ${requestId.slice(0, 8)}.md`,
+        text
+      )
+    }
+    if (!note.id || !note.storageId) {
+      throw new WikiInputError('The note storage gave no note identity.')
+    }
+    return { storageId: note.storageId, noteId: note.id }
+  }
+
+  /** A new operation row. Fields that a kind does not use stay null. */
+  private newOperation(
+    fields: Pick<
+      WikiOperationRow,
+      'kind' | 'phase' | 'requestId' | 'requestDigest' | 'wikiIds'
+    > &
+      Partial<WikiOperationRow>
+  ): WikiOperationRow {
+    return {
+      id: randomUUID(),
+      state: 'queued',
+      question: null,
+      sourceKind: 'note',
+      currentWikiId: null,
+      noteRef: null,
+      sourceId: null,
+      sourceOriginId: null,
+      sourceFile: null,
+      sourceText: null,
+      sourceHash: null,
+      sourceNotePath: null,
+      presetId: null,
+      launch: null,
+      sessionId: null,
+      requester: null,
+      routeProposal: null,
+      result: null,
+      answerText: null,
+      answerHash: null,
+      citations: null,
+      error: null,
+      createdAt: this.now().toISOString(),
+      startedAt: null,
+      finishedAt: null,
+      expiresAt: null,
+      ...fields
+    }
+  }
+
+  /**
+   * Starts the librarian of a new operation. An explicit choice wins, then the
+   * model of the requesting chat, then the librarian template. Without any of
+   * them the operation waits for the user's choice.
+   */
+  private async launch(
+    id: string,
+    choice: AgentStartChoice | undefined,
+    requester: WikiRequester
+  ): Promise<WikiOperation> {
+    const launch = choice
+      ? await this.resolveChoice(choice)
+      : (this.chatLaunch(requester.sessionId) ?? this.defaultLaunch())
+    if (!launch) {
+      this.ingest.updateOperation(id, { state: 'awaiting_choice' })
+      this.arm(id, WIKI_CHOICE_WAIT_MS, () =>
+        this.cancelInternal(id, 'No librarian was chosen in time.')
+      )
+      this.changed(id, 'awaiting_choice')
+      return this.get(id)
+    }
+    this.ingest.updateOperation(id, {
+      presetId: launch.presetId,
+      launch: launch.launch ?? null
+    })
+    void this.begin(id, requester.deviceId)
+    return this.get(id)
+  }
+
+  /** A chat librarian repeats the preset, model and level of the chat (ADR 0157). */
+  private chatLaunch(sessionId: string | undefined): LibrarianLaunch | null {
+    const session = sessionId ? this.registry.get(sessionId) : undefined
+    if (!session) return null
+    return {
+      presetId: session.presetId,
+      launch: session.modelLaunch() ?? undefined
+    }
+  }
+
+  private defaultLaunch(): LibrarianLaunch | null {
     const template = this.templates
       .list()
       .find(item => item.roles.includes(DEFAULT_LIBRARIAN_ROLE))
@@ -1712,10 +2510,9 @@ export class WikiOperationsService {
     }
   }
 
-  private async resolveChoice(choice: AgentStartChoice): Promise<{
-    presetId: string
-    launch?: AgentLaunch
-  }> {
+  private async resolveChoice(
+    choice: AgentStartChoice
+  ): Promise<LibrarianLaunch> {
     if ('presetId' in choice) {
       const preset = this.registry
         .listPresets()
@@ -1725,13 +2522,11 @@ export class WikiOperationsService {
       }
       return { presetId: preset.id }
     }
-    return {
-      presetId: this.templates.resolve(
-        choice.templateId,
-        choice.templateRevision
-      ).presetId,
-      launch: this.templates.resolve(choice.templateId, choice.templateRevision)
-    }
+    const launch = this.templates.resolve(
+      choice.templateId,
+      choice.templateRevision
+    )
+    return { presetId: launch.presetId, launch }
   }
 
   private duplicate(
@@ -1757,9 +2552,16 @@ export class WikiOperationsService {
           imagesSkipped:
             typeof operation.result.imagesSkipped === 'number'
               ? operation.result.imagesSkipped
-              : 0
+              : 0,
+          lint: lintWorkOf(operation.result)
         }
-      : { report: null, imagesSkipped: 0 }
+      : { report: null, imagesSkipped: 0, lint: null }
+  }
+
+  /** Result column value. A lint keeps its work record, other kinds none. */
+  private storedJson(result: StoredResult): Record<string, unknown> {
+    const { lint, ...rest } = result
+    return lint ? withLintWork(rest, lint) : rest
   }
 
   private target(
@@ -1825,7 +2627,7 @@ export class WikiOperationsService {
     const expired =
       row.expiresAt !== null && row.expiresAt <= this.now().toISOString()
     const result = expired
-      ? { report: null, imagesSkipped: 0 }
+      ? { report: null, imagesSkipped: 0, lint: null }
       : this.result(row)
     const storedAnswer = this.answerOf(row)
     // The hash outlives the purged text, so an expired answer stays visible as expired.
@@ -1914,6 +2716,37 @@ export class WikiOperationsService {
   }
 }
 
+/** Planner input of a page that the tool already read and checked. */
+function toMergePage(page: WikiPage): WikiMergePage {
+  return {
+    slug: page.slug,
+    title: page.title,
+    // The caller refuses a page without a type before this call.
+    type: page.type ?? 'concept',
+    tags: page.tags,
+    sources: page.sources.map(source => source.ref),
+    body: page.body
+  }
+}
+
+function isActiveLint(row: WikiOperationRow): boolean {
+  return row.kind === 'lint' && !isTerminalOperationState(row.state)
+}
+
+/** File name of a chat source: no path or link characters, short. */
+function noteName(title: string): string {
+  const name = Array.from(
+    title
+      .replace(/[\\/:*?"<>|#^[\]\p{Cc}]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  )
+    .slice(0, WIKI_SOURCE_TITLE_MAX)
+    .join('')
+    .replace(/[. ]+$/, '')
+  return name || 'Chat source'
+}
+
 function requesterOf(requester: WikiRequester): unknown {
   const value: Record<string, string> = {}
   if (requester.sessionId) value.sessionId = requester.sessionId
@@ -1987,23 +2820,29 @@ function assetId(href: string): string | null {
   return match?.[1] ?? null
 }
 
-function launchOf(row: WikiOperationRow): AgentLaunch | undefined {
+function launchOf(
+  row: WikiOperationRow
+): AgentModelLaunch | AgentLaunch | undefined {
   const value = row.launch
   if (
     !isRecord(value) ||
-    typeof value.templateId !== 'string' ||
-    typeof value.templateRevision !== 'number' ||
     typeof value.presetId !== 'string' ||
     typeof value.modelId !== 'string' ||
     !(value.level === null || typeof value.level === 'string')
   ) {
     return undefined
   }
-  return {
-    templateId: value.templateId,
-    templateRevision: value.templateRevision,
+  const launch = {
     presetId: value.presetId,
     modelId: value.modelId,
     level: value.level
   }
+  return typeof value.templateId === 'string' &&
+    typeof value.templateRevision === 'number'
+    ? {
+        ...launch,
+        templateId: value.templateId,
+        templateRevision: value.templateRevision
+      }
+    : launch
 }

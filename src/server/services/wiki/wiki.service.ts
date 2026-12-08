@@ -42,7 +42,7 @@ import {
 import { isSystemSlug, uniqueSlug } from '../../../shared/wiki/slug.ts'
 import { nameKey } from '../../../shared/utils/name.ts'
 import { parseWikiLinks } from '../../../shared/wiki/links.ts'
-import { parseWikiPage } from '../../../shared/wiki/page.ts'
+import { parseWikiPage, repairWikiTitle } from '../../../shared/wiki/page.ts'
 import { splitNote, noteProperties } from '../../../shared/notes/document.ts'
 import {
   normalizeSearch,
@@ -55,6 +55,8 @@ import type {
   UpdateWikiInput,
   Wiki,
   WikiCheck,
+  WikiLintFinding,
+  WikiLintReceipt,
   WikiFinding,
   WikiList,
   WikiPage,
@@ -69,7 +71,7 @@ import {
   metadataText,
   obsidianAppText
 } from './wiki-content.ts'
-import { projectWikiText } from './wiki-projection.ts'
+import { manifestOf, projectWikiText } from './wiki-projection.ts'
 import { WikiWriter } from './wiki-writer.service.ts'
 import {
   WikiSourcesService,
@@ -161,6 +163,8 @@ export class WikiService {
   private readonly noteExists: (storageId: string, noteId: string) => boolean
   private readonly now: () => Date
   private readonly queues = new Map<string, PQueue>()
+  // Hold a wiki for an entire analysis, including the librarian turn.
+  private readonly operationQueues = new Map<string, PQueue>()
   private readonly deleteObservers = new Set<(id: string) => void>()
   // Create and recovery change the root directory; they run one at a time.
   private readonly catalogQueue = new PQueue({ concurrency: 1 })
@@ -228,6 +232,16 @@ export class WikiService {
     }
     return queue
   }
+  /** Serializes checks and librarian targets without consuming an agent slot. */
+  scheduleOperation<T>(wikiId: string, run: () => Promise<T>): Promise<T> {
+    let queue = this.operationQueues.get(wikiId)
+    if (!queue) {
+      queue = new PQueue({ concurrency: 1 })
+      this.operationQueues.set(wikiId, queue)
+    }
+    return queue.add(run)
+  }
+
   /** Runs one server write of a wiki after the earlier ones. */
   private serialize<T>(wikiId: string, run: () => Promise<T>): Promise<T> {
     if (this.closed) {
@@ -597,6 +611,31 @@ export class WikiService {
     return receipt
   }
 
+  /** Publishes the staged package of a lint under the queue of the wiki. */
+  async publishLint(
+    operationId: string,
+    wikiId: string
+  ): Promise<WikiLintReceipt> {
+    await this.start()
+    const operation = this.ingest.operation(operationId)
+    if (!operation) {
+      throw new WikiOperationNotFoundError('Operation not found.')
+    }
+    const wiki = this.repo.get(wikiId)
+    if (!wiki) throw new WikiNotFoundError('Wiki not found.')
+    if (wiki.state === 'recovery_required') {
+      throw new WikiConflictError(
+        'The wiki has an unresolved publish conflict.'
+      )
+    }
+    if (wiki.state !== 'active') throw new WikiNotFoundError('Wiki not found.')
+    const receipt = await this.serialize(wikiId, () =>
+      this.writer.commitLint(operation, wiki)
+    )
+    this.changed(wikiId)
+    return receipt
+  }
+
   // Projection
 
   /** Cheap file signature of one wiki. The watcher compares it between polls. */
@@ -898,43 +937,121 @@ export class WikiService {
       await this.scan(id)
       const wiki = this.active(id)
       const dir = this.files.dir(wiki.dirSlug)
+      const fixed = await this.repairTitles(id, dir)
+      if (fixed.length) await this.scan(id)
       const pages = this.repo.pages(id)
       const findings = await this.findings(id, dir, pages)
-      const index = indexText(
-        wiki.language,
-        pages
-          .filter(page => page.valid && !page.system && page.type)
-          .map(page => ({
-            slug: page.slug,
-            title: page.title,
-            type: page.type!
-          }))
-      )
+      const index = indexText(wiki.language, pages)
       const current = await this.files.read(join(dir, 'index.md'))
       const rebuilt = !current.ok || current.text !== index
       const at = this.now().toISOString()
-      if (rebuilt) {
-        await this.files.writeAtomic(dir, 'index.md', index)
+      if (rebuilt) await this.files.writeAtomic(dir, 'index.md', index)
+      if (rebuilt || fixed.length) {
         const log = await this.files.read(join(dir, 'log.md'))
         if (log.ok) {
           const separator = log.text.endsWith('\n') ? '\n' : '\n\n'
+          const entries = [
+            ...(rebuilt ? [logEntry(at, 'check', 'index rebuilt')] : []),
+            ...fixed.map(slug => logEntry(at, 'check', `title fixed: ${slug}`))
+          ]
           await this.files.writeAtomic(
             dir,
             'log.md',
-            log.text + separator + logEntry(at, 'check', 'index rebuilt')
+            log.text + separator + entries.join('')
           )
         }
         await this.scan(id)
       }
-      return { findings, rebuilt, checkedAt: at }
+      return { findings, rebuilt, fixed, checkedAt: at }
     })
-    if (result.rebuilt) this.changed(id)
+    if (result.rebuilt || result.fixed.length) this.changed(id)
     return {
       wikiId: id,
       findings: result.findings,
       indexRebuilt: result.rebuilt,
+      fixedPages: result.fixed,
       checkedAt: result.checkedAt
     }
+  }
+  /**
+   * Restores a missing title from the first H1 (ADR 0153 supplement). A page is
+   * skipped when the file changed after the scan, so an outside edit is never lost.
+   */
+  private async repairTitles(id: string, dir: string): Promise<string[]> {
+    const fixed: string[] = []
+    for (const page of this.repo.pages(id)) {
+      if (page.system || page.valid || page.errors.length !== 1) continue
+      const file = join(dir, `${page.slug}.md`)
+      const read = await this.files.read(file)
+      if (!read.ok || sha256Hex(read.text) !== page.hash) continue
+      const repaired = repairWikiTitle(read.text)
+      if (repaired === null) continue
+      await this.files.writeAtomic(dir, `${page.slug}.md`, repaired)
+      fixed.push(page.slug)
+    }
+    return fixed
+  }
+  /**
+   * Findings for a lint librarian: the level 1 report with page hashes and the
+   * exact ranges of broken links. The queue of the wiki keeps it consistent.
+   */
+  async lintReport(id: string): Promise<WikiLintFinding[]> {
+    await this.start()
+    this.active(id)
+    return this.serialize(id, async () => {
+      await this.scan(id)
+      const wiki = this.active(id)
+      const dir = this.files.dir(wiki.dirSlug)
+      const pages = this.repo.pages(id)
+      const hashes = new Map(pages.map(page => [page.slug, page.hash]))
+      const result: WikiLintFinding[] = []
+      for (const item of await this.findings(id, dir, pages)) {
+        const ranges: WikiLintFinding['ranges'] = []
+        if (item.code === 'broken_link' && item.slug && item.target) {
+          const read = await this.files.read(join(dir, `${item.slug}.md`))
+          if (read.ok) {
+            const body = parseWikiPage(read.text, true).body
+            for (const link of parseWikiLinks(body)) {
+              if (link.target !== item.target) continue
+              ranges.push({
+                start: link.start,
+                end: link.end,
+                text: body.slice(link.start, link.end)
+              })
+            }
+          }
+        }
+        result.push({
+          ...item,
+          baseHash: item.slug ? (hashes.get(item.slug) ?? null) : null,
+          ranges
+        })
+      }
+      return result
+    })
+  }
+  /**
+   * Hash of every ordinary page file. It changes when a page changes, and the
+   * rebuilt index and log do not change it. A report is stale when it differs.
+   */
+  async manifest(id: string): Promise<string> {
+    await this.start()
+    this.active(id)
+    return this.serialize(id, async () => {
+      await this.scan(id)
+      return manifestOf(this.repo.pages(id))
+    })
+  }
+  /** Slugs of valid ordinary pages. A structural edit may link only to them. */
+  async existingSlugs(id: string): Promise<Set<string>> {
+    await this.start()
+    this.active(id)
+    return new Set(
+      this.repo
+        .pages(id)
+        .filter(page => page.valid && !page.system)
+        .map(page => page.slug)
+    )
   }
   private async findings(
     id: string,

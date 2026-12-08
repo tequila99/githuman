@@ -230,6 +230,8 @@ export class WikiRepository {
   remove(id: string): void {
     this.transaction(() => {
       this.clearProjection(id)
+      this.statement('DELETE FROM wiki_lint_reports WHERE wiki_id=?').run(id)
+      this.statement('DELETE FROM wiki_checks WHERE wiki_id=?').run(id)
       this.statement('DELETE FROM wiki_catalog WHERE id=?').run(id)
     })
   }

@@ -20,9 +20,10 @@ test('a wiki is created, shows external pages with links and search, and is dele
   await browser.getByRole('button', { name: 'New wiki' }).first().click()
   const create = browser.getByRole('dialog')
   await create.getByLabel('Name').fill('E2E Wiki')
-  await create.getByLabel('English').check()
+  await create.getByLabel('Language', { exact: true }).click()
+  await browser.getByRole('option', { name: 'English', exact: true }).click()
   await create.getByRole('button', { name: 'Create' }).click()
-  await expect(browser.getByRole('heading', { name: 'Index' })).toBeVisible()
+  await expect(browser.locator('.wiki-folder__path')).toHaveText('E2E Wiki')
 
   // External pages appear through the watcher, like a page saved by Obsidian.
   const dir = join(fixture.wikiRoot, 'e2e-wiki')
@@ -41,10 +42,13 @@ test('a wiki is created, shows external pages with links and search, and is dele
     page('Topic', 'concept', ['source-a'], 'A searchable zebra.')
   )
   await expect(
-    browser.getByRole('button', { name: 'Topic', exact: true })
+    browser.locator('.wiki-tree__label').getByText('Topic', { exact: true })
   ).toBeVisible({ timeout: 15_000 })
 
-  await browser.getByRole('button', { name: 'Source A', exact: true }).click()
+  await browser
+    .locator('.wiki-tree__label')
+    .getByText('Source A', { exact: true })
+    .click()
   await expect(browser.getByRole('heading', { name: 'Source A' })).toBeVisible()
   await expect(
     browser.locator('a.wiki-link--broken', { hasText: 'nowhere' })
@@ -57,18 +61,23 @@ test('a wiki is created, shows external pages with links and search, and is dele
   await expect(browser.getByText('A searchable zebra.')).toBeVisible()
   await browser.getByPlaceholder('Search pages').fill('')
 
+  await browser
+    .locator('.wiki-tree__label')
+    .getByText('E2E Wiki', { exact: true })
+    .click()
   await browser.getByRole('button', { name: 'Check structure' }).click()
   const check = browser.getByRole('dialog')
   await expect(check.getByText('Broken link')).toBeVisible()
   await expect(check.getByText('The index was rebuilt.')).toBeVisible()
   await check.getByRole('button', { name: 'Close' }).click()
 
-  await browser.getByRole('button', { name: 'Wiki settings' }).click()
   await browser
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Delete wiki' })
+    .getByRole('button', { name: 'Expand', exact: true })
+    .filter({ hasText: 'Wiki' })
     .click()
-  // The settings dialog can still be closing; the hint names the delete dialog.
+  await browser
+    .getByRole('button', { name: 'Delete wiki E2E Wiki', exact: true })
+    .click()
   const remove = browser
     .getByRole('dialog')
     .filter({ hasText: 'Type the wiki name to confirm' })
@@ -78,6 +87,7 @@ test('a wiki is created, shows external pages with links and search, and is dele
   await remove.getByLabel('Wiki name').fill('E2E Wiki')
   await submit.click()
   await expect(
-    browser.getByText('No wikis yet. Create the first one.')
-  ).toBeVisible()
+    browser.locator('.wiki-tree__label').getByText('E2E Wiki', { exact: true })
+  ).toHaveCount(0)
+  await expect(browser.getByRole('dialog')).toBeHidden()
 })
