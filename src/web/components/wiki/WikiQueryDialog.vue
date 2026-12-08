@@ -1,19 +1,21 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DialogHeader from '@/components/DialogHeader.vue'
 import DialogButton from '@/components/buttons/DialogButton.vue'
 import SubmitButton from '@/components/buttons/SubmitButton.vue'
 import WikiIngestLibrarianChoice from './WikiIngestLibrarianChoice.vue'
 import WikiIngestProgress from './WikiIngestProgress.vue'
+import WikiTranscript from './WikiTranscript.vue'
 import { useWikiStore } from '@/stores/wiki-store'
-import { useWikiQueryStore } from '@/stores/wiki-query-store'
+import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
 import { useWikiQuery } from '@/composables/wiki/use-wiki-query'
+import { useWikiTargetOptions } from '@/composables/wiki/use-wiki-target-options'
 
 const { t } = useI18n()
 const wikis = useWikiStore()
-const store = useWikiQueryStore()
+const store = useWikiOperationsStore()
 const {
+  open,
   operation,
   answer,
   expired,
@@ -36,13 +38,11 @@ const {
   save,
   close
 } = useWikiQuery()
-const wikiOptions = computed(() =>
-  wikis.wikis.map(wiki => ({ label: wiki.name, value: wiki.id }))
-)
+const wikiOptions = useWikiTargetOptions(() => wikis.wikis)
 </script>
 
 <template>
-  <q-dialog :model-value="store.dialog" @update:model-value="close">
+  <q-dialog :model-value="open" @update:model-value="close">
     <q-card class="wiki-query">
       <DialogHeader :title="title" :close-label="t('wiki.query.close')" />
       <q-card-section class="column q-gutter-y-md q-pt-none">
@@ -51,6 +51,7 @@ const wikiOptions = computed(() =>
             v-model="question"
             type="textarea"
             autogrow
+            dense
             outlined
             :label="t('wiki.query.question')"
             :hint="t('wiki.query.questionHint')"
@@ -62,6 +63,7 @@ const wikiOptions = computed(() =>
             use-chips
             emit-value
             map-options
+            dense
             outlined
             :options="wikiOptions"
             :label="t('wiki.query.scope')"
@@ -94,6 +96,7 @@ const wikiOptions = computed(() =>
             use-chips
             emit-value
             map-options
+            dense
             outlined
             :options="wikiOptions"
             :label="t('wiki.query.saveTargets')"
@@ -104,18 +107,25 @@ const wikiOptions = computed(() =>
           :operation="operation"
           :transcript="store.transcript"
         />
-        <div v-else-if="active" class="row items-center q-gutter-sm">
-          <q-spinner color="primary" />
-          <span>{{ t('wiki.query.working') }}</span>
-        </div>
-        <div v-else-if="operation?.error" class="text-negative">
-          {{ operation.error }}
-        </div>
+        <template v-else>
+          <div v-if="active" class="row items-center q-gutter-sm">
+            <q-spinner-dots color="primary" />
+            <span>{{ t('wiki.query.working') }}</span>
+          </div>
+          <div class="text-caption ellipsis-3-lines">
+            {{ operation.question }}
+          </div>
+          <WikiTranscript :entries="store.transcript" />
+          <div v-if="operation.error" class="text-negative">
+            {{ operation.error }}
+          </div>
+        </template>
         <div v-if="store.error" class="text-negative">{{ store.error }}</div>
       </q-card-section>
       <q-card-actions align="right">
         <DialogButton
           v-if="active"
+          color="warning"
           :label="t('wiki.query.cancel')"
           :disable="busy"
           @click="cancel"
@@ -133,8 +143,8 @@ const wikiOptions = computed(() =>
           v-if="answer"
           type="button"
           unelevated
-          :loading="store.saving"
-          :disable="expired || !saveTargets.length || store.saving"
+          :loading="busy"
+          :disable="expired || !saveTargets.length || busy"
           :label="t('wiki.query.save')"
           @click="save"
         />

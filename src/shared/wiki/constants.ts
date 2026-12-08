@@ -51,6 +51,14 @@ export const WIKI_MAX_CITATIONS = 100
 export const WIKI_ANSWER_TTL_MS = WIKI_REPORT_TTL_MS
 /** Retry window of a terminal query result on the agent bus. */
 export const WIKI_QUERY_OUTBOX_RETRY_MS = 5 * 60 * 1000
+/** Notes folder for sources that a chat composes for an ingest (ADR 0157). */
+export const WIKI_INBOX_FOLDER = 'Wiki inbox'
+/** Longest title of a chat source, in Unicode code points. */
+export const WIKI_SOURCE_TITLE_MAX = 120
+/** Largest chat source Markdown, in Unicode code points. */
+export const WIKI_SOURCE_MARKDOWN_MAX = 200000
+/** Report characters that an operation result for a chat carries. */
+export const WIKI_RESULT_REPORT_MAX = 8000
 /** Largest page of a list or search result. */
 export const WIKI_LIST_LIMIT_MAX = 100
 /** Search query length in Unicode code points. */
@@ -90,3 +98,19 @@ export const WIKI_FINDING_CODES = [
   'date_order',
   'merge_candidate'
 ] as const
+
+/** Kinds of a server-recorded edit in a lint report. */
+export const WIKI_LINT_EDIT_KINDS = [
+  'link_replaced',
+  'see_also_added',
+  'pages_merged',
+  'link_rewritten',
+  'title_restored',
+  'index_rebuilt'
+] as const
+/** A lint package holds at most this many recorded edits, so no list is cut. */
+export const WIKI_LINT_MAX_EDITS = 500
+/** Size limit of the semantic text of a lint report. */
+export const WIKI_LINT_REPORT_MAX_BYTES = 256 * 1024
+/** A lint librarian must finish within this time after the wiki queue frees. */
+export const WIKI_LINT_TIMEOUT_MS = 30 * 60 * 1000

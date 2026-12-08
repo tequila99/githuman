@@ -5,6 +5,7 @@ import { parseWikiLinks } from '../../../shared/wiki/links.ts'
 import { parseWikiPage, plainWikiText } from '../../../shared/wiki/page.ts'
 import { normalizeSearch } from '../../../shared/artifacts/search.ts'
 import { codepoints } from '../../../shared/utils/strings.ts'
+import { canonicalJson } from '../../../shared/utils/canonical-json.ts'
 import type {
   WikiPageRow,
   WikiSearchDocument
@@ -88,4 +89,21 @@ export function projectWikiText(
             plain
           }
   }
+}
+
+/**
+ * Hash of every ordinary page file. It changes when a page changes, and the
+ * rebuilt index and log do not change it. A report is stale when it differs.
+ */
+export function manifestOf(
+  pages: { slug: string; hash: string; system: boolean }[]
+): string {
+  return sha256Hex(
+    canonicalJson(
+      pages
+        .filter(page => !page.system)
+        .map(page => [page.slug, page.hash] as const)
+        .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    )
+  )
 }

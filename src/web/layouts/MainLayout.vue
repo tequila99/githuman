@@ -10,8 +10,7 @@ import {
   ref,
   computed
 } from 'vue'
-import { Notify, type QPageContainer } from 'quasar'
-import { useI18n } from 'vue-i18n'
+import { type QPageContainer } from 'quasar'
 import { registerPageElement } from '@/utils/windows/window-elements'
 import { useRepositoryStore } from '@/stores/repository-store'
 import { useServerEvents } from '@/composables/use-server-events'
@@ -22,12 +21,17 @@ import MainHeader from '@/components/MainHeader.vue'
 import ArtifactValidatorChoiceDialog from '@/components/artifacts/ArtifactValidatorChoiceDialog.vue'
 import ArtifactActionsDialog from '@/components/artifacts/ArtifactActionsDialog.vue'
 import WikiIngestDialog from '@/components/wiki/WikiIngestDialog.vue'
+import WikiQueryDialog from '@/components/wiki/WikiQueryDialog.vue'
+import WikiCatalogDialogs from '@/components/wiki/WikiCatalogDialogs.vue'
 import { useArtifactActions } from '@/composables/artifacts/use-artifact-actions'
 import MainMenu from '@/components/MainMenu.vue'
 import DeviceRequestDialog from '@/components/devices/DeviceRequestDialog.vue'
 import { useAccessStore } from '@/stores/access-store'
+import { useWikiOperationNotices } from '@/composables/wiki/use-wiki-operation-notices'
 import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
-import { useWikiQueryStore } from '@/stores/wiki-query-store'
+import { useWikiStore } from '@/stores/wiki-store'
+import { useWikiPageLifecycle } from '@/composables/wiki/use-wiki-page-lifecycle'
+import { useWikiOperationPoll } from '@/composables/wiki/use-wiki-operation-poll'
 import { isRecord } from '@/utils/guards'
 import { useWorkspaceCoordinator } from '@/composables/use-workspace-coordinator'
 import WorkspaceFooter from '@/components/WorkspaceFooter.vue'
@@ -79,29 +83,18 @@ const repositoryEvents = useServerEvents(['files:changed'], () => {
 })
 onUnmounted(repositoryEvents.close)
 
-const { t } = useI18n()
+// The menu lists the wikis on every page, so the catalog refreshes in the shell.
+useWikiPageLifecycle(useWikiStore())
 const wikiOperations = useWikiOperationsStore()
-const wikiQuery = useWikiQueryStore()
+useWikiOperationNotices()
+useWikiOperationPoll()
+void wikiOperations.load()
 const wikiOperationEvents = useServerEvents(['wiki:operation'], data => {
-  const id =
-    isRecord(data) && typeof data.operationId === 'string'
-      ? data.operationId
-      : undefined
-  if (!id) {
+  // A catch-up after a reconnect carries no data.
+  if (isRecord(data) && typeof data.operationId === 'string') {
+    void wikiOperations.changed(data.operationId)
+  } else {
     void wikiOperations.load()
-    // A catch-up after a reconnect carries no data.
-    void wikiQuery.refresh()
-    return
-  }
-  void wikiOperations.changed(id)
-  if (wikiQuery.operation?.id === id) void wikiQuery.refresh()
-  const state = isRecord(data) ? data.state : undefined
-  const kind = isRecord(data) ? data.kind : undefined
-  if (kind === 'query' || kind === 'save_answer') return
-  if (state === 'completed') {
-    Notify.create({ message: t('wiki.ingest.done'), color: 'positive' })
-  } else if (state === 'failed') {
-    Notify.create({ message: t('wiki.ingest.failedNotice'), color: 'negative' })
   }
 })
 onUnmounted(wikiOperationEvents.close)
@@ -148,7 +141,9 @@ const {
       @retry="artifactActions.retry"
     />
     <ArtifactValidatorChoiceDialog v-if="agentEnabled" />
+    <WikiCatalogDialogs />
     <WikiIngestDialog v-if="agentEnabled" />
+    <WikiQueryDialog v-if="agentEnabled" />
     <MainMenu v-model="leftDrawerOpen" />
     <AgentSidebar v-if="agentEnabled" />
     <DeviceRequestDialog v-if="isLocal" />

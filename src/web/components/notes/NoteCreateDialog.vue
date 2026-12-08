@@ -44,6 +44,7 @@ function submit() {
         ref="nameInput"
         v-model="name"
         autofocus
+        dense
         outlined
         :aria-label="title"
       />

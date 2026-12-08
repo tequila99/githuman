@@ -1,73 +1,70 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { mdiCogOutline, mdiHelpCircleOutline, mdiStethoscope } from '@mdi/js'
 import AddButton from '@/components/buttons/AddButton.vue'
+import QuestionButton from '@/components/buttons/QuestionButton.vue'
+import StructureCheckButton from '@/components/buttons/StructureCheckButton.vue'
+import LintButton from '@/components/buttons/LintButton.vue'
+import CheckReportButton from '@/components/buttons/CheckReportButton.vue'
+import EditButton from '@/components/buttons/EditButton.vue'
 
+// Edit, query and check act on a wiki, so they need a selected wiki folder.
 defineProps<{
-  options: { value: string; label: string }[]
-  wikiId: string | null
-  hasCurrent: boolean
+  folderSelected: boolean
   checking: boolean
+  linting: boolean
 }>()
 const emit = defineEmits<{
-  wiki: [id: string]
   create: []
-  settings: []
+  edit: []
   check: []
+  lint: []
+  report: []
   query: []
 }>()
 const { t } = useI18n()
 </script>
 <template>
-  <div class="row no-wrap items-center q-pa-sm q-gutter-xs">
-    <q-select
-      class="col"
-      dense
-      outlined
-      emit-value
-      map-options
-      :model-value="wikiId"
-      :options="options"
-      :label="t('wiki.select')"
-      @update:model-value="(id: string) => emit('wiki', id)"
+  <div class="wiki-toolbar row items-center no-wrap q-px-sm q-pt-sm q-mb-sm">
+    <q-space />
+    <AddButton
+      :tooltip="t('wiki.new')"
+      :disable="!folderSelected"
+      @click="emit('create')"
     />
-    <AddButton :tooltip="t('wiki.new')" @click="emit('create')" />
-    <q-btn
-      flat
-      dense
-      round
-      class="app-icon-control"
-      :icon="mdiHelpCircleOutline"
-      :disable="!hasCurrent"
-      :aria-label="t('wiki.query.title')"
+    <EditButton
+      size="md"
+      :tooltip="t('wiki.edit')"
+      :aria-label="t('wiki.edit')"
+      :disable="!folderSelected"
+      @click="emit('edit')"
+    />
+    <QuestionButton
+      :tooltip="t('wiki.query.title')"
+      :disable="!folderSelected"
       @click="emit('query')"
-    >
-      <q-tooltip>{{ t('wiki.query.title') }}</q-tooltip>
-    </q-btn>
-    <q-btn
-      flat
-      dense
-      round
-      class="app-icon-control"
-      :icon="mdiCogOutline"
-      :disable="!hasCurrent"
-      :aria-label="t('wiki.settings')"
-      @click="emit('settings')"
-    >
-      <q-tooltip>{{ t('wiki.settings') }}</q-tooltip>
-    </q-btn>
-    <q-btn
-      flat
-      dense
-      round
-      class="app-icon-control"
-      :icon="mdiStethoscope"
+    />
+    <StructureCheckButton
+      :tooltip="t('wiki.check')"
       :loading="checking"
-      :disable="!hasCurrent"
-      :aria-label="t('wiki.check')"
+      :disable="!folderSelected"
       @click="emit('check')"
-    >
-      <q-tooltip>{{ t('wiki.check') }}</q-tooltip>
-    </q-btn>
+    />
+    <LintButton
+      :tooltip="t('wiki.lint.start')"
+      :loading="linting"
+      :disable="!folderSelected"
+      @click="emit('lint')"
+    />
+    <CheckReportButton
+      :tooltip="t('wiki.lint.report')"
+      :disable="!folderSelected"
+      @click="emit('report')"
+    />
   </div>
 </template>
+<style scoped>
+/* The geometry repeats the notes toolbar. */
+.wiki-toolbar :deep(.q-btn .q-icon) {
+  font-size: 20px;
+}
+</style>

@@ -9,6 +9,7 @@ import {
 } from '../../adapters/agents/trusted-launch.ts'
 import { isOpencodeLaunch } from '../../adapters/opencode/launch.ts'
 import { JournalEventBuffer } from './journal-event.ts'
+import { readTurnUsage } from '../../adapters/agents/turn-usage.ts'
 import type { BusMessage } from '../../../shared/bus/types.ts'
 import { journalProvenance } from '../../../shared/task-journal/provenance.ts'
 import type {
@@ -32,7 +33,10 @@ import {
   AGENT_LEVEL_CATEGORY,
   AGENT_MODEL_CATEGORY
 } from '../../../shared/agent-templates/constants.ts'
-import type { AgentLaunch } from '../../../shared/agent-templates/types.ts'
+import type {
+  AgentLaunch,
+  AgentModelLaunch
+} from '../../../shared/agent-templates/types.ts'
 import { ARTIFACT_TASK_PROMPT_HINT } from '../../../shared/artifact-tools/instructions.ts'
 import { embedBlock } from './embed-block.ts'
 import {
@@ -133,7 +137,7 @@ export interface AgentSessionOptions {
    * Model and optional level applied before `ready`. A null level requires a model
    * without levels. The agent must confirm the selection; there is no default.
    */
-  launch?: AgentLaunch
+  launch?: AgentModelLaunch | AgentLaunch
   /** What the chat is called in the UI. */
   name: string
   /** Server-created session kind selects the agent execution profile. */
@@ -449,7 +453,25 @@ export class AgentSession {
 
   /** Template of the chat, or null for a start from a preset (ADR 0136). */
   get templateId(): string | null {
-    return this.#options.launch?.templateId ?? null
+    const launch = this.#options.launch
+    return launch && 'templateId' in launch ? launch.templateId : null
+  }
+
+  /**
+   * Launch that repeats this chat: its template launch, or the current model
+   * and level. Null when the agent offers no model setting (ADR 0157).
+   */
+  modelLaunch(): AgentModelLaunch | AgentLaunch | null {
+    const launch = this.#options.launch
+    if (launch && 'templateId' in launch) return launch
+    const model = this.#setting(AGENT_MODEL_CATEGORY)?.currentValue
+    if (typeof model !== 'string' || !model) return null
+    const level = this.#setting(AGENT_LEVEL_CATEGORY)?.currentValue
+    return {
+      presetId: this.presetId,
+      modelId: model,
+      level: typeof level === 'string' && level ? level : null
+    }
   }
 
   publishBusEvent(
@@ -681,7 +703,7 @@ export class AgentSession {
   async #applyLaunch(
     connection: acp.ClientConnection,
     sessionId: string,
-    launch: AgentLaunch
+    launch: AgentModelLaunch
   ): Promise<void> {
     const model = this.#setting(AGENT_MODEL_CATEGORY)
     if (model?.type !== 'select') {
@@ -1036,7 +1058,12 @@ export class AgentSession {
         { sessionId, prompt: blocks }
       )
       this.#clearTurnTaskContext(turnId)
-      this.#emit({ type: 'stop', stopReason: response.stopReason })
+      const usage = readTurnUsage(response.usage)
+      this.#emit({
+        type: 'stop',
+        stopReason: response.stopReason,
+        ...(usage ? { usage } : {})
+      })
     } catch (error) {
       outcome = 'failed'
       this.#clearTurnTaskContext(turnId)

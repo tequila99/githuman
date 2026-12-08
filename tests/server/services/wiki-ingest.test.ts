@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
 import { createEventBus } from '../../../src/server/event-bus.ts'
 import { WikiIngestRepository } from '../../../src/server/repositories/wiki-ingest.repo.ts'
+import { buildApp } from '../../../src/server/app.ts'
 import { WikiService } from '../../../src/server/services/wiki/wiki.service.ts'
 import { sha256Hex } from '../../../src/server/utils/hash.ts'
 
@@ -166,91 +167,97 @@ test('a package publishes pages, a snapshot, the index and the log', async t => 
   assert.equal(ingest.drafts(operationId, wiki.id).length, 0)
 })
 
-test('startup recovery finishes a decided intent', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'wiki-ingest-'))
-  const db = createTestDatabase()
-  const service = new WikiService({
-    db,
-    root,
-    eventBus: createEventBus(),
-    now: () => AT
-  })
-  const wiki = await service.create(
-    { requestId: 'w', name: 'Wiki', language: 'en' },
-    'user'
-  )
-  const ingest = new WikiIngestRepository(db)
-  const { operationId, staged } = await sourcePage(service, ingest, wiki.id)
-  const pageText =
-    [
-      '---',
-      'title: Recovered',
-      'type: concept',
-      'tags: []',
-      'created: 2026-12-05T10:00:00.000Z',
-      'updated: 2026-12-05T10:00:00.000Z',
-      'sources: [first-note]',
-      '---',
-      'Recovered body'
-    ].join('\n') + '\n'
-  const sourceText =
-    [
-      '---',
-      'title: First note',
-      'type: source',
-      'tags: []',
-      'created: 2026-12-05T10:00:00.000Z',
-      'updated: 2026-12-05T10:00:00.000Z',
-      `sources: [raw/${staged.file}]`,
-      '---',
-      'Source body'
-    ].join('\n') + '\n'
-  ingest.insertIntent({
-    id: 'intent',
-    operationId,
-    wikiId: wiki.id,
-    files: [
-      {
-        name: 'recovered.md',
-        beforeHash: null,
-        afterHash: sha256Hex(pageText),
-        text: pageText
-      },
-      {
-        name: 'first-note.md',
-        beforeHash: null,
-        afterHash: sha256Hex(sourceText),
-        text: sourceText
-      },
-      {
-        name: `raw/${staged.file}`,
-        beforeHash: null,
-        afterHash: sha256Hex(staged.text),
-        text: staged.text
-      }
-    ],
-    decision: true,
-    state: 'prepared',
-    createdAt: AT.toISOString(),
-    updatedAt: AT.toISOString()
-  })
-  await service.close()
+for (const watchFiles of [false, true]) {
+  test(`startup recovery finishes a decided intent (watchFiles=${watchFiles})`, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'wiki-ingest-'))
+    const db = createTestDatabase()
+    const service = new WikiService({
+      db,
+      root,
+      eventBus: createEventBus(),
+      now: () => AT
+    })
+    const wiki = await service.create(
+      { requestId: 'w', name: 'Wiki', language: 'en' },
+      'user'
+    )
+    const ingest = new WikiIngestRepository(db)
+    const { operationId, staged } = await sourcePage(service, ingest, wiki.id)
+    const pageText =
+      [
+        '---',
+        'title: Recovered',
+        'type: concept',
+        'tags: []',
+        'created: 2026-12-05T10:00:00.000Z',
+        'updated: 2026-12-05T10:00:00.000Z',
+        'sources: [first-note]',
+        '---',
+        'Recovered body'
+      ].join('\n') + '\n'
+    const sourceText =
+      [
+        '---',
+        'title: First note',
+        'type: source',
+        'tags: []',
+        'created: 2026-12-05T10:00:00.000Z',
+        'updated: 2026-12-05T10:00:00.000Z',
+        `sources: [raw/${staged.file}]`,
+        '---',
+        'Source body'
+      ].join('\n') + '\n'
+    ingest.insertIntent({
+      id: 'intent',
+      operationId,
+      wikiId: wiki.id,
+      files: [
+        {
+          name: 'recovered.md',
+          beforeHash: null,
+          afterHash: sha256Hex(pageText),
+          text: pageText
+        },
+        {
+          name: 'first-note.md',
+          beforeHash: null,
+          afterHash: sha256Hex(sourceText),
+          text: sourceText
+        },
+        {
+          name: `raw/${staged.file}`,
+          beforeHash: null,
+          afterHash: sha256Hex(staged.text),
+          text: staged.text
+        }
+      ],
+      decision: true,
+      state: 'prepared',
+      createdAt: AT.toISOString(),
+      updatedAt: AT.toISOString()
+    })
+    await service.close()
 
-  const recovered = new WikiService({
-    db,
-    root,
-    eventBus: createEventBus(),
-    now: () => AT
+    const app = buildApp({
+      db,
+      projectPath: root,
+      wikiDir: root,
+      agentPresets: [],
+      watchFiles
+    })
+    t.after(async () => {
+      await app.close()
+      await rm(root, { recursive: true, force: true })
+    })
+    const operation = await app.inject(`/api/wiki/operations/${operationId}`)
+    assert.equal(operation.statusCode, 200, operation.body)
+    assert.equal(operation.json().state, 'completed')
+    const page = await app.inject(`/api/wiki/${wiki.id}/pages/recovered`)
+    assert.equal(page.statusCode, 200, page.body)
+    assert.equal(page.json().title, 'Recovered')
+    assert.equal(ingest.intent('intent')?.state, 'committed')
   })
-  t.after(async () => {
-    await recovered.close()
-    await rm(root, { recursive: true, force: true })
-  })
-  await recovered.start()
-  const page = await recovered.page(wiki.id, 'recovered')
-  assert.equal(page.title, 'Recovered')
-  assert.equal(ingest.intent('intent')?.state, 'committed')
-})
+}
 
 test('a foreign file after the decision blocks the wiki until repair', async t => {
   const root = await mkdtemp(join(tmpdir(), 'wiki-ingest-'))
@@ -308,6 +315,164 @@ test('a foreign file after the decision blocks the wiki until repair', async t =
   await assert.rejects(
     () => recovered.publish(operationId, wiki.id),
     /conflict/
+  )
+})
+
+test('an updated source page keeps its historical snapshot', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'wiki-ingest-'))
+  const db = createTestDatabase()
+  const service = new WikiService({
+    db,
+    root,
+    eventBus: createEventBus(),
+    now: () => AT
+  })
+  t.after(async () => {
+    await service.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  const wiki = await service.create(
+    { requestId: 'w', name: 'Wiki', language: 'en' },
+    'user'
+  )
+  const ingest = new WikiIngestRepository(db)
+  const first = await sourcePage(service, ingest, wiki.id)
+  drafts(ingest, first.operationId, wiki.id)
+  await service.publish(first.operationId, wiki.id)
+  const before = await service.page(wiki.id, 'first-note')
+  assert.ok(before)
+
+  const second = await sourcePage(
+    service,
+    ingest,
+    wiki.id,
+    `${NOTE}\n\nSecond snapshot.`
+  )
+  ingest.putDraft({
+    operationId: second.operationId,
+    wikiId: wiki.id,
+    slug: 'first-note',
+    baseHash: before.hash,
+    isNew: false,
+    payload: {
+      title: 'First note',
+      type: 'source',
+      tags: ['note'],
+      sources: [`raw/${first.staged.file}`],
+      body: '# First note\n\nSource text.'
+    }
+  })
+  ingest.putDraft({
+    operationId: second.operationId,
+    wikiId: wiki.id,
+    slug: 'second-note',
+    baseHash: null,
+    isNew: true,
+    payload: {
+      title: 'Second note',
+      type: 'source',
+      tags: ['note'],
+      sources: [`raw/${second.staged.file}`],
+      body: '# Second note\n\nSecond source text.'
+    }
+  })
+
+  const receipt = await service.publish(second.operationId, wiki.id)
+  assert.deepEqual(receipt.pagesUpdated, ['first-note'])
+  assert.deepEqual(receipt.pagesCreated, ['second-note'])
+  const after = await service.page(wiki.id, 'first-note')
+  assert.deepEqual(
+    after.sources.map(source => source.ref),
+    [`raw/${first.staged.file}`]
+  )
+})
+
+test('a source page cannot switch to another raw snapshot', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'wiki-ingest-'))
+  const db = createTestDatabase()
+  const service = new WikiService({
+    db,
+    root,
+    eventBus: createEventBus(),
+    now: () => AT
+  })
+  t.after(async () => {
+    await service.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  const wiki = await service.create(
+    { requestId: 'w', name: 'Wiki', language: 'en' },
+    'user'
+  )
+  const ingest = new WikiIngestRepository(db)
+  const first = await sourcePage(service, ingest, wiki.id)
+  drafts(ingest, first.operationId, wiki.id)
+  await service.publish(first.operationId, wiki.id)
+  const before = await service.page(wiki.id, 'first-note')
+  assert.ok(before)
+
+  const second = await sourcePage(
+    service,
+    ingest,
+    wiki.id,
+    `${NOTE}\n\nSecond snapshot.`
+  )
+  ingest.putDraft({
+    operationId: second.operationId,
+    wikiId: wiki.id,
+    slug: 'first-note',
+    baseHash: before.hash,
+    isNew: false,
+    payload: {
+      title: 'First note',
+      type: 'source',
+      tags: ['note'],
+      sources: [`raw/${second.staged.file}`],
+      body: '# First note\n\nSource text.'
+    }
+  })
+  ingest.putDraft({
+    operationId: second.operationId,
+    wikiId: wiki.id,
+    slug: 'second-note',
+    baseHash: null,
+    isNew: true,
+    payload: {
+      title: 'Second note',
+      type: 'source',
+      tags: ['note'],
+      sources: [`raw/${second.staged.file}`],
+      body: '# Second note\n\nSecond source text.'
+    }
+  })
+  await assert.rejects(
+    () => service.publish(second.operationId, wiki.id),
+    /must keep its original raw snapshot/
+  )
+
+  ingest.clearDrafts(second.operationId, wiki.id)
+  ingest.putDraft({
+    operationId: second.operationId,
+    wikiId: wiki.id,
+    slug: 'first-note',
+    baseHash: before.hash,
+    isNew: false,
+    payload: {
+      title: 'First note',
+      type: 'source',
+      tags: ['note'],
+      sources: [`raw/${first.staged.file}`],
+      body: '# First note\n\nSource text.'
+    }
+  })
+  await assert.rejects(
+    () => service.publish(second.operationId, wiki.id),
+    /no new source page for raw\//
+  )
+  const after = await service.page(wiki.id, 'first-note')
+  assert.deepEqual(
+    after.sources.map(source => source.ref),
+    [`raw/${first.staged.file}`]
   )
 })
 

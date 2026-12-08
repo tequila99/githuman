@@ -53,6 +53,7 @@ async function submit() {
       <q-input
         v-model="typed"
         autofocus
+        dense
         outlined
         :readonly="busy"
         :label="t('wiki.deleteConfirm')"

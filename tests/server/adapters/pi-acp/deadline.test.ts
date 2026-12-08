@@ -138,6 +138,41 @@ test('pi cancellation retains the inactivity safeguard if abort never completes 
   assert.equal(failures.length, 1)
 })
 
+test('pi returns per-turn billing usage and resets it before the next prompt', async t => {
+  const { session, prompt } = await readySession(t)
+  const first = prompt()
+  await Promise.resolve()
+  session.process.onEvent({
+    type: 'message_end',
+    message: {
+      role: 'assistant',
+      responseId: 'one',
+      usage: {
+        input: 10,
+        output: 5,
+        cacheRead: 2,
+        cacheWrite: 0,
+        totalTokens: 17
+      }
+    }
+  })
+  session.process.onEvent({ type: 'agent_end' })
+  assert.deepEqual(await first, {
+    stopReason: 'end_turn',
+    usage: {
+      inputTokens: 10,
+      outputTokens: 5,
+      cachedReadTokens: 2,
+      cachedWriteTokens: 0,
+      totalTokens: 17
+    }
+  })
+  const second = prompt()
+  await Promise.resolve()
+  session.process.onEvent({ type: 'agent_end' })
+  assert.deepEqual(await second, { stopReason: 'end_turn' })
+})
+
 test('pi closed and foreign session IDs return ACP errors', async t => {
   const { session } = await readySession(t)
   for (const id of ['foreign', session.id]) {

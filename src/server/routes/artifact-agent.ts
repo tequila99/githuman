@@ -426,6 +426,24 @@ export async function artifactAgentRoutes(
       )
     ],
     [
+      'wiki.edit_page',
+      checked(ArtifactToolSchemas['wiki.edit_page'], (p, a) =>
+        wikiOperations.editPage(p, a.id)
+      )
+    ],
+    [
+      'wiki.lint_findings',
+      checked(ArtifactToolSchemas['wiki.lint_findings'], (p, a) =>
+        wikiOperations.lintFindings(p, a.id)
+      )
+    ],
+    [
+      'wiki.merge_pages',
+      checked(ArtifactToolSchemas['wiki.merge_pages'], (p, a) =>
+        wikiOperations.mergePages(p, a.id)
+      )
+    ],
+    [
       'wiki.commit',
       checked(ArtifactToolSchemas['wiki.commit'], (p, a) =>
         wikiOperations.commit(p, a.id)
@@ -436,6 +454,20 @@ export async function artifactAgentRoutes(
       checked(ArtifactToolSchemas['wiki.submit_report'], (p, a) =>
         wikiOperations.submitReport(p, a.id)
       )
+    ],
+    [
+      'wiki.ingest',
+      checked(ArtifactToolSchemas['wiki.ingest'], (p, a) => {
+        assertChat(a)
+        return wikiOperations.startFromChat(p, a.id)
+      })
+    ],
+    [
+      'wiki.lint',
+      checked(ArtifactToolSchemas['wiki.lint'], (p, a) => {
+        assertChat(a)
+        return wikiOperations.startLint(p, { sessionId: a.id })
+      })
     ],
     [
       'wiki.query',

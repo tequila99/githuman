@@ -13,6 +13,7 @@ import { useWikiIngest } from '@/composables/wiki/use-wiki-ingest'
 const { t } = useI18n()
 const store = useWikiOperationsStore()
 const {
+  open,
   operation,
   active,
   busy,
@@ -38,12 +39,12 @@ const {
 </script>
 
 <template>
-  <q-dialog :model-value="store.dialog" @update:model-value="close">
+  <q-dialog :model-value="open" @update:model-value="close">
     <q-card class="wiki-ingest">
       <DialogHeader :title="title" :close-label="t('wiki.ingest.close')" />
-      <q-card-section class="column q-gutter-y-md q-pt-none">
-        <div v-if="store.note" class="text-caption ellipsis">
-          {{ store.note.path }}
+      <q-card-section class="column no-wrap q-gutter-y-md q-pt-none">
+        <div v-if="operation?.note || store.note" class="text-caption ellipsis">
+          {{ operation?.note?.path ?? store.note?.path }}
         </div>
         <WikiIngestStartForm
           v-if="!operation"
@@ -83,6 +84,7 @@ const {
       <q-card-actions align="right">
         <DialogButton
           v-if="active"
+          color="warning"
           :label="t('wiki.ingest.cancel')"
           :disable="busy"
           @click="cancel"

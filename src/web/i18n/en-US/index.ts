@@ -403,6 +403,7 @@ export default {
     }
   },
   notes: {
+    copyNoteName: 'Copy note name',
     writerLockTitle: 'Recover notes storage?',
     writerLockWarning:
       'The notes lock file is empty, so its owner cannot be identified. Remove it only if no other instance is writing to this notes storage. Your pending operation will be retried.',
@@ -613,10 +614,46 @@ export default {
 
   wiki: {
     title: 'Wiki',
+    view: 'View',
+    cancelNamed: 'Cancel: {name}',
+    activity: {
+      ingest: 'Librarian: {name}',
+      route: 'Librarian: {name}',
+      routing: 'Choosing wikis: {name}',
+      query: 'Answering: {name}',
+      save_answer: 'Saving the answer: {name}',
+      lint: 'Checking the wiki: {name}'
+    },
+    started: {
+      ingest: 'The librarian is processing the note',
+      route: 'The librarian is processing the note',
+      routing: 'The librarian is choosing wikis for the note',
+      query: 'The librarian is looking for the answer',
+      save_answer: 'The librarian is saving the answer',
+      lint: 'The librarian is checking the wiki'
+    },
+    waiting: {
+      awaiting_choice: 'Choose a librarian to continue',
+      awaiting_targets: 'The librarian proposed wikis. Confirm the targets.',
+      answer: 'The answer is ready'
+    },
+    answer: {
+      notices: {
+        completed: 'The answer is saved to the wiki',
+        partial: 'The answer is saved to some of the wikis',
+        failed: 'Could not save the answer',
+        interrupted: 'Saving the answer was interrupted',
+        cancelled: 'Saving the answer was cancelled'
+      }
+    },
     choose: 'Choose a wiki',
     empty: 'No wikis yet. Create the first one.',
     select: 'Wiki',
     new: 'New wiki',
+    edit: 'Edit wiki',
+    editNamed: 'Edit wiki {name}',
+    deleteNamed: 'Delete wiki {name}',
+    none: 'No wikis yet',
     settings: 'Wiki settings',
     check: 'Check structure',
     root: 'Wiki root: {path}',
@@ -673,6 +710,7 @@ export default {
     checkTitle: 'Structure check',
     checkClean: 'No structural problems found.',
     indexRebuilt: 'The index was rebuilt.',
+    titlesFixed: 'Title restored from H1: {pages}.',
     findings: {
       invalid_page: 'Invalid page',
       broken_link: 'Broken link',
@@ -684,7 +722,56 @@ export default {
       merge_candidate: 'Merge candidate'
     },
     severity: { error: 'Error', warning: 'Warning' },
+    lint: {
+      start: 'Lint the wiki',
+      report: 'Last check report',
+      reportTitle: 'Last check report',
+      none: 'No check has run for this wiki yet.',
+      stale: 'The wiki changed after this report. Run the check again.',
+      kind: { structure: 'Structure check', semantic: 'Full lint' },
+      changed: 'Pages changed',
+      unchanged: 'No page changed',
+      semantic: {
+        none: 'No librarian took part.',
+        incomplete:
+          'The librarian sent no report. Only the facts that the server recorded are shown.',
+        complete: 'Librarian report'
+      },
+      editsTitle: 'Edits that the server applied',
+      edits: {
+        link_replaced: 'Link retargeted',
+        see_also_added: 'See Also links added',
+        pages_merged: 'Pages merged',
+        link_rewritten: 'Links rewritten',
+        title_restored: 'Title restored',
+        index_rebuilt: 'Index rebuilt'
+      },
+      remaining: 'Findings that remain',
+      before: 'Findings before',
+      shown: 'Showing {shown} of {total}',
+      more: 'Show more',
+      notices: {
+        completed: 'The lint finished',
+        failed: 'The lint failed',
+        interrupted: 'The lint was interrupted',
+        cancelled: 'The lint was cancelled'
+      }
+    },
+
     ingest: {
+      needsDecision: 'Your decision is needed',
+      cancelConfirm:
+        'Cancel the work of the librarian? Drafts will be discarded before publication. The server will finish any package already accepted for publication.',
+      openReport: 'Open report',
+      reportExpired: 'The report has expired',
+      noReport: 'No report is available',
+      notices: {
+        completed: 'The librarian finished processing the note',
+        partial: 'The librarian processed the note partially',
+        failed: 'The note could not be processed',
+        interrupted: 'Note processing was interrupted',
+        cancelled: 'Note processing was cancelled'
+      },
       title: 'Add note to wiki',
       start: 'Start ingest',
       targets: 'Target wikis',
@@ -728,7 +815,7 @@ export default {
       title: 'Ask the wiki',
       question: 'Question',
       questionHint:
-        'The librarian answers in the language of the question and states missing data.',
+        'The librarian answers in the language of the wiki and states missing data.',
       scope: 'Wikis',
       scopeHint: 'Nothing selected means every active wiki at the start.',
       ask: 'Ask',
@@ -749,6 +836,13 @@ export default {
         failed: 'Query failed',
         cancelled: 'Query cancelled',
         interrupted: 'Query interrupted'
+      },
+      notices: {
+        completed: 'The query ended without an answer',
+        partial: 'The query ended without an answer',
+        failed: 'The query failed',
+        interrupted: 'The query was interrupted',
+        cancelled: 'The query was cancelled'
       }
     }
   },

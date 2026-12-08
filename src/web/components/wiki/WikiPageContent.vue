@@ -2,13 +2,17 @@
 import { useI18n } from 'vue-i18n'
 import AddButton from '@/components/buttons/AddButton.vue'
 import WikiPageView from './WikiPageView.vue'
-import type { Wiki, WikiPage } from '@/api/types'
+import WikiFolder from './WikiFolder.vue'
+import type { Wiki, WikiPage, WikiPageSummary } from '@/api/types'
 import type { WikiLinkTarget } from '@/utils/markdown'
 
 defineProps<{
   listError: string | null
   loaded: boolean
   wikiCount: number
+  slug: string | null
+  pages: WikiPageSummary[]
+  pagesError: string | null
   page: WikiPage | null
   pageMissing: boolean
   pageError: string | null
@@ -25,7 +29,14 @@ const emit = defineEmits<{
 const { t } = useI18n()
 </script>
 <template>
-  <q-scroll-area class="fit">
+  <WikiFolder
+    v-if="current && !slug && !listError"
+    :wiki="current"
+    :pages="pages"
+    :error="pagesError"
+    @page="slug => emit('page', slug, null)"
+  />
+  <q-scroll-area v-else class="fit">
     <div v-if="listError" class="text-negative q-pa-lg">{{ listError }}</div>
     <div
       v-else-if="loaded && !wikiCount"

@@ -205,6 +205,15 @@ put_page/commit/submit_report` доступны только сессии сво
   копирует точные байты и citations в снапшот `query-answer` и запускает
   обычный ingest; provenance не зависит от строк query. См.
   [docs/wiki-query.md](docs/wiki-query.md).
+- **Wiki: фон и чат** (ADR 0157): все виды операций библиотекаря —
+  фоновые операции `wiki-operations-store` (отдельного store вопроса нет).
+  Активные — подписи под своими вики (`wikiIds`) в раскрытом меню; без
+  вики из списка или в свёрнутом меню — под «Вики»; диалог закрывается после ответа
+  пользователя, тост «Посмотреть» открывает просмотр; следующий шаг своей
+  операции открывается по переходу из `wiki:operation`. Из чата —
+  MCP `wiki.ingest` (заметка или Markdown → заметка в `Wiki inbox/`),
+  `wiki.query`, `wiki.lint`; библиотекарь берёт пресет, модель и уровень чата
+  (`AgentSession.modelLaunch()`), итог приходит в чат через outbox.
 - **Wiki: основа** (ADR 0150): каталог в `wiki_catalog`, содержимое — файлы
   под корнем вики (`--wiki-dir` > `GITHUMAN_WIKI_DIR` > `.githuman/wiki`).
   `wiki_pages`/`wiki_links`/`wiki_search_*` — проекции файлов, пересобираются
@@ -215,6 +224,21 @@ put_page/commit/submit_report` доступны только сессии сво
   удаление не следует по symlink. Грамматика `[[ссылок]]` общая
   (`shared/wiki/links.ts`) для сервера и правила markdown-it. Create/update
   каталога через MCP — только обычный чат (сессия без `kind`).
+- **Wiki: проверка и lint** (ADR 0153 и дополнения): проверка структуры — операция
+  без агента и без слота библиотекаря (`WikiChecksService`, таблица `wiki_checks`),
+  POST `/check` отвечает 202 и операцией; сама чинит только оглавление и `title`
+  из H1. Полный lint — `kind: lint` в `wiki_operations` (`startLint`, фаза
+  `linting`): библиотекарь читает `wiki.lint_findings` и правит только через
+  `wiki.edit_page` (смена цели битой ссылки, See Also) и `wiki.merge_pages`
+  (кандидаты на слияние, одно слияние за lint). `wiki.put_page` в lint запрещён;
+  отдельный инструмент вместо режима — схема MCP обязана быть объектом. Публикация
+  — `WikiWriter.commitLint` на том же intent и recovery, что у ingest; в intent
+  `afterHash: null` удаляет файл. Один lint — один пакет и один commit, затем
+  повторная проверка структуры. Постоянный отчёт — `wiki_lint_reports`
+  (запись по CAS на время начала анализа); опубликованный пакет сохраняет
+  серверный отчёт и без отчёта модели (`semanticStatus: incomplete`), после
+  рестарта его завершает `recoverLint`. Возраст страниц не проверяется. См.
+  [docs/wiki-lint.md](docs/wiki-lint.md).
 - **Git-команды только через `execFile`**, никогда `exec`/`shell: true` —
   избегает shell-инъекции по построению. Любой пользовательский ввод,
   идущий в `git`-аргументы (ref/base/from/to), обязан пройти

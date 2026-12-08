@@ -104,3 +104,51 @@ test('a query needs an active wiki and rejects an empty explicit scope', async t
   assert.equal(operation.question, 'Что здесь есть?')
   assert.equal(operation.answer, null)
 })
+
+test('a lint waits for the librarian choice, is cancellable and runs once per wiki', async t => {
+  const { app } = await setup(t)
+  const wiki = (
+    await app.inject({
+      method: 'POST',
+      url: '/api/wiki',
+      payload: { requestId: 'w', name: 'Wiki', language: 'en' }
+    })
+  ).json<Wiki>()
+  const start = (requestId: string, wikiId = wiki.id) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/wiki/lint',
+      payload: { requestId, wikiId }
+    })
+  const missing = await start(
+    'x',
+    'f'.repeat(8) + '-0000-4000-8000-000000000000'
+  )
+  assert.equal(missing.statusCode, 404, missing.body)
+  const invalid = await app.inject({
+    method: 'POST',
+    url: '/api/wiki/lint',
+    payload: { requestId: 'x' }
+  })
+  assert.equal(invalid.statusCode, 400)
+
+  const created = await start('lint-1')
+  assert.equal(created.statusCode, 201, created.body)
+  const operation = created.json<WikiOperation>()
+  assert.equal(operation.kind, 'lint')
+  assert.equal(operation.state, 'awaiting_choice')
+  assert.deepEqual(operation.wikiIds, [wiki.id])
+  // A repeated requestId replays; another request for the same wiki conflicts.
+  const replay = await start('lint-1')
+  assert.equal(replay.json<WikiOperation>().id, operation.id)
+  const second = await start('lint-2')
+  assert.equal(second.statusCode, 409, second.body)
+
+  const cancelled = await app.inject({
+    method: 'POST',
+    url: `/api/wiki/operations/${operation.id}/cancel`
+  })
+  assert.equal(cancelled.json<WikiOperation>().state, 'cancelled')
+  // After the end a new lint may start.
+  assert.equal((await start('lint-3')).statusCode, 201)
+})

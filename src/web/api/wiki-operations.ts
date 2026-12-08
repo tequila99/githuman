@@ -2,6 +2,7 @@ import { apiGet, apiPost } from '@/api/client'
 import type {
   AgentStartChoice,
   StartWikiIngestInput,
+  StartWikiLintInput,
   WikiOperation,
   WikiQueryInput,
   WikiSaveAnswerInput
@@ -34,6 +35,8 @@ export const wikiOperationsApi = {
     ),
   start: (input: StartWikiIngestInput) =>
     apiPost<WikiOperation>('/api/wiki/operations', input),
+  startLint: (input: StartWikiLintInput) =>
+    apiPost<WikiOperation>('/api/wiki/lint', input),
   query: (input: WikiQueryInput) =>
     apiPost<WikiOperation>('/api/wiki/queries', input),
   saveAnswer: (id: string, input: WikiSaveAnswerInput) =>

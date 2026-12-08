@@ -15,7 +15,6 @@ import { buildApp } from '../../../src/server/app.ts'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
 import type {
   Wiki,
-  WikiCheck,
   WikiList,
   WikiPage,
   WikiPages,
@@ -23,6 +22,7 @@ import type {
   WikiSnapshot
 } from '../../../src/shared/wiki/types.ts'
 import { sha256Hex } from '../../../src/server/utils/hash.ts'
+import { runCheck, runCheckOperation } from '../helpers/wiki-check.ts'
 
 async function setup(t: TestContext) {
   const project = await mkdtemp(join(tmpdir(), 'wiki-routes-'))
@@ -172,12 +172,7 @@ test('external pages are projected with links, backlinks, sources and search', a
   )
   await symlink(join(dir, 'alpha.md'), join(dir, 'link.md'))
 
-  const check = await app.inject({
-    method: 'POST',
-    url: `/api/wiki/${wiki.id}/check`
-  })
-  assert.equal(check.statusCode, 200, check.body)
-  const result = check.json<WikiCheck>()
+  const result = await runCheck(app, wiki.id)
   assert.equal(result.indexRebuilt, true)
   const codes = result.findings.map(
     item => `${item.code}:${item.slug ?? ''}:${item.target ?? ''}`
@@ -201,9 +196,7 @@ test('external pages are projected with links, backlinks, sources and search', a
     await readFile(join(dir, 'log.md'), 'utf8'),
     /check \| index rebuilt/
   )
-  const second = (
-    await app.inject({ method: 'POST', url: `/api/wiki/${wiki.id}/check` })
-  ).json<WikiCheck>()
+  const second = await runCheck(app, wiki.id)
   assert.equal(second.indexRebuilt, false)
 
   const pages = (
@@ -272,7 +265,7 @@ test('external pages are projected with links, backlinks, sources and search', a
   assert.deepEqual(none.items, [], 'invalid pages stay out of search')
 
   await rm(join(dir, 'alpha.md'))
-  await app.inject({ method: 'POST', url: `/api/wiki/${wiki.id}/check` })
+  await runCheck(app, wiki.id)
   const gone = (
     await app.inject(`/api/wiki/search?q=${encodeURIComponent('ежики')}`)
   ).json<WikiSearchResult>()
@@ -300,9 +293,7 @@ test('provenance findings cover foreign, missing and tampered sources', async t 
     page('C1', 'concept', ['c2', '../etc'], '[[s2]]')
   )
   await writeFile(join(dir, 'c2.md'), page('C2', 'concept', [], '[[c1]]'))
-  const findings = (
-    await app.inject({ method: 'POST', url: `/api/wiki/${wiki.id}/check` })
-  ).json<WikiCheck>().findings
+  const findings = (await runCheck(app, wiki.id)).findings
   const codes = findings.map(
     item => `${item.code}:${item.slug ?? ''}:${item.target ?? ''}`
   )
@@ -405,12 +396,10 @@ test('a symlinked wiki directory is refused, not followed', async t => {
   )
   await rm(join(root, wiki.dirSlug), { recursive: true })
   await symlink(outside, join(root, wiki.dirSlug))
-  const response = await app.inject({
-    method: 'POST',
-    url: `/api/wiki/${wiki.id}/check`
-  })
-  assert.equal(response.statusCode, 400)
-  assert.equal(response.json().code, 'GHT_WIKI_UNSAFE_PATH')
+  const operation = await runCheckOperation(app, wiki.id)
+  assert.equal(operation.state, 'failed')
+  assert.equal(operation.check, null)
+  assert.ok(operation.error)
 })
 
 test('restart recovers provisioning and deleting rows and cleans staging', async t => {
@@ -489,7 +478,7 @@ test('pagination of the page list uses a cursor', async t => {
       page(`P${i}`, 'concept', [], 'x')
     )
   }
-  await app.inject({ method: 'POST', url: `/api/wiki/${wiki.id}/check` })
+  await runCheck(app, wiki.id)
   const seen: string[] = []
   let cursor: string | null = null
   do {
@@ -505,4 +494,144 @@ test('pagination of the page list uses a cursor', async t => {
     (await app.inject(`/api/wiki/${wiki.id}/pages?limit=101`)).statusCode,
     400
   )
+})
+
+test('check restores a missing title from H1 and keeps the dates', async t => {
+  const { app, root, create } = await setup(t)
+  const wiki = await create('Titles')
+  const dir = join(root, wiki.dirSlug)
+  const untitled = [
+    '---',
+    'type: concept',
+    'tags: []',
+    'created: 2026-12-01T10:00:00Z',
+    'updated: 2026-12-02T10:00:00Z',
+    'sources: []',
+    '---',
+    '# Restored title',
+    '',
+    'Text.'
+  ].join('\n')
+  await writeFile(join(dir, 'untitled.md'), untitled)
+  // No H1: the page stays a finding and the file stays as it is.
+  const noHeading = untitled.replace('# Restored title', 'No heading')
+  await writeFile(join(dir, 'no-heading.md'), noHeading)
+  // Another defect besides the title: the check does not guess.
+  const twoDefects = untitled.replace('type: concept\n', '')
+  await writeFile(join(dir, 'two-defects.md'), twoDefects)
+
+  const result = await runCheck(app, wiki.id)
+  assert.deepEqual(result.fixedPages, ['untitled'])
+  const fixed = await readFile(join(dir, 'untitled.md'), 'utf8')
+  assert.match(fixed, /^title: "Restored title"$/m)
+  assert.match(fixed, /^created: 2026-12-01T10:00:00Z$/m)
+  assert.match(fixed, /^updated: 2026-12-02T10:00:00Z$/m)
+  assert.ok(fixed.endsWith('\n# Restored title\n\nText.'), fixed)
+  assert.equal(await readFile(join(dir, 'no-heading.md'), 'utf8'), noHeading)
+  assert.equal(await readFile(join(dir, 'two-defects.md'), 'utf8'), twoDefects)
+  const codes = result.findings.map(item => `${item.code}:${item.slug}`)
+  assert.ok(!codes.includes('invalid_page:untitled'), codes.join('\n'))
+  assert.ok(codes.includes('invalid_page:no-heading'))
+  assert.ok(codes.includes('invalid_page:two-defects'))
+  assert.match(
+    await readFile(join(dir, 'log.md'), 'utf8'),
+    /check \| title fixed: untitled/
+  )
+  const again = await runCheck(app, wiki.id)
+  assert.deepEqual(again.fixedPages, [])
+})
+
+test('a repeated requestId replays the same check and other input conflicts', async t => {
+  const { app, create } = await setup(t)
+  const first = await create('First')
+  const second = await create('Second')
+  const payload = { requestId: 'check-replay' }
+  const started = await app.inject({
+    method: 'POST',
+    url: `/api/wiki/${first.id}/check`,
+    payload
+  })
+  assert.equal(started.statusCode, 202, started.body)
+  const replay = await app.inject({
+    method: 'POST',
+    url: `/api/wiki/${first.id}/check`,
+    payload
+  })
+  assert.equal(replay.statusCode, 202)
+  assert.equal(replay.json().id, started.json().id)
+  const conflict = await app.inject({
+    method: 'POST',
+    url: `/api/wiki/${second.id}/check`,
+    payload
+  })
+  assert.equal(conflict.statusCode, 409, conflict.body)
+  // A check is readable only through its own wiki.
+  const foreign = await app.inject(
+    `/api/wiki/${second.id}/check/${started.json().id}`
+  )
+  assert.equal(foreign.statusCode, 404, foreign.body)
+  const own = await app.inject(
+    `/api/wiki/${first.id}/check/${started.json().id}`
+  )
+  assert.equal(own.statusCode, 200)
+})
+
+test('the last report and its findings are readable and paged', async t => {
+  const { app, root, create } = await setup(t)
+  const wiki = await create('Reports')
+  const dir = join(root, wiki.dirSlug)
+  const before = await app.inject(`/api/wiki/${wiki.id}/lint-report`)
+  assert.equal(before.statusCode, 404, before.body)
+  await writeFile(
+    join(dir, 'a.md'),
+    page('A', 'concept', [], 'Links [[x1]] and [[x2]].')
+  )
+  await writeFile(join(dir, 'b.md'), page('B', 'concept', [], 'Links [[x3]].'))
+  await runCheck(app, wiki.id)
+
+  const report = (await app.inject(`/api/wiki/${wiki.id}/lint-report`)).json()
+  assert.deepEqual(Object.keys(report).sort(), [
+    'analysisStartedAt',
+    'committed',
+    'createdAt',
+    'edits',
+    'kind',
+    'operationId',
+    'postTotal',
+    'preTotal',
+    'semanticStatus',
+    'semanticText',
+    'stale',
+    'wikiId'
+  ])
+  assert.equal(report.kind, 'structure')
+  assert.equal(report.stale, false)
+  assert.equal(report.semanticStatus, 'none')
+  assert.ok(report.postTotal >= 3)
+
+  const first = (
+    await app.inject(
+      `/api/wiki/${wiki.id}/lint-report/findings?phase=post&limit=2`
+    )
+  ).json()
+  assert.equal(first.findings.length, 2)
+  assert.equal(first.nextOffset, 2)
+  assert.equal(first.total, report.postTotal)
+  const rest = (
+    await app.inject(
+      `/api/wiki/${wiki.id}/lint-report/findings?phase=post&offset=2&limit=100`
+    )
+  ).json()
+  assert.equal(rest.nextOffset, null)
+  assert.equal(first.findings.length + rest.findings.length, first.total)
+  const bad = await app.inject(
+    `/api/wiki/${wiki.id}/lint-report/findings?phase=later`
+  )
+  assert.equal(bad.statusCode, 400)
+
+  // A page change marks the report stale; the report itself stays.
+  await writeFile(join(dir, 'c.md'), page('C', 'concept', [], 'New page.'))
+  const stale = (await app.inject(`/api/wiki/${wiki.id}/lint-report`)).json()
+  assert.equal(stale.stale, true)
+  assert.equal(stale.operationId, report.operationId)
 })

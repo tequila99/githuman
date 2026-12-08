@@ -6,7 +6,7 @@ import type {
   WikiOperationState,
   WikiOperationTargetState
 } from '../../shared/wiki/types.ts'
-import type { WikiPageType } from '../../shared/wiki/types.ts'
+import type { WikiLintEdit, WikiPageType } from '../../shared/wiki/types.ts'
 
 export interface WikiOperationRow {
   id: string
@@ -53,12 +53,23 @@ export interface WikiOperationTargetRow {
   updatedAt: string
 }
 
+/** What a lint librarian staged for a page. The server derives it, never the model. */
+export interface WikiDraftLint {
+  /** Edits that this draft applies, for the report. */
+  edits: WikiLintEdit[]
+  /** Set on the target page of a merge. */
+  merge?: { from: string[] }
+  /** Set on a page that a merge removes. */
+  mergedInto?: string
+}
+
 export interface WikiDraftPayload {
   title: string
   type: WikiPageType
   tags: string[]
   sources: string[]
   body: string
+  lint?: WikiDraftLint
 }
 
 export interface WikiDraftRow {
@@ -88,7 +99,8 @@ export interface WikiSourceRow {
 export interface WikiIntentFile {
   name: string
   beforeHash: string | null
-  afterHash: string
+  /** Null removes the file (a merged page of a lint). */
+  afterHash: string | null
   text: string
 }
 

@@ -19,6 +19,7 @@ import {
   getFilesAtRef,
   getRepositoryInfo
 } from '../../../src/server/services/git.service.ts'
+import { runCheck, runCheckOperation } from '../helpers/wiki-check.ts'
 import {
   findReviewById,
   listReviews
@@ -640,7 +641,7 @@ test('wiki routes write every field of their schemas', async t => {
     join(dir, 'src.md'),
     '---\ntitle: Src\ntype: source\ntags: [a]\ncreated: 2026-12-01T00:00:00Z\nupdated: 2026-12-01T00:00:00Z\nsources: [raw/snap.md]\n---\nText [[nope]]'
   )
-  await app.inject({ method: 'POST', url: `/api/wiki/${wiki.id}/check` })
+  await runCheck(app, wiki.id)
   const urls = [
     '/api/wiki',
     `/api/wiki/${wiki.id}`,
@@ -652,9 +653,9 @@ test('wiki routes write every field of their schemas', async t => {
   const bodies = await Promise.all(
     urls.map(async url => (await app.inject(url)).json())
   )
-  const check = (
-    await app.inject({ method: 'POST', url: `/api/wiki/${wiki.id}/check` })
-  ).json<{ checkedAt: string }>()
+  const operation = await runCheckOperation(app, wiki.id)
+  const check = operation.check
+  assert.ok(check)
   await app.close()
   const { WikiService } =
     await import('../../../src/server/services/wiki/wiki.service.ts')

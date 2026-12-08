@@ -1,22 +1,21 @@
 import { shallowRef } from 'vue'
 import { useQuasar } from 'quasar'
-import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 import type { useWikiStore } from '@/stores/wiki-store'
 import { errorMessage } from '@/utils/error-message'
+import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
 import type { WikiCheck } from '@/api/types'
+import { useWikiStartNotice } from './use-wiki-operation-notices'
 
-/** Dialog state and page-level actions of the wiki section. */
+/** Structure check state of the wiki page. The catalog dialogs live in the layout. */
 export function useWikiDialogs(store: ReturnType<typeof useWikiStore>) {
   const $q = useQuasar()
-  const { t } = useI18n()
-  const router = useRouter()
-  const createOpen = shallowRef(false)
-  const settingsOpen = shallowRef(false)
-  const deleteOpen = shallowRef(false)
+  const operations = useWikiOperationsStore()
+  const notifyStarted = useWikiStartNotice()
   const checking = shallowRef(false)
   const checkResult = shallowRef<WikiCheck | null>(null)
   const checkOpen = shallowRef(false)
+  const linting = shallowRef(false)
+  const reportOpen = shallowRef(false)
 
   async function check() {
     const id = store.wikiId
@@ -31,19 +30,29 @@ export function useWikiDialogs(store: ReturnType<typeof useWikiStore>) {
       checking.value = false
     }
   }
-  function deleted() {
-    $q.notify({ type: 'positive', message: t('wiki.deleted') })
-    void router.push({ name: 'wiki' })
+
+  /** A lint runs a librarian in the background. The menu shows its progress. */
+  async function lint() {
+    const id = store.wikiId
+    if (!id || linting.value) return
+    linting.value = true
+    try {
+      const started = await operations.startLint(id)
+      if (started.state !== 'awaiting_choice') notifyStarted(started)
+    } catch (err) {
+      $q.notify({ type: 'negative', message: errorMessage(err) })
+    } finally {
+      linting.value = false
+    }
   }
 
   return {
-    createOpen,
-    settingsOpen,
-    deleteOpen,
     checking,
     checkResult,
     checkOpen,
     check,
-    deleted
+    linting,
+    reportOpen,
+    lint
   }
 }

@@ -8,6 +8,11 @@ import { WIKI_PAGE_TYPES } from './constants.ts'
 import { parseWikiLinks } from './links.ts'
 import type { WikiPageType } from './types.ts'
 
+// The only parse error that the structure check repairs (ADR 0153 supplement).
+const MISSING_TITLE_ERROR = 'title must be a non-empty string'
+// Opening line of the frontmatter block.
+const FRONTMATTER_OPEN = '---\n'
+
 export interface WikiPageFrontmatter {
   title: string
   type: WikiPageType
@@ -84,6 +89,33 @@ export function parseWikiPage(text: string, system = false): ParsedWikiPage {
     body,
     errors
   }
+}
+
+/**
+ * Returns page text with a title taken from the first H1 of the body. It
+ * returns null when the title is not the only defect or the body has no H1.
+ * The function adds one line and keeps every other byte, including dates.
+ */
+export function repairWikiTitle(text: string): string | null {
+  const parsed = parseWikiPage(text)
+  if (
+    parsed.errors.length !== 1 ||
+    parsed.errors[0] !== MISSING_TITLE_ERROR ||
+    !text.startsWith(FRONTMATTER_OPEN)
+  ) {
+    return null
+  }
+  const outsideCode = parsed.body.replace(
+    /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm,
+    ' '
+  )
+  const heading = /^ {0,3}# +(.+?)[ \t]*#*[ \t]*$/m
+    .exec(outsideCode)?.[1]
+    ?.trim()
+  if (!heading) return null
+  // A JSON string is also a valid YAML string, so no escaping rules are needed.
+  const repaired = `${FRONTMATTER_OPEN}title: ${JSON.stringify(heading)}\n${text.slice(FRONTMATTER_OPEN.length)}`
+  return parseWikiPage(repaired).errors.length ? null : repaired
 }
 
 /**

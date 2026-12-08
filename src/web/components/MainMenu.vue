@@ -6,7 +6,6 @@ import {
   mdiCommentEditOutline,
   mdiConsoleLine,
   mdiEyeOutline,
-  mdiBookOpenPageVariantOutline,
   mdiFileDocumentOutline,
   mdiMonitorCellphone,
   mdiNotebookOutline,
@@ -24,6 +23,7 @@ import { useAgentStore } from '@/stores/agent-store'
 import { AGENT_ICON } from '@/utils/agent-icon'
 import { NAV_BREAKPOINT } from '@/composables/use-nav-drawer'
 import AgentTemplateMenu from '@/components/agent/AgentTemplateMenu.vue'
+import WikiMenu from '@/components/wiki/WikiMenu.vue'
 import AgentChatStatusDot from '@/components/agent/AgentChatStatusDot.vue'
 import DevicesDialog from '@/components/devices/DevicesDialog.vue'
 import { useAccessStore } from '@/stores/access-store'
@@ -74,14 +74,7 @@ const { version } = storeToRefs(appInfo)
           /></q-item-section>
           <q-item-section>{{ t('notes.title') }}</q-item-section>
         </q-item>
-        <q-item v-ripple clickable :to="{ path: '/wiki' }">
-          <q-item-section avatar
-            ><q-icon
-              class="app-icon-neutral"
-              :name="mdiBookOpenPageVariantOutline"
-          /></q-item-section>
-          <q-item-section>{{ t('wiki.title') }}</q-item-section>
-        </q-item>
+        <WikiMenu />
         <q-item v-ripple clickable :to="{ path: '/tasks' }">
           <q-item-section avatar
             ><q-icon class="app-icon-neutral" :name="mdiClipboardTextOutline"
