@@ -57,7 +57,8 @@ export {
   MAX_AGENT_TEMPLATES,
   DEFAULT_AGENT_LEVELS,
   AGENT_TEMPLATE_ROLES,
-  DEFAULT_VALIDATOR_ROLE
+  DEFAULT_VALIDATOR_ROLE,
+  DEFAULT_LIBRARIAN_ROLE
 } from '../../shared/agent-templates/constants.ts'
 export type { AgentTemplateRole } from '../../shared/agent-templates/constants.ts'
 export type { BusMessage, BusPreview } from '../../shared/bus/types.ts'
@@ -178,3 +179,32 @@ export type {
   ArtifactTransitionPreview,
   ArtifactTransitionOperation
 } from '../../shared/artifact-transitions/types.ts'
+export type {
+  Wiki,
+  WikiList,
+  WikiLanguage,
+  WikiPage,
+  WikiPages,
+  WikiPageSummary,
+  WikiPageType,
+  WikiSnapshot,
+  WikiSearchItem,
+  WikiSearchResult,
+  WikiCheck,
+  WikiCheckOperation,
+  WikiLintEdit,
+  WikiLintFindingsPage,
+  WikiLintReport,
+  StartWikiLintInput,
+  WikiFinding,
+  CreateWikiInput,
+  UpdateWikiInput,
+  WikiOperation,
+  WikiOperationTarget,
+  StartWikiIngestInput,
+  WikiAnswer,
+  WikiCitation,
+  WikiQueryInput,
+  WikiSaveAnswerInput,
+  WikiSubmitAnswerInput
+} from '../../shared/wiki/types.ts'

@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { useQuasar } from 'quasar'
 import { useCodeBlockCopy } from '@/composables/use-code-block-copy'
 import { useMermaidBlocks } from '@/composables/use-mermaid-blocks'
-import { renderMarkdown } from '@/utils/markdown'
+import { renderMarkdown, type WikiLinkTarget } from '@/utils/markdown'
 import { usePreviewStore } from '@/stores/windows/preview-store'
 import { useAgentStore } from '@/stores/agent-store'
 import { errorMessage } from '@/utils/error-message'
@@ -38,12 +38,18 @@ const props = withDefaults(
     fileLinks?: boolean
     /** `document` gives the note typography (ADR 0087); chat keeps `compact`. */
     variant?: 'compact' | 'document'
+    /** Resolves [[slug]] links of a wiki page; other text keeps the brackets. */
+    wikiLink?: (target: string, heading: string | null) => WikiLinkTarget
   }>(),
   {
     mermaidDebounce: 0,
     variant: 'compact'
   }
 )
+const emit = defineEmits<{
+  /** A plain click on a wikilink; the page navigates inside its wiki. */
+  wikiLink: [target: string, heading: string | null]
+}>()
 const { t } = useI18n()
 const router = useRouter()
 const $q = useQuasar()
@@ -57,7 +63,8 @@ const html = computed(() =>
     disableImages: props.disableImages,
     copyLabel: t('agent.code.copy'),
     headingAnchors: props.headingAnchors,
-    fileLink: props.fileLinks ? rewriteFileLink : undefined
+    fileLink: props.fileLinks ? rewriteFileLink : undefined,
+    wikiLink: props.wikiLink
   })
 )
 const { copyCodeBlock } = useCodeBlockCopy(html)
@@ -185,9 +192,34 @@ function openDiagram(event: Event) {
   })
 }
 
+function openWikiLink(event: MouseEvent): boolean {
+  const anchor =
+    event.target instanceof Element
+      ? event.target.closest<HTMLElement>('a[data-wiki-target]')
+      : null
+  if (!props.wikiLink || !anchor || !body.value?.contains(anchor)) return false
+  // A modified click keeps the browser behavior, for example a new tab.
+  if (
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    event.altKey ||
+    event.button !== 0
+  ) {
+    return true
+  }
+  event.preventDefault()
+  emit(
+    'wikiLink',
+    anchor.dataset.wikiTarget ?? '',
+    anchor.dataset.wikiHeading ?? null
+  )
+  return true
+}
 async function onClick(event: MouseEvent) {
   if (
     event.defaultPrevented ||
+    openWikiLink(event) ||
     openArtifactLink(event) ||
     (await openFileLink(event))
   ) {

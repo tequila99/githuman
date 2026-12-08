@@ -18,6 +18,7 @@ import {
 } from '../../errors/agents.ts'
 import type { CapabilityProbe } from '../agent-capabilities.service.ts'
 import { MAX_AGENT_SESSIONS } from '../../../shared/agents/constants.ts'
+import { WIKI_MAX_LIBRARIANS } from '../../../shared/wiki/constants.ts'
 import {
   type AgentPreset,
   type AgentPresetInfo,
@@ -31,7 +32,10 @@ import { uniqueChatName } from '../../../shared/agents/chat-names.ts'
 import { AgentSession, type AgentPermissionPolicy } from './agent-session.ts'
 import { isLocalPiLaunch } from '../../adapters/pi-acp/launch.ts'
 import { describePreset } from '../../config/agents.ts'
-import type { AgentLaunch } from '../../../shared/agent-templates/types.ts'
+import type {
+  AgentLaunch,
+  AgentModelLaunch
+} from '../../../shared/agent-templates/types.ts'
 
 /** What the registry's single stream carries (ADR 0024). */
 export type AgentStreamMessage =
@@ -68,7 +72,7 @@ export interface AgentSessionRegistry {
     permissionPolicy?: AgentPermissionPolicy,
     kind?: AgentSessionKind,
     /** Model and level that the session applies before `ready` (ADR 0136). */
-    launch?: AgentLaunch
+    launch?: AgentModelLaunch | AgentLaunch
   ) => AgentSession
   /**
    * Starts an agent only to read its settings. The session is not listed,
@@ -255,23 +259,43 @@ export function createSessionRegistry(options: {
     notifyTasksChanged: () => broadcast({ type: 'sessions' }),
     notifyArtifactActionsChanged: () => broadcast({ type: 'artifact-actions' }),
     listPresets: () => options.presets.map(describePreset),
-    hasFreeSlot: () => sessions.size < MAX_AGENT_SESSIONS || retired.size > 0,
+    hasFreeSlot: () =>
+      [...sessions.values()].filter(session => session.kind !== 'wiki').length <
+        MAX_AGENT_SESSIONS || retired.size > 0,
     create(presetId, reviewId, name, deviceId, permissionPolicy, kind, launch) {
       const preset = options.presets.find(p => p.id === presetId)
       if (!preset) {
         throw new UnknownAgentPresetError(`Unknown agent "${presetId}"`)
       }
-      if (sessions.size >= MAX_AGENT_SESSIONS) {
-        // A Set keeps insertion order, so the first retired session is the oldest.
-        const [oldest] = retired
-        if (oldest !== undefined) {
-          closeSession(oldest)
+      // Wiki sessions have their own bound and never take a chat slot (ADR 0151).
+      if (kind === 'wiki') {
+        const librarians = [...sessions.values()].filter(
+          session => session.kind === 'wiki'
+        ).length
+        if (librarians >= WIKI_MAX_LIBRARIANS) {
+          throw new TooManyAgentSessionsError(
+            `At most ${WIKI_MAX_LIBRARIANS} wiki sessions can be open at once`
+          )
         }
-      }
-      if (sessions.size >= MAX_AGENT_SESSIONS) {
-        throw new TooManyAgentSessionsError(
-          `At most ${MAX_AGENT_SESSIONS} chats can be open at once`
-        )
+      } else {
+        const chats = [...sessions.values()].filter(
+          session => session.kind !== 'wiki'
+        ).length
+        if (chats >= MAX_AGENT_SESSIONS) {
+          // A Set keeps insertion order, so the first retired session is the oldest.
+          const [oldest] = retired
+          if (oldest !== undefined) {
+            closeSession(oldest)
+          }
+        }
+        if (
+          [...sessions.values()].filter(session => session.kind !== 'wiki')
+            .length >= MAX_AGENT_SESSIONS
+        ) {
+          throw new TooManyAgentSessionsError(
+            `At most ${MAX_AGENT_SESSIONS} chats can be open at once`
+          )
+        }
       }
       const session = new AgentSession({
         preset,
@@ -280,7 +304,7 @@ export function createSessionRegistry(options: {
         onJournalError: options.onJournalError,
         onAccessChanged: () => broadcast({ type: 'sessions' }),
         permissionPolicy,
-        deleteOnClose: kind === 'validation',
+        deleteOnClose: kind === 'validation' || kind === 'wiki',
         autoApprove: startsWithAutoApprove(preset, permissionPolicy, kind),
         mcpServers,
         // Open chats are told apart by name: a taken one gets "(1)", "(2)", …
@@ -373,10 +397,13 @@ export function createSessionRegistry(options: {
     },
     get: id => sessions.get(id),
     list: () =>
-      [...sessions.values()].map(session => ({
-        ...session.info(),
-        ...(retired.has(session.id) ? { retired: true } : {})
-      })),
+      [...sessions.values()]
+        // Librarians belong to operations, not to the chat list (ADR 0151).
+        .filter(session => session.kind !== 'wiki')
+        .map(session => ({
+          ...session.info(),
+          ...(retired.has(session.id) ? { retired: true } : {})
+        })),
     close: closeSession,
     retire(id) {
       if (sessions.has(id)) {

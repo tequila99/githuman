@@ -107,20 +107,19 @@ for (const scope of ['project', 'task'] as const) {
         createdAt: '2026-11-13T12:00:00Z',
         ...extra
       }))
-      await page.route(
-        scope === 'project'
-          ? '**/api/task-journal?*'
-          : `**/api/tasks/${task.id}/journal?*`,
-        route =>
-          route.fulfill({
-            json: {
-              storeId: task.storeId,
-              throughSeq: 6,
-              nextBeforeSeq: null,
-              items
-            }
-          })
-      )
+      await page.route('**/api/task-journal?*', route => {
+        expect(new URL(route.request().url()).searchParams.get('taskId')).toBe(
+          scope === 'task' ? task.id : null
+        )
+        return route.fulfill({
+          json: {
+            storeId: task.storeId,
+            throughSeq: 6,
+            nextBeforeSeq: null,
+            items
+          }
+        })
+      })
       await page.goto(
         scope === 'project'
           ? '/#/journal'

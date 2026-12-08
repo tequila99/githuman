@@ -9,6 +9,10 @@ import { TOOLTIP_DELAY_MS } from '@/utils/tooltip'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AgentConfigOption } from '@/api/types'
+import {
+  isSubscriptionModel,
+  subscriptionModelChoices
+} from '@/utils/agent-model-filter'
 
 /** Above this many choices the menu gets a filter box (pi offers hundreds of models). */
 const FILTER_THRESHOLD = 8
@@ -24,13 +28,22 @@ const emit = defineEmits<{ (e: 'select', value: string | boolean): void }>()
 
 const { t } = useI18n()
 const filter = ref('')
+const subscriptionOnly = ref(true)
 
 const choices = computed(() => props.option.options ?? [])
+const hasSubscriptionModels = computed(() =>
+  choices.value.some(isSubscriptionModel)
+)
+const availableChoices = computed(() =>
+  hasSubscriptionModels.value && subscriptionOnly.value
+    ? subscriptionModelChoices(choices.value)
+    : choices.value
+)
 const shown = computed(() => {
   const needle = filter.value.trim().toLowerCase()
   return needle === ''
-    ? choices.value
-    : choices.value.filter(
+    ? availableChoices.value
+    : availableChoices.value.filter(
         c =>
           c.name.toLowerCase().includes(needle) ||
           c.value.toLowerCase().includes(needle)
@@ -43,6 +56,11 @@ const current = computed(
       ? props.option.name
       : String(props.option.currentValue))
 )
+
+function prepareMenu() {
+  filter.value = ''
+  subscriptionOnly.value = true
+}
 </script>
 
 <template>
@@ -78,8 +96,15 @@ const current = computed(
     <q-tooltip :delay="TOOLTIP_DELAY_MS">
       {{ option.name }}<template v-if="hint"> · {{ hint }}</template>
     </q-tooltip>
-    <q-menu anchor="top left" self="bottom left" @before-show="filter = ''">
-      <div v-if="choices.length > FILTER_THRESHOLD" class="q-pa-xs">
+    <q-menu anchor="top left" self="bottom left" @before-show="prepareMenu">
+      <div v-if="hasSubscriptionModels" class="q-pa-xs">
+        <q-toggle
+          v-model="subscriptionOnly"
+          dense
+          :label="t('agent.config.subscriptionOnly')"
+        />
+      </div>
+      <div v-if="availableChoices.length > FILTER_THRESHOLD" class="q-pa-xs">
         <q-input
           v-model="filter"
           dense

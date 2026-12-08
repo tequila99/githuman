@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyButton from '@/components/buttons/CopyButton.vue'
 import AddToAgentButton from '@/components/buttons/AddToAgentButton.vue'
 import {
   mdiCodeTags,
@@ -39,7 +40,14 @@ const modes = computed(() => [
 </script>
 <template>
   <div class="note-toolbar row items-center q-pa-md q-gutter-sm">
-    <span class="col ellipsis">{{ path }}</span>
+    <div class="note-toolbar__name col row no-wrap items-center">
+      <span class="ellipsis" :title="path">{{ path }}</span>
+      <CopyButton
+        class="note-action q-ml-xs"
+        :value="path"
+        :tooltip="t('notes.copyNoteName')"
+      />
+    </div>
     <span
       role="status"
       :class="
@@ -105,3 +113,15 @@ const modes = computed(() => [
     >
   </div>
 </template>
+
+<style scoped>
+.note-toolbar__name {
+  min-width: 0;
+}
+.note-toolbar__name > .ellipsis {
+  min-width: 0;
+}
+.note-toolbar__name > .note-action {
+  flex-shrink: 0;
+}
+</style>

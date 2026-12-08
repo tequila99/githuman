@@ -6,3 +6,13 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
+
+/** True when `value` is one of the literals in `values`; narrows to their union. */
+export function isOneOf<T extends readonly string[]>(
+  value: unknown,
+  values: T
+): value is T[number] {
+  return (
+    typeof value === 'string' && (values as readonly string[]).includes(value)
+  )
+}

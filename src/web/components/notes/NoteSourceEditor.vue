@@ -99,6 +99,7 @@ defineExpose({ prepareLink, insertLink })
       :model-value="text"
       type="textarea"
       class="note-source-field col"
+      dense
       outlined
       :label="t('notes.source')"
       input-class="note-source"

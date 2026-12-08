@@ -1,4 +1,5 @@
 import { DEFAULT_ARTIFACT_PAGE_SIZE } from '../../shared/artifacts/constants.ts'
+import { decodeCursor, encodeCursor } from './cursor.ts'
 import { takeWithinBytes } from './take-within-bytes.ts'
 import {
   ArtifactConflictError,
@@ -37,20 +38,11 @@ function readCursor(
   storeId: string,
   query: string
 ): Record<string, unknown> {
-  let data: Record<string, unknown> | null
-  try {
-    data = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
-  } catch {
-    throw new ArtifactInputError('Invalid page cursor.')
-  }
+  const data = decodeCursor(cursor)
   if (!data || data.storeId !== storeId || data.query !== query) {
     throw new ArtifactInputError('Invalid page cursor.')
   }
   return data
-}
-
-function writeCursor(data: Record<string, unknown>): string {
-  return Buffer.from(JSON.stringify(data)).toString('base64url')
 }
 
 function isPageKey(value: unknown): value is PageKey {
@@ -85,7 +77,7 @@ export function artifactPage<T>(items: T[], options: ArtifactPageOptions) {
   const page = takeWithinBytes(items.slice(offset, offset + limit), limit)
   const nextCursor =
     offset + page.length < items.length
-      ? writeCursor({ storeId, epoch, query, offset: offset + page.length })
+      ? encodeCursor({ storeId, epoch, query, offset: offset + page.length })
       : null
   return { storeId, storeEpoch: epoch, items: page, nextCursor }
 }
@@ -117,7 +109,7 @@ export function keysetPage<T>(
   const last = rows[page.length - 1]
   const nextCursor =
     page.length < rows.length && last
-      ? writeCursor({ storeId, query, after: last.key })
+      ? encodeCursor({ storeId, query, after: last.key })
       : null
   return { storeId, storeEpoch: epoch, items: page, nextCursor }
 }

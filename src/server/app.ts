@@ -18,6 +18,12 @@ import { ArtifactStorageService } from './services/artifact-storage.service.ts'
 import { ArtifactMaintenanceService } from './services/artifact-maintenance.service.ts'
 import { watchNotes } from './services/notes-watcher.service.ts'
 import { notesRoutes } from './routes/notes.ts'
+import { wikiRoutes } from './routes/wiki.ts'
+import { wikiOperationRoutes } from './routes/wiki-operations.ts'
+import { WikiService } from './services/wiki/wiki.service.ts'
+import { WikiChecksService } from './services/wiki/wiki-checks.service.ts'
+import { WikiOperationsService } from './services/wiki/wiki-operations.service.ts'
+import { watchWikis } from './services/wiki/wiki-watcher.service.ts'
 import { NotesService } from './services/notes.service.ts'
 import { NotFoundError } from './errors/http.ts'
 import { randomUUID } from 'node:crypto'
@@ -101,6 +107,8 @@ export interface BuildAppOptions {
   projectPath?: string
   /** Notes storage path, resolved relative to projectPath. */
   notesDir?: string
+  /** Wiki root, resolved relative to projectPath. Default: .githuman/wiki (ADR 0150). */
+  wikiDir?: string
   /** Directory containing the built SPA (index.html + assets). Omit if no SPA should be served (e.g. some tests). */
   staticRoot?: string
   /** Git repository this server instance operates on. Defaults to process.cwd(). */
@@ -276,6 +284,23 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       watcher.close()
     })
   }
+  const wiki = new WikiService({
+    db,
+    root: resolve(projectPath, options.wikiDir ?? '.githuman/wiki'),
+    eventBus,
+    noteExists: (storageId, noteId) => {
+      const catalog = notes.identity.catalog
+      const note =
+        storageId === catalog.storageId ? catalog.get(noteId) : undefined
+      return note?.presence === 'present' && !note.deletedAt
+    }
+  })
+  const wikiChecks = new WikiChecksService({ db, wiki })
+  app.addHook('onReady', () => wikiChecks.recover())
+  app.register(wikiRoutes, { service: wiki, checks: wikiChecks })
+  app.addHook('onClose', async () => {
+    await wiki.close()
+  })
   const artifacts =
     options.artifacts ??
     new ArtifactStorageService({
@@ -445,6 +470,25 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       openProbe: presetId => registry.openProbe(presetId)
     })
     const templates = new AgentTemplateService(db, () => registry.listPresets())
+    const wikiOperations = new WikiOperationsService({
+      db,
+      wiki,
+      notes,
+      registry,
+      templates,
+      eventBus,
+      bus
+    })
+    app.addHook('onReady', async () => {
+      await wikiOperations.recoverIngest()
+      await wikiOperations.recoverLint()
+      wikiOperations.recoverOutbox()
+    })
+    app.register(wikiOperationRoutes, { service: wikiOperations })
+    wiki.onDeleted(id => void wikiOperations.cancelForWiki(id))
+    app.addHook('onClose', () => {
+      wikiOperations.close()
+    })
     const handoffs = new TaskHandoffService(
       artifacts,
       registry,
@@ -460,7 +504,13 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       await handoffs.close()
     })
     agentRegistry = registry
-    app.register(artifactAgentRoutes, { storage: artifacts, registry, bus })
+    app.register(artifactAgentRoutes, {
+      storage: artifacts,
+      registry,
+      bus,
+      wiki,
+      wikiOperations
+    })
     artifacts.tasks.attachSessions(registry)
     artifacts.journal.attachSessions(registry)
     artifacts.lifecycle.attachSessions(registry)
@@ -498,6 +548,21 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     }
     app.addHook('onClose', async () => {
       monitor?.close()
+      watcher?.close()
+    })
+  }
+
+  if (options.watchFiles) {
+    let watcher: ReturnType<typeof watchWikis> | undefined
+    // Recovery must capture durable decisions before polling can start the writer.
+    app.addHook('onReady', async () => {
+      watcher = watchWikis(
+        wiki,
+        wikiId => eventBus.publish({ type: 'wiki:changed', wikiId }),
+        error => app.log.error({ err: error }, 'Wiki watcher failed')
+      )
+    })
+    app.addHook('onClose', async () => {
       watcher?.close()
     })
   }

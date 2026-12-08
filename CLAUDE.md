@@ -187,6 +187,58 @@ pnpm run build        # tsc (server) + quasar build (web) → dist/
   Restart даёт `interrupted`, без автоприменения. Слово `run` не использовать (GLOSSARY).
   Известно: archive/delete базы с активными дополнениями через кнопку недоступны.
 - **Режим без репозитория** (ADR 0138, #162): `detectRepository()` (`server/utils/detect-repository.ts`) никогда не бросает — любая ошибка git (нет `.git`, нет бинарника, `dubious ownership`) даёт режим 2 с причиной `reason`; `serve` не завершается. `RepositoryState` — единственный источник режима на сервере; `preHandler` в `app.ts` отвечает 409 `GHT_GIT_NOT_REPOSITORY` на git-роуты по `routeOptions.url`, кроме `/api/git/info` и WORKTREE-чтения (дерево — `worktree-files.service.ts`, без symlink, с лимитами и `truncated`). `monitorRepository` следит за корнем (не рекурсивно) и медленно опрашивает; при `git init` в корне — `repository:changed`, переход 2 → 1, обратно не идёт. Клиент: `app-info-store.repositoryAvailable`, Browse принудительно включён без записи в `safe-storage`, guard `/reviews*` → `/`. `list`/`export` без репозитория завершаются с кодом 1 до создания `.githuman/`. Без репозитория watcher не запускается: `FileIndex` держит список `WORKTREE_TTL_MS` (10 с), а обход пропускает `SENSITIVE_DIR_NAMES` (`.ssh`, `.gnupg`, `.aws`). Побочный эффект режима 2: `serve` создаёт `.githuman/` в каталоге запуска.
+- **Wiki ingest** (ADR 0151): библиотекарь — сессия kind `wiki`, отдельный
+  лимит 3, скрыта от списка чатов и шины, `deleteOnClose`, без autoApprove.
+  Операции в `wiki_operations`/`wiki_operation_targets`, черновики страниц —
+  `wiki_operation_drafts`, снимки — `wiki_sources`, журнал — `wiki_write_intents`.
+  `WikiWriter` проверяет лимит, `baseHash`, ссылки и provenance, затем фиксирует
+  durable decision и публикует точные байты; recovery доводит решённый intent,
+  чужой хеш даёт `recovery_required`. MCP `wiki.read_source/propose_targets/
+put_page/commit/submit_report` доступны только сессии своей операции.
+  Роль `DEFAULT_LIBRARIAN` — в шаблонах запуска. Отчёт живёт 5 минут.
+  Ограничения атомарности внешних файлов — [docs/wiki-ingest.md](docs/wiki-ingest.md).
+- **Wiki: query** (ADR 0152): асинхронная операция `query` с requester из
+  авторизации и замороженным scope вики; `wiki.submit_answer` сверяет citations
+  с журналом чтений (`wiki_query_reads`) и отклоняет неизвестные/неоднозначные
+  `[[slug]]`. Terminal-ответ доставляется одним durable outbox-сообщением
+  (`wiki_query_outbox`) через системную шину; TTL сохранения 5 минут. Save
+  копирует точные байты и citations в снапшот `query-answer` и запускает
+  обычный ingest; provenance не зависит от строк query. См.
+  [docs/wiki-query.md](docs/wiki-query.md).
+- **Wiki: фон и чат** (ADR 0157): все виды операций библиотекаря —
+  фоновые операции `wiki-operations-store` (отдельного store вопроса нет).
+  Активные — подписи под своими вики (`wikiIds`) в раскрытом меню; без
+  вики из списка или в свёрнутом меню — под «Вики»; диалог закрывается после ответа
+  пользователя, тост «Посмотреть» открывает просмотр; следующий шаг своей
+  операции открывается по переходу из `wiki:operation`. Из чата —
+  MCP `wiki.ingest` (заметка или Markdown → заметка в `Wiki inbox/`),
+  `wiki.query`, `wiki.lint`; библиотекарь берёт пресет, модель и уровень чата
+  (`AgentSession.modelLaunch()`), итог приходит в чат через outbox.
+- **Wiki: основа** (ADR 0150): каталог в `wiki_catalog`, содержимое — файлы
+  под корнем вики (`--wiki-dir` > `GITHUMAN_WIKI_DIR` > `.githuman/wiki`).
+  `wiki_pages`/`wiki_links`/`wiki_search_*` — проекции файлов, пересобираются
+  сканированием; `.githuman-wiki.json` — только экспорт. Корнем владеет один
+  процесс (`RootLock`: PID + время старта + nonce); устаревший lock снимается
+  через резервирующий `link()`. Все серверные записи одной вики идут через её
+  очередь в `WikiService`. Файловый доступ — `wiki-files.repo.ts` с `O_NOFOLLOW`,
+  удаление не следует по symlink. Грамматика `[[ссылок]]` общая
+  (`shared/wiki/links.ts`) для сервера и правила markdown-it. Create/update
+  каталога через MCP — только обычный чат (сессия без `kind`).
+- **Wiki: проверка и lint** (ADR 0153 и дополнения): проверка структуры — операция
+  без агента и без слота библиотекаря (`WikiChecksService`, таблица `wiki_checks`),
+  POST `/check` отвечает 202 и операцией; сама чинит только оглавление и `title`
+  из H1. Полный lint — `kind: lint` в `wiki_operations` (`startLint`, фаза
+  `linting`): библиотекарь читает `wiki.lint_findings` и правит только через
+  `wiki.edit_page` (смена цели битой ссылки, See Also) и `wiki.merge_pages`
+  (кандидаты на слияние, одно слияние за lint). `wiki.put_page` в lint запрещён;
+  отдельный инструмент вместо режима — схема MCP обязана быть объектом. Публикация
+  — `WikiWriter.commitLint` на том же intent и recovery, что у ingest; в intent
+  `afterHash: null` удаляет файл. Один lint — один пакет и один commit, затем
+  повторная проверка структуры. Постоянный отчёт — `wiki_lint_reports`
+  (запись по CAS на время начала анализа); опубликованный пакет сохраняет
+  серверный отчёт и без отчёта модели (`semanticStatus: incomplete`), после
+  рестарта его завершает `recoverLint`. Возраст страниц не проверяется. См.
+  [docs/wiki-lint.md](docs/wiki-lint.md).
 - **Git-команды только через `execFile`**, никогда `exec`/`shell: true` —
   избегает shell-инъекции по построению. Любой пользовательский ввод,
   идущий в `git`-аргументы (ref/base/from/to), обязан пройти

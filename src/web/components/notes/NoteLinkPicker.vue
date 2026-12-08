@@ -27,6 +27,8 @@ const matches = computed(() =>
           :dark="isDark"
           v-model="query"
           autofocus
+          dense
+          outlined
           :label="t('notes.findLink')"
           @keydown.enter="matches[0] && select(matches[0])" /></q-card-section
       ><q-list dense class="note-link-picker__list scroll agent-menu"

@@ -41,6 +41,26 @@ import {
   TaskListQuery
 } from '../tasks/schemas.ts'
 import { MAX_ARTIFACT_BODY_BYTES } from '../artifacts/constants.ts'
+import {
+  WikiToolCommitBody,
+  WikiToolCreateBody,
+  WikiToolEditPageBody,
+  WikiToolGetPageBody,
+  WikiToolLintFindingsBody,
+  WikiToolListBody,
+  WikiToolMergePagesBody,
+  WikiToolProposeTargetsBody,
+  WikiToolPutPageBody,
+  WikiToolIngestBody,
+  WikiToolLintBody,
+  WikiToolQueryBody,
+  WikiToolReadSnapshotBody,
+  WikiToolReadSourceBody,
+  WikiToolSearchBody,
+  WikiSubmitAnswerBody,
+  WikiToolSubmitReportBody,
+  WikiToolUpdateBody
+} from '../wiki/schemas.ts'
 
 // Keep HTTP and MCP input contracts identical, including rejection of actor overrides.
 export const ArtifactToolSchemas = {
@@ -238,7 +258,25 @@ export const ArtifactToolSchemas = {
   'types.update': Type.Object(
     { ...DefinitionParams.properties, ...ArtifactTypeUpdateBody.properties },
     { additionalProperties: false, description: 'Update a versioned type.' }
-  )
+  ),
+  'wiki.list': WikiToolListBody,
+  'wiki.search': WikiToolSearchBody,
+  'wiki.get_page': WikiToolGetPageBody,
+  'wiki.read_snapshot': WikiToolReadSnapshotBody,
+  'wiki.create': WikiToolCreateBody,
+  'wiki.update': WikiToolUpdateBody,
+  'wiki.read_source': WikiToolReadSourceBody,
+  'wiki.propose_targets': WikiToolProposeTargetsBody,
+  'wiki.put_page': WikiToolPutPageBody,
+  'wiki.edit_page': WikiToolEditPageBody,
+  'wiki.lint_findings': WikiToolLintFindingsBody,
+  'wiki.merge_pages': WikiToolMergePagesBody,
+  'wiki.commit': WikiToolCommitBody,
+  'wiki.submit_report': WikiToolSubmitReportBody,
+  'wiki.ingest': WikiToolIngestBody,
+  'wiki.lint': WikiToolLintBody,
+  'wiki.query': WikiToolQueryBody,
+  'wiki.submit_answer': WikiSubmitAnswerBody
 } as const
 
 export const ArtifactBridgeParams = Type.Object(

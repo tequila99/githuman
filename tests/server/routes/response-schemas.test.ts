@@ -19,6 +19,7 @@ import {
   getFilesAtRef,
   getRepositoryInfo
 } from '../../../src/server/services/git.service.ts'
+import { runCheck, runCheckOperation } from '../helpers/wiki-check.ts'
 import {
   findReviewById,
   listReviews
@@ -618,4 +619,64 @@ test('template response schemas preserve the complete nullable-level body', asyn
   })
   assert.equal(update.statusCode, 200)
   assert.deepEqual(update.json(), json(service.get(template.id)))
+})
+
+test('wiki routes write every field of their schemas', async t => {
+  const project = mkdtempSync(join(tmpdir(), 'wiki-schemas-'))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const db = createTestDatabase()
+  const app = buildApp({ projectPath: project, db })
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/wiki',
+    payload: { requestId: 'r', name: 'Schema', language: 'en' }
+  })
+  const wiki = created.json<{ id: string; dirSlug: string }>()
+  const dir = join(project, '.githuman', 'wiki', wiki.dirSlug)
+  writeFileSync(
+    join(dir, 'raw', 'snap.md'),
+    '---\ngithuman_source:\n  noteId: n\n  storageId: s\n  path: p.md\n  hash: h\n  ingestedAt: 2026-12-01T00:00:00Z\n---\nbody'
+  )
+  writeFileSync(
+    join(dir, 'src.md'),
+    '---\ntitle: Src\ntype: source\ntags: [a]\ncreated: 2026-12-01T00:00:00Z\nupdated: 2026-12-01T00:00:00Z\nsources: [raw/snap.md]\n---\nText [[nope]]'
+  )
+  await runCheck(app, wiki.id)
+  const urls = [
+    '/api/wiki',
+    `/api/wiki/${wiki.id}`,
+    `/api/wiki/${wiki.id}/pages`,
+    `/api/wiki/${wiki.id}/pages/src`,
+    `/api/wiki/${wiki.id}/raw/snap.md`,
+    '/api/wiki/search?q=text'
+  ]
+  const bodies = await Promise.all(
+    urls.map(async url => (await app.inject(url)).json())
+  )
+  const operation = await runCheckOperation(app, wiki.id)
+  const check = operation.check
+  assert.ok(check)
+  await app.close()
+  const { WikiService } =
+    await import('../../../src/server/services/wiki/wiki.service.ts')
+  const { createEventBus } = await import('../../../src/server/event-bus.ts')
+  const service = new WikiService({
+    db,
+    root: join(project, '.githuman', 'wiki'),
+    eventBus: createEventBus()
+  })
+  t.after(() => service.close())
+  const expected = [
+    await service.list(),
+    await service.get(wiki.id),
+    await service.pages(wiki.id),
+    await service.page(wiki.id, 'src'),
+    await service.snapshot(wiki.id, 'snap.md'),
+    await service.search('text', null)
+  ]
+  assert.deepEqual(bodies, json(expected))
+  assert.deepEqual(
+    check,
+    json({ ...(await service.check(wiki.id)), checkedAt: check.checkedAt })
+  )
 })
