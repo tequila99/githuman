@@ -31,6 +31,8 @@ import { useAppInfoStore } from '@/stores/app-info-store'
 import { useWorkspaceNavigation } from '@/composables/use-workspace-navigation'
 
 const leftDrawerOpen = defineModel<boolean | null>({ required: true })
+// The layout computes the width, so the agent panel uses the same value.
+defineProps<{ width: number }>()
 
 const { t } = useI18n()
 const { narrow } = useWorkspaceNavigation()
@@ -54,8 +56,9 @@ const { version } = storeToRefs(appInfo)
     v-model="leftDrawerOpen"
     :breakpoint="NAV_BREAKPOINT"
     bordered
-    :width="220"
+    :width="width"
     :dark="isDark"
+    class="main-menu"
   >
     <div class="fit column no-wrap">
       <q-list class="col scroll">
@@ -146,7 +149,7 @@ const { version } = storeToRefs(appInfo)
             </q-item-section>
           </template>
 
-          <q-list dense class="agent-menu__chats">
+          <q-list dense class="main-menu__sublist">
             <q-item
               v-for="entry in agentStore.list"
               :key="entry.info.id"
@@ -156,11 +159,11 @@ const { version } = storeToRefs(appInfo)
               active-class="text-primary"
               @click="agentStore.openChat(entry.info.id)"
             >
-              <q-item-section avatar class="agent-menu__dot">
+              <q-item-section avatar class="main-menu__sublist-lead">
                 <AgentChatStatusDot :entry="entry" />
               </q-item-section>
-              <q-item-section>
-                <q-item-label lines="1" class="agent-menu__chat-name">{{
+              <q-item-section class="main-menu__sublist-text">
+                <q-item-label lines="1" :title="entry.info.name">{{
                   entry.info.name
                 }}</q-item-label>
               </q-item-section>
@@ -202,16 +205,3 @@ const { version } = storeToRefs(appInfo)
     <DevicesDialog v-if="devicesOpen" @close="devicesOpen = false" />
   </q-drawer>
 </template>
-
-<style scoped>
-.agent-menu__chats {
-  padding: 4px 0 8px;
-}
-.agent-menu__chat-name {
-  font-family: var(--font-agent);
-}
-.agent-menu__dot {
-  min-width: 28px;
-  padding-left: 8px;
-}
-</style>

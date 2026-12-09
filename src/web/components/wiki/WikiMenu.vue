@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiBookOpenPageVariantOutline } from '@mdi/js'
+import { mdiBookOpenPageVariantOutline, mdiBookOutline } from '@mdi/js'
 import WikiOperationRow from './WikiOperationRow.vue'
 import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
 import { computed, ref } from 'vue'
@@ -73,7 +73,7 @@ function openWiki(wiki: Wiki) {
         />
       </q-item-section>
     </template>
-    <q-list dense class="wiki-menu__list">
+    <q-list dense class="main-menu__sublist">
       <q-item
         v-for="wiki in store.wikis"
         :key="wiki.id"
@@ -83,7 +83,10 @@ function openWiki(wiki: Wiki) {
         active-class="text-primary"
         @click="openWiki(wiki)"
       >
-        <q-item-section class="wiki-menu__text">
+        <q-item-section avatar class="main-menu__sublist-lead">
+          <q-icon class="app-icon-neutral" size="16px" :name="mdiBookOutline" />
+        </q-item-section>
+        <q-item-section class="main-menu__sublist-text">
           <q-item-label lines="1" :title="wiki.name">{{
             wiki.name
           }}</q-item-label>
@@ -123,15 +126,3 @@ function openWiki(wiki: Wiki) {
     </q-list>
   </q-expansion-item>
 </template>
-
-<style scoped>
-/* The geometry repeats the template list, so the names align. */
-.wiki-menu__list {
-  padding: 4px 0 8px;
-  /* Syne has no Cyrillic glyphs: one font keeps Latin and Cyrillic names alike. */
-  font-family: var(--font-agent);
-}
-.wiki-menu__text {
-  min-width: 0;
-}
-</style>

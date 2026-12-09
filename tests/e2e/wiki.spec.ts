@@ -16,6 +16,8 @@ function page(title: string, type: string, sources: string[], body: string) {
 test('a wiki is created, shows external pages with links and search, and is deleted by name', async ({
   page: browser
 }) => {
+  // The test uses the wiki group of the main menu, so the menu must be pinned.
+  await browser.setViewportSize({ width: 1440, height: 900 })
   await browser.goto('/#/wiki')
   await browser.getByRole('button', { name: 'New wiki' }).first().click()
   const create = browser.getByRole('dialog')

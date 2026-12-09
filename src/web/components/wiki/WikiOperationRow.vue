@@ -63,7 +63,6 @@ const activity = computed(() => {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  font-family: var(--font-agent);
 }
 .wiki-operation-row__details {
   display: flex;
