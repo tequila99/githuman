@@ -56,6 +56,9 @@ const editingTitle = shallowRef(false)
 /* A read-only title looks like plain text, so Quasar must not dim it. */
 .task-pane__title.disabled {
   opacity: 1 !important;
-  cursor: default;
+  cursor: default !important;
+}
+.task-pane__title.disabled * {
+  cursor: default !important;
 }
 </style>

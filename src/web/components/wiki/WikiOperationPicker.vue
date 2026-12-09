@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DialogHeader from '@/components/DialogHeader.vue'
 import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
@@ -13,6 +13,14 @@ const options = computed(() =>
     value: operation.id,
     label: wikiOperationCaption(t, operation).caption
   }))
+)
+
+// The menu icon opens one operation at once, so a choice of fewer than two has no use.
+watch(
+  () => store.activeOperations.length,
+  count => {
+    if (count < 2) open.value = false
+  }
 )
 
 function choose(id: string) {
