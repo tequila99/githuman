@@ -271,10 +271,14 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
     }
   }
 
-  /** SSE wiki:operation: refresh the list and the operation that the dialog shows. */
-  async function changed(id: string) {
+  /**
+   * Answer to a batch of SSE wiki:operation events: one list read for the batch,
+   * then the operation that the dialog shows, if the batch names it.
+   */
+  async function changed(ids: readonly string[]) {
     await load()
-    if (operation.value?.id === id) await loadOperation(id)
+    const id = operation.value?.id
+    if (id !== undefined && ids.includes(id)) await loadOperation(id)
   }
 
   return {

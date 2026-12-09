@@ -168,3 +168,22 @@ test('a lint that starts at once stays in the background and a failure is thrown
   })
   await assert.rejects(store.startLint('w1'), /Conflict/)
 })
+
+test('a batch of wiki:operation events reads the list once and the shown operation once (ADR 0158)', async t => {
+  setActivePinia(createPinia())
+  const store = useWikiOperationsStore()
+  const shown = operation('shown')
+  const list = t.mock.method(wikiOperationsApi, 'list', async () => ({
+    operations: [shown, operation('other')]
+  }))
+  const get = t.mock.method(wikiOperationsApi, 'get', async () => shown)
+  t.mock.method(wikiOperationsApi, 'transcript', async () => ({ entries: [] }))
+  await store.openOperation('shown')
+  get.mock.resetCalls()
+  await store.changed(['other', 'a', 'b'])
+  assert.equal(list.mock.callCount(), 1)
+  assert.equal(get.mock.callCount(), 0)
+  await store.changed(['other', 'shown'])
+  assert.equal(list.mock.callCount(), 2)
+  assert.equal(get.mock.callCount(), 1)
+})

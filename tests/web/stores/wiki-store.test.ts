@@ -105,9 +105,9 @@ test('wiki:changed for another wiki refreshes only the catalog; search uses the 
   })
   const store = useWikiStore()
   await store.open(WIKI.id, 'index')
-  await store.changed('22222222-2222-4222-8222-222222222222')
+  await store.changed(['22222222-2222-4222-8222-222222222222'])
   assert.equal(pagesCalls, 1)
-  await store.changed(WIKI.id)
+  await store.changed([WIKI.id])
   assert.equal(pagesCalls, 2)
   store.query = 'x'
   await store.search()
@@ -140,4 +140,27 @@ test('a late search response does not bring back results after the query is clea
   resolve()
   await pending
   assert.equal(store.results, null)
+})
+
+test('a batch of wiki:changed events reads the catalog and the open wiki once (ADR 0158)', async t => {
+  setActivePinia(createPinia())
+  const list = t.mock.method(wikiApi, 'list', async () => ({
+    wikis: [WIKI],
+    root: '/r'
+  }))
+  const pages = t.mock.method(wikiApi, 'pages', async () => [SUMMARY])
+  const pageRead = t.mock.method(
+    wikiApi,
+    'page',
+    async (_id: string, slug: string) => page(slug)
+  )
+  const store = useWikiStore()
+  await store.open(WIKI.id, 'index')
+  list.mock.resetCalls()
+  pages.mock.resetCalls()
+  pageRead.mock.resetCalls()
+  await store.changed([null, WIKI.id, '22222222-2222-4222-8222-222222222222'])
+  assert.equal(list.mock.callCount(), 1)
+  assert.equal(pages.mock.callCount(), 1)
+  assert.equal(pageRead.mock.callCount(), 1)
 })

@@ -61,6 +61,18 @@ export interface AgentSessionRegistry {
   /** Whether create() can start one more chat, evicting a retired validator if needed. */
   hasFreeSlot: () => boolean
   /**
+   * Whether the client sees this session. `isClientMessage()` drops the
+   * messages of other sessions; `subscribe()` still delivers them to server
+   * code.
+   */
+  isListed: (sessionId: string) => boolean
+  /**
+   * Whether the client stream carries the message. The stream route filters
+   * through this method instead of passing `isListed` around as a detached
+   * reference.
+   */
+  isClientMessage: (message: AgentStreamMessage) => boolean
+  /**
    * Registers a session and starts its agent in the background: the session is
    * `starting` until the handshake is done, and `closed` (with `error`) if it fails.
    */
@@ -94,6 +106,35 @@ export interface AgentSessionRegistry {
    * delivers live messages. Returns an unsubscribe function.
    */
   subscribe: (listener: AgentStreamListener, afterId?: number) => () => void
+}
+
+// Session kinds that the chat list and the client stream never show (ADR 0158).
+// A validator stays listed, because `--debug-validation` keeps its window open.
+const UNLISTED_SESSION_KINDS: readonly AgentSessionKind[] = ['wiki']
+
+/** Tells whether the client sees sessions of this kind in the list and in the stream. */
+export function isListedKind(kind: AgentSessionKind | undefined): boolean {
+  return kind === undefined || !UNLISTED_SESSION_KINDS.includes(kind)
+}
+
+/**
+ * Tells whether the client stream carries the message. Messages of a session
+ * that the client does not list would only make it re-read the list (ADR 0158).
+ */
+function isClientMessage(
+  isListed: (sessionId: string) => boolean,
+  message: AgentStreamMessage
+): boolean {
+  switch (message.type) {
+    case 'event':
+      return isListed(message.envelope.sessionId)
+    case 'gap':
+      return isListed(message.sessionId)
+    case 'state':
+      return isListed(message.state.sessionId)
+    default:
+      return true
+  }
 }
 
 export function startsWithAutoApprove(
@@ -182,6 +223,13 @@ export function createSessionRegistry(options: {
     }
   }
 
+  /** The list changes for the client only when the session is listed. */
+  function broadcastSessions(kind: AgentSessionKind | undefined): void {
+    if (isListedKind(kind)) {
+      broadcast({ type: 'sessions' })
+    }
+  }
+
   function drop(id: string): void {
     revoke(id)
     unsubscribeSession.get(id)?.()
@@ -203,10 +251,12 @@ export function createSessionRegistry(options: {
     if (!session) {
       return false
     }
+    // `drop()` removes the session, so the kind is read first.
+    const { kind } = session
     session.close()
     releaseSource(id)
     drop(id)
-    broadcast({ type: 'sessions' })
+    broadcastSessions(kind)
     return true
   }
 
@@ -223,6 +273,11 @@ export function createSessionRegistry(options: {
     for (const id of sessions.keys()) {
       drop(id)
     }
+  }
+
+  const isListed = (id: string) => {
+    const session = sessions.get(id)
+    return session !== undefined && isListedKind(session.kind)
   }
 
   return {
@@ -260,8 +315,10 @@ export function createSessionRegistry(options: {
     notifyArtifactActionsChanged: () => broadcast({ type: 'artifact-actions' }),
     listPresets: () => options.presets.map(describePreset),
     hasFreeSlot: () =>
-      [...sessions.values()].filter(session => session.kind !== 'wiki').length <
-        MAX_AGENT_SESSIONS || retired.size > 0,
+      [...sessions.values()].filter(session => isListedKind(session.kind))
+        .length < MAX_AGENT_SESSIONS || retired.size > 0,
+    isListed,
+    isClientMessage: message => isClientMessage(isListed, message),
     create(presetId, reviewId, name, deviceId, permissionPolicy, kind, launch) {
       const preset = options.presets.find(p => p.id === presetId)
       if (!preset) {
@@ -278,8 +335,8 @@ export function createSessionRegistry(options: {
           )
         }
       } else {
-        const chats = [...sessions.values()].filter(
-          session => session.kind !== 'wiki'
+        const chats = [...sessions.values()].filter(session =>
+          isListedKind(session.kind)
         ).length
         if (chats >= MAX_AGENT_SESSIONS) {
           // A Set keeps insertion order, so the first retired session is the oldest.
@@ -289,7 +346,7 @@ export function createSessionRegistry(options: {
           }
         }
         if (
-          [...sessions.values()].filter(session => session.kind !== 'wiki')
+          [...sessions.values()].filter(session => isListedKind(session.kind))
             .length >= MAX_AGENT_SESSIONS
         ) {
           throw new TooManyAgentSessionsError(
@@ -302,7 +359,7 @@ export function createSessionRegistry(options: {
         onJournalEvent: options.onJournalEvent,
         onTurnComplete: options.onTurnComplete,
         onJournalError: options.onJournalError,
-        onAccessChanged: () => broadcast({ type: 'sessions' }),
+        onAccessChanged: () => broadcastSessions(kind),
         permissionPolicy,
         deleteOnClose: kind === 'validation' || kind === 'wiki',
         autoApprove: startsWithAutoApprove(preset, permissionPolicy, kind),
@@ -343,7 +400,7 @@ export function createSessionRegistry(options: {
           if (closed) {
             // Restoring the source can emit an event with a higher ID.
             releaseSource(session.id)
-            broadcast({ type: 'sessions' })
+            broadcastSessions(kind)
           }
         })
       )
@@ -357,7 +414,7 @@ export function createSessionRegistry(options: {
         }
         deviceReleases.set(session.id, release)
       }
-      broadcast({ type: 'sessions' })
+      broadcastSessions(kind)
       void session.start()
       return session
     },
@@ -399,7 +456,7 @@ export function createSessionRegistry(options: {
     list: () =>
       [...sessions.values()]
         // Librarians belong to operations, not to the chat list (ADR 0151).
-        .filter(session => session.kind !== 'wiki')
+        .filter(session => isListedKind(session.kind))
         .map(session => ({
           ...session.info(),
           ...(retired.has(session.id) ? { retired: true } : {})
@@ -410,7 +467,7 @@ export function createSessionRegistry(options: {
         retired.add(id)
         // A retired validator stays open for inspection, but its key must stop working.
         revoke(id)
-        broadcast({ type: 'sessions' })
+        broadcastSessions(sessions.get(id)?.kind)
       }
     },
     closeAll,
