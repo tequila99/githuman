@@ -60,12 +60,12 @@ function roleLabel(template: AgentTemplate): string | undefined {
         />
       </q-item-section>
     </template>
-    <q-list dense class="agent-templates__list">
+    <q-list dense class="main-menu__sublist">
       <q-item v-for="template in store.templates" :key="template.id">
-        <q-item-section avatar class="agent-templates__icon">
+        <q-item-section avatar class="main-menu__sublist-lead">
           <q-icon
             :class="template.roles.length ? 'text-primary' : 'app-icon-neutral'"
-            :size="template.roles.length ? '18px' : '14px'"
+            size="16px"
             :title="roleLabel(template)"
             :aria-label="roleLabel(template)"
             :aria-hidden="template.roles.length ? 'false' : 'true'"
@@ -75,7 +75,7 @@ function roleLabel(template: AgentTemplate): string | undefined {
             "
           />
         </q-item-section>
-        <q-item-section class="agent-templates__text">
+        <q-item-section class="main-menu__sublist-text">
           <q-item-label
             lines="1"
             :title="template.name"
@@ -130,18 +130,3 @@ function roleLabel(template: AgentTemplate): string | undefined {
     :template="formTemplate"
   />
 </template>
-
-<style scoped>
-/* The geometry repeats the chat list in MainMenu, so the names align. */
-.agent-templates__list {
-  padding: 4px 0 8px;
-}
-.agent-templates__icon {
-  min-width: 28px;
-  padding-left: 8px;
-}
-.agent-templates__text {
-  font-family: var(--font-agent);
-  min-width: 0;
-}
-</style>

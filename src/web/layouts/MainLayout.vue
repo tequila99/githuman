@@ -16,6 +16,7 @@ import { useRepositoryStore } from '@/stores/repository-store'
 import { useServerEvents } from '@/composables/use-server-events'
 import { useAgentStore } from '@/stores/agent-store'
 import { useNavDrawer } from '@/composables/use-nav-drawer'
+import { MAIN_MENU_WIDTH } from '@/constants/main-menu'
 import AgentSidebar from '@/components/agent/AgentSidebar.vue'
 import MainHeader from '@/components/MainHeader.vue'
 import ArtifactValidatorChoiceDialog from '@/components/artifacts/ArtifactValidatorChoiceDialog.vue'
@@ -107,6 +108,7 @@ const { enabled: agentEnabled } = storeToRefs(useAgentStore())
 const { isLocal } = storeToRefs(useAccessStore())
 const {
   open: leftDrawerOpen,
+  pinned: leftDrawerPinned,
   toggle: toggleLeftDrawer,
   onResize
 } = useNavDrawer()
@@ -145,7 +147,10 @@ const {
     <WikiIngestDialog v-if="agentEnabled" />
     <WikiQueryDialog v-if="agentEnabled" />
     <MainMenu v-model="leftDrawerOpen" />
-    <AgentSidebar v-if="agentEnabled" />
+    <AgentSidebar
+      v-if="agentEnabled"
+      :menu-width="leftDrawerPinned ? MAIN_MENU_WIDTH : 0"
+    />
     <DeviceRequestDialog v-if="isLocal" />
     <WorkspaceFooter
       v-if="

@@ -262,7 +262,10 @@ test('journal virtualizes loaded pages and opens the full multiline entry', asyn
       return list.getByText(/Oldest journal entry/).isVisible()
     })
     .toBe(true)
-  await list.getByText(/Oldest journal entry/).click()
+  // The window dock floats at the bottom center and can cover the middle of the row.
+  await list
+    .getByText(/Oldest journal entry/)
+    .click({ position: { x: 16, y: 8 } })
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   await expect(dialog.locator('.journal-entry__body')).toHaveText(fullText)

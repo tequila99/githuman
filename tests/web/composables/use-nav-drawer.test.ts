@@ -1,6 +1,7 @@
 import { afterEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  NAV_BREAKPOINT,
   NAV_STORAGE_KEY,
   initNavState,
   readDesktopOpen,
@@ -24,13 +25,13 @@ afterEach(() => setStorageBackend(null))
 
 describe('initNavState', () => {
   it('shows the drawer in a wide window and hides it in a narrow one', () => {
-    assert.equal(initNavState(1024, true).visible, true)
-    assert.equal(initNavState(1023, true).visible, false)
+    assert.equal(initNavState(NAV_BREAKPOINT + 1, true).visible, true)
+    assert.equal(initNavState(NAV_BREAKPOINT, true).visible, false)
   })
 
   it('keeps a closed drawer closed at any width', () => {
-    assert.equal(initNavState(1024, false).visible, false)
-    assert.equal(initNavState(1023, false).visible, false)
+    assert.equal(initNavState(NAV_BREAKPOINT + 1, false).visible, false)
+    assert.equal(initNavState(NAV_BREAKPOINT, false).visible, false)
   })
 })
 

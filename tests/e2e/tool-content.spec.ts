@@ -181,6 +181,8 @@ test('chat lazily formats tool output and replaces tokens after an update', asyn
       data: { text: 'json-preview:first' }
     })
     await ready()
+    // The test opens the chat from the main menu, so the menu must be pinned.
+    await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/#/?uiPane=agent')
     await page
       .getByRole('button', { name: 'ready JSON inspector', exact: true })

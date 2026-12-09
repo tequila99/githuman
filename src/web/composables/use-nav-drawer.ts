@@ -2,8 +2,11 @@ import { computed, nextTick, ref } from 'vue'
 import { useQuasar } from 'quasar'
 import { safeStorage } from '@/utils/safe-storage'
 
-/** Quasar's default for `q-drawer`: a window this wide or narrower counts as narrow. */
-export const NAV_BREAKPOINT = 1023
+/**
+ * The screen width of an HD (WXGA) laptop. A window this wide or narrower
+ * shows the overlay menu.
+ */
+export const NAV_BREAKPOINT = 1366
 /** Where the open/closed choice for a wide window is remembered between page loads. */
 export const NAV_STORAGE_KEY = 'githuman.navDrawerOpen'
 
@@ -57,8 +60,9 @@ export function toggleNavState(state: NavState): NavState {
 }
 
 /**
- * State of the left menu drawer. `open` is the `q-drawer` model, `toggle` the
- * header button, `onResize` the `q-layout` resize event.
+ * State of the main menu. `open` is the `q-drawer` model, `pinned` tells if the
+ * menu takes room from the page, `toggle` is the header button, `onResize` is
+ * the `q-layout` resize event.
  */
 export function useNavDrawer() {
   const $q = useQuasar()
@@ -90,5 +94,8 @@ export function useNavDrawer() {
     }
   }
 
-  return { open, toggle, onResize }
+  // A pinned menu takes room from the page. The overlay menu does not.
+  const pinned = computed(() => nav.value.desktop && nav.value.visible)
+
+  return { open, pinned, toggle, onResize }
 }
