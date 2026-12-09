@@ -19,6 +19,8 @@ import { createTempGitRepo } from '../helpers/git-fixture.ts'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
 import { buildApp } from '../../../src/server/app.ts'
 import type { AgentPreset } from '../../../src/shared/agents/types.ts'
+import type { NotesIndex } from '../../../src/shared/notes/types.ts'
+import type { Wiki, WikiOperation } from '../../../src/shared/wiki/types.ts'
 import { MAX_AGENT_SESSIONS } from '../../../src/shared/agents/constants.ts'
 import {
   type AgentChatEnvelope,
@@ -1230,3 +1232,77 @@ for (const embedded of ['1', '0']) {
     }
   )
 }
+
+/** Tells which session a frame of the client stream is about. */
+function frameSession(frame: { event: string; data: unknown }): unknown {
+  const data = frame.data as Record<string, unknown>
+  return ['agent', 'gap', 'state'].includes(frame.event)
+    ? data.sessionId
+    : undefined
+}
+
+test('the client stream carries no frame of a librarian session, a chat still gets its frames (ADR 0158)', async t => {
+  const { app, address, createSession } = await setup(t)
+  const live = openEvents(t, address, null)
+  await app.inject({
+    method: 'POST',
+    url: '/api/notes/document',
+    payload: { path: 'Note.md', text: '---\ntitle: Note\n---\n\nBody' }
+  })
+  const index = (await app.inject('/api/notes')).json<NotesIndex>()
+  const note = index.entries.find(entry => entry.path === 'Note.md')
+  assert.ok(note?.id && index.storageId)
+  const wiki = (
+    await app.inject({
+      method: 'POST',
+      url: '/api/wiki',
+      payload: { requestId: 'w', name: 'Wiki', language: 'en' }
+    })
+  ).json<Wiki>()
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/wiki/operations',
+    payload: {
+      requestId: 'op',
+      kind: 'ingest',
+      note: { storageId: index.storageId, noteId: note.id },
+      wikiIds: [wiki.id]
+    }
+  })
+  assert.equal(created.statusCode, 201, created.body)
+  const { id: operationId } = created.json<WikiOperation>()
+  const chosen = await app.inject({
+    method: 'POST',
+    url: `/api/wiki/operations/${operationId}/choice`,
+    payload: { choice: { presetId: 'fake' } }
+  })
+  assert.equal(chosen.statusCode, 200, chosen.body)
+  let librarian: string | null = null
+  const deadline = Date.now() + 10_000
+  while (librarian === null) {
+    assert.ok(Date.now() < deadline, 'the librarian session did not start')
+    const operation = (
+      await app.inject(`/api/wiki/operations/${operationId}`)
+    ).json<WikiOperation>()
+    librarian = operation.sessionId
+    if (librarian === null) await sleep(20)
+  }
+  // A stream opened now replays `state` of every session the server has.
+  const replay = openEvents(t, address, null, 0)
+  const chat = await createSession()
+  await live.waitFor(() => live.all.some(e => e.sessionId === chat))
+  await replay.waitFor(() => replay.all.some(e => e.sessionId === chat))
+
+  for (const stream of [live, replay]) {
+    const sessions = stream.frames.map(frameSession)
+    assert.ok(!sessions.includes(librarian), 'no frame of the librarian')
+    assert.ok(sessions.includes(chat), 'the chat frames arrive')
+  }
+  const list = (await (
+    await fetch(new URL('/api/agent/sessions', address))
+  ).json()) as AgentSessionInfo[]
+  assert.deepEqual(
+    list.map(session => session.id),
+    [chat]
+  )
+})

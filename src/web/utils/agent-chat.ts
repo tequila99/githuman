@@ -11,6 +11,7 @@ import type {
   AgentToolDiff,
   AgentToolStatus
 } from '@/api/types'
+import { equalArrays } from '@/utils/equal-arrays'
 import { isRecord } from '@/utils/guards'
 
 export type ChatItem =
@@ -338,4 +339,27 @@ export function parseEnvelope(data: string): AgentChatEnvelope | null {
     return parsed as unknown as AgentChatEnvelope
   }
   return null
+}
+
+/**
+ * True when two snapshots of one session hold the same data. It compares every
+ * key, so a field added later cannot escape the check.
+ */
+export function sameSessionInfo(
+  a: AgentSessionInfo,
+  b: AgentSessionInfo
+): boolean {
+  const left: Record<string, unknown> = { ...a }
+  const right: Record<string, unknown> = { ...b }
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)])
+  for (const key of keys) {
+    const x = left[key]
+    const y = right[key]
+    const same =
+      Array.isArray(x) && Array.isArray(y) ? equalArrays(x, y) : Object.is(x, y)
+    if (!same) {
+      return false
+    }
+  }
+  return true
 }
