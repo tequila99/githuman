@@ -34,6 +34,8 @@ import { useWikiStore } from '@/stores/wiki-store'
 import { useWikiPageLifecycle } from '@/composables/wiki/use-wiki-page-lifecycle'
 import { useWikiOperationPoll } from '@/composables/wiki/use-wiki-operation-poll'
 import { isRecord } from '@/utils/guards'
+import { createEventBatch } from '@/utils/event-batch'
+import { WIKI_REFETCH_WINDOW_MS } from '@/constants/wiki'
 import { useWorkspaceCoordinator } from '@/composables/use-workspace-coordinator'
 import WorkspaceFooter from '@/components/WorkspaceFooter.vue'
 import { useVisibleViewport } from '@/composables/use-visible-viewport'
@@ -91,15 +93,24 @@ const wikiOperations = useWikiOperationsStore()
 useWikiOperationNotices()
 useWikiOperationPoll()
 void wikiOperations.load()
+// A null key stands for a catch-up that carries no operation id. It needs only
+// the list read, and `changed()` reads the list once for each batch.
+const wikiOperationBatch = createEventBatch<string | null>(
+  keys => void wikiOperations.changed(keys.filter(key => key !== null)),
+  WIKI_REFETCH_WINDOW_MS
+)
 const wikiOperationEvents = useServerEvents(['wiki:operation'], data => {
   // A catch-up after a reconnect carries no data.
-  if (isRecord(data) && typeof data.operationId === 'string') {
-    void wikiOperations.changed(data.operationId)
-  } else {
-    void wikiOperations.load()
-  }
+  wikiOperationBatch.add(
+    isRecord(data) && typeof data.operationId === 'string'
+      ? data.operationId
+      : null
+  )
 })
-onUnmounted(wikiOperationEvents.close)
+onUnmounted(() => {
+  wikiOperationEvents.close()
+  wikiOperationBatch.dispose()
+})
 
 // One owner of the request queue for the whole shell, so it works on every page (ADR 0116).
 const artifactActions = useArtifactActions()

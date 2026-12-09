@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { MAX_AGENT_SESSIONS } from '../../../../src/shared/agents/constants.ts'
 import {
   createSessionRegistry,
+  isClientMessage,
   startsWithAutoApprove,
   type AgentStreamMessage
 } from '../../../../src/server/services/agent/session-registry.ts'
@@ -326,4 +327,179 @@ test('closing a handoff successor emits closure before restoring source auto-app
   assert.deepEqual(restored?.event, { type: 'auto-approve', enabled: true })
   assert.ok(closure.id < restored.id)
   assert.equal(source.state().autoApprove, true)
+})
+
+test('a wiki session is hidden from the client but a validation session is not (ADR 0158)', t => {
+  const registry = createSessionRegistry({
+    presets: [preset],
+    repositoryPath: process.cwd()
+  })
+  t.after(() => registry.closeAll())
+  const chat = registry.create('fake', null)
+  const wiki = registry.create(
+    'fake',
+    null,
+    undefined,
+    undefined,
+    undefined,
+    'wiki'
+  )
+  const validation = registry.create(
+    'fake',
+    null,
+    undefined,
+    undefined,
+    undefined,
+    'validation'
+  )
+  assert.equal(registry.isListed(chat.id), true)
+  assert.equal(registry.isListed(wiki.id), false)
+  // `--debug-validation` keeps a validator open for the user to inspect.
+  assert.equal(registry.isListed(validation.id), true)
+  assert.equal(registry.isListed('unknown'), false)
+  assert.deepEqual(
+    registry
+      .list()
+      .map(item => item.id)
+      .sort(),
+    [chat.id, validation.id].sort()
+  )
+})
+
+test('server code still gets the messages of a wiki session, but the list signal is not sent', async t => {
+  const registry = createSessionRegistry({
+    presets: [preset],
+    repositoryPath: process.cwd()
+  })
+  t.after(() => registry.closeAll())
+  const received: AgentStreamMessage[] = []
+  registry.subscribe(message => received.push(message))
+  const wiki = registry.create(
+    'fake',
+    null,
+    undefined,
+    undefined,
+    undefined,
+    'wiki'
+  )
+  await untilReady(registry, wiki.id)
+  assert.ok(
+    received.some(m => m.type === 'event' && m.envelope.sessionId === wiki.id),
+    'a subscriber of the registry sees the events of the wiki session'
+  )
+  registry.close(wiki.id)
+  assert.ok(
+    received.some(
+      m =>
+        m.type === 'event' &&
+        m.envelope.sessionId === wiki.id &&
+        m.envelope.event.type === 'status' &&
+        m.envelope.event.status === 'closed'
+    ),
+    'BusService needs the closed event of every session'
+  )
+  assert.equal(
+    received.filter(m => m.type === 'sessions').length,
+    0,
+    'creating and closing a wiki session does not change the list'
+  )
+})
+
+test('the list signal is sent when a listed session opens and closes', t => {
+  const registry = createSessionRegistry({
+    presets: [preset],
+    repositoryPath: process.cwd()
+  })
+  t.after(() => registry.closeAll())
+  let signals = 0
+  registry.subscribe(message => {
+    if (message.type === 'sessions') signals++
+  })
+  const chat = registry.create('fake', null)
+  assert.equal(signals, 1)
+  registry.close(chat.id)
+  // The closed event and the close call each send the signal, as before ADR 0158.
+  assert.ok(signals > 1)
+})
+
+// Helpers of the client message filter tests: only the listed session is 'chat'.
+const listed = (id: string) => id === 'chat'
+const envelope = (sessionId: string) =>
+  ({
+    id: 1,
+    sessionId,
+    event: { type: 'status', status: 'ready' }
+  }) as unknown as AgentStreamMessage extends { envelope: infer E } ? E : never
+const state = (sessionId: string) =>
+  ({ sessionId }) as unknown as Extract<
+    AgentStreamMessage,
+    { type: 'state' }
+  >['state']
+
+test('the client message filter drops event, state and gap of unlisted sessions only', () => {
+  assert.equal(
+    isClientMessage(listed, { type: 'event', envelope: envelope('chat') }),
+    true
+  )
+  assert.equal(
+    isClientMessage(listed, { type: 'event', envelope: envelope('wiki') }),
+    false
+  )
+  assert.equal(
+    isClientMessage(listed, { type: 'gap', sessionId: 'chat' }),
+    true
+  )
+  assert.equal(
+    isClientMessage(listed, { type: 'gap', sessionId: 'wiki' }),
+    false
+  )
+  assert.equal(
+    isClientMessage(listed, { type: 'state', state: state('chat') }),
+    true
+  )
+  assert.equal(
+    isClientMessage(listed, { type: 'state', state: state('wiki') }),
+    false
+  )
+  assert.equal(isClientMessage(listed, { type: 'sessions' }), true)
+  assert.equal(isClientMessage(listed, { type: 'artifact-actions' }), true)
+})
+
+test('replay after a connect hands the state and the events of a wiki session to the subscriber, which the route then filters', async t => {
+  const registry = createSessionRegistry({
+    presets: [preset],
+    repositoryPath: process.cwd()
+  })
+  t.after(() => registry.closeAll())
+  const chat = registry.create('fake', null)
+  const wiki = registry.create(
+    'fake',
+    null,
+    undefined,
+    undefined,
+    undefined,
+    'wiki'
+  )
+  await untilReady(registry, chat.id)
+  await untilReady(registry, wiki.id)
+  for (const afterId of [0, 1]) {
+    const seen: AgentStreamMessage[] = []
+    const stop = registry.subscribe(message => {
+      if (isClientMessage(registry.isListed, message)) seen.push(message)
+    }, afterId)
+    stop()
+    const sessionIds = new Set(
+      seen.flatMap(m =>
+        m.type === 'event'
+          ? [m.envelope.sessionId]
+          : m.type === 'state'
+            ? [m.state.sessionId]
+            : []
+      )
+    )
+    assert.equal(sessionIds.has(wiki.id), false, `afterId ${afterId}`)
+    if (afterId === 0) {
+      assert.equal(sessionIds.has(chat.id), true)
+    }
+  }
 })

@@ -76,8 +76,9 @@ export function useSessionTasks(props: { chatId: string; active: boolean }) {
     },
     { immediate: true }
   )
+  // The list gives a new array on each read, so the watcher compares the content.
   watch(
-    () => info.value?.taskIds,
+    () => info.value?.taskIds?.join(','),
     () => {
       if (props.active) void load()
     }

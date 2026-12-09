@@ -28,6 +28,7 @@ import {
   mergeContext,
   parseSessionState,
   parseStreamEnvelope,
+  sameSessionInfo,
   type AgentChatEntry
 } from '@/utils/agent-chat'
 import { errorMessage } from '@/utils/error-message'
@@ -94,6 +95,11 @@ export const useAgentStore = defineStore('agent', () => {
   const orphans = new Map<string, AgentStreamEnvelope[]>()
   /** The state of a session the page has not heard of yet (see `orphans`). */
   const states = new Map<string, AgentSessionState>()
+  /**
+   * Sessions the page has already asked the server about. Their events do not
+   * make it read the list again; the `sessions` signal still does (ADR 0158).
+   */
+  const probed = new Set<string>()
 
   // flatMap rather than map: `chats.value[id]` may be undefined (noUncheckedIndexedAccess),
   // and a stray id in `order` should drop out of the list, not crash it.
@@ -116,7 +122,10 @@ export const useAgentStore = defineStore('agent', () => {
   function registerChat(info: AgentSessionInfo): AgentChatEntry {
     const existing = chats.value[info.id]
     if (existing) {
-      existing.info = info
+      // A new object with the same data would wake every watcher of `info`.
+      if (!sameSessionInfo(existing.info, info)) {
+        existing.info = info
+      }
       return existing
     }
     const chat = createChatState()
@@ -151,6 +160,7 @@ export const useAgentStore = defineStore('agent', () => {
     delete chats.value[id]
     orphans.delete(id)
     states.delete(id)
+    probed.delete(id)
     if (activeId.value === id) {
       selectChat(order.value[index] ?? order.value[index - 1] ?? null)
     }
@@ -180,10 +190,13 @@ export const useAgentStore = defineStore('agent', () => {
       sessions = await apiGet<AgentSessionInfo[]>('/api/agent/sessions')
     } catch (err) {
       error.value = errorMessage(err)
+      // The failed request told nothing: let the next event ask again.
+      probed.clear()
       return
     }
     const live = new Set(sessions.map(s => s.id))
     for (const info of sessions) {
+      probed.delete(info.id)
       if (!closedIds.has(info.id)) registerChat(info)
     }
     // A chat created after this request went out is not in its answer yet.
@@ -219,8 +232,12 @@ export const useAgentStore = defineStore('agent', () => {
     const queued = orphans.get(envelope.sessionId) ?? []
     if (queued.length < MAX_ORPHAN_EVENTS) queued.push(envelope)
     orphans.set(envelope.sessionId, queued)
-    // Most likely another tab opened it: fetch the list to learn about it.
-    void refreshSessions()
+    // Most likely another tab opened it: fetch the list to learn about it, once.
+    // A session that the list never shows would otherwise cost one request per event.
+    if (!probed.has(envelope.sessionId)) {
+      probed.add(envelope.sessionId)
+      void refreshSessions()
+    }
   }
 
   function scheduleReconnect(): void {
@@ -268,6 +285,7 @@ export const useAgentStore = defineStore('agent', () => {
           Object.assign(entry.chat, createChatState())
         } else if (sessionId !== null) {
           orphans.delete(sessionId)
+          probed.delete(sessionId)
         }
       } catch {
         // A malformed frame is not worth more than ignoring it.
@@ -296,6 +314,8 @@ export const useAgentStore = defineStore('agent', () => {
     // After every (re)connect, in case sessions came or went in the meantime.
     es.addEventListener('open', () => {
       if (stream !== es) return
+      // A reconnect may bring sessions that the page could not see before.
+      probed.clear()
       void refreshSessions()
       artifactActionsVersion.value++
     })

@@ -134,10 +134,13 @@ export const useWikiStore = defineStore('wiki', () => {
     ])
   }
 
-  /** Answer to SSE wiki:changed. Without a wikiId the catalog changed. */
-  async function changed(id?: string) {
+  /**
+   * Answer to a batch of SSE wiki:changed events. A null id stands for an event
+   * without a wikiId: the catalog changed. Each list is read once per batch.
+   */
+  async function changed(ids: readonly (string | null)[]) {
     await refresh()
-    if (!id || id === wikiId.value) {
+    if (ids.some(id => id === null || id === wikiId.value)) {
       await Promise.all([refreshPages(), refreshPage()])
       if (results.value) await search()
     }

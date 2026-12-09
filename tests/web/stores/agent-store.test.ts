@@ -12,6 +12,21 @@ import type {
   AgentStreamEnvelope
 } from '@/api/types'
 
+// One change per field of AgentSessionInfo: a field that the comparison skips fails here.
+const INFO_CHANGES: [string, Partial<AgentSessionInfo>][] = [
+  ['presetId', { presetId: 'claude' }],
+  ['name', { name: 'Renamed' }],
+  ['kind', { kind: 'validation' }],
+  ['status', { status: 'busy' }],
+  ['reviewId', { reviewId: 'r1' }],
+  ['autoApprove', { autoApprove: true }],
+  ['error', { error: 'boom' }],
+  ['taskIds', { taskIds: ['t2'] }],
+  ['blockedBySessionId', { blockedBySessionId: 's2' }],
+  ['reserved', { reserved: true }],
+  ['hasInitialContext', { hasInitialContext: true }],
+  ['retired', { retired: true }]
+]
 /** A setting as the agent publishes it (see the `state` tests). */
 const MODEL_OPTION = {
   id: 'model',
@@ -846,4 +861,132 @@ test('only a retired validation chat frees a slot', async () => {
     )
   assert.equal(await storeWith(...chats(false)).then(s => s.canAddChat), false)
   assert.equal(await storeWith(...chats(true)).then(s => s.canAddChat), true)
+})
+
+/** Counts the reads of the session list. */
+const listReads = () =>
+  requests.filter(r => r.method === 'GET' && r.url === '/api/agent/sessions')
+    .length
+
+test('a list read with the same data keeps the info object of the chat', async () => {
+  const store = await storeWith(session('s1', { taskIds: ['t1'] }))
+  const before = store.chats.s1?.info
+  // The server sends a new object and a new taskIds array on every read.
+  routes['GET /api/agent/sessions'] = () =>
+    json([session('s1', { taskIds: ['t1'] })])
+  await store.refreshSessions()
+  assert.equal(store.chats.s1?.info, before)
+})
+
+for (const [field, change] of INFO_CHANGES) {
+  test(`a changed ${field} replaces the info object of the chat`, async () => {
+    const store = await storeWith(session('s1', { taskIds: ['t1'] }))
+    const before = store.chats.s1?.info
+    routes['GET /api/agent/sessions'] = () =>
+      json([session('s1', { taskIds: ['t1'], ...change })])
+    await store.refreshSessions()
+    assert.notEqual(store.chats.s1?.info, before)
+    assert.deepEqual(
+      store.chats.s1?.info[field as keyof AgentSessionInfo],
+      change[field as keyof AgentSessionInfo]
+    )
+  })
+}
+
+/** Lets the pending list read finish without starting another one. */
+const settle = () => new Promise(resolve => setTimeout(resolve, 20))
+
+test('many events of an unknown session read the list once', async () => {
+  const store = await storeWith(session('s1'))
+  const before = listReads()
+  const es = agentStream()
+  for (let id = 1; id <= 50; id++) {
+    es.emit('hidden', id, { type: 'message', role: 'agent', text: 'x' })
+  }
+  await settle()
+  for (let id = 51; id <= 100; id++) {
+    es.emit('hidden', id, { type: 'message', role: 'agent', text: 'x' })
+  }
+  await settle()
+  assert.equal(listReads() - before, 1, 'only the first event asked')
+  assert.equal(store.chats.hidden, undefined)
+})
+
+test('the sessions signal reads the list every time, even after an unknown session', async () => {
+  await storeWith(session('s1'))
+  agentStream().emit('hidden', 1, { type: 'message', role: 'agent', text: 'x' })
+  await settle()
+  const before = listReads()
+  agentStream().frame('sessions')
+  await settle()
+  agentStream().frame('sessions')
+  await settle()
+  assert.equal(listReads() - before, 2)
+})
+
+test('a chat opened in another tab appears and gets its first events', async () => {
+  const store = await storeWith(session('s1'))
+  routes['GET /api/agent/sessions'] = () => json([session('s1'), session('s2')])
+  agentStream().emit('s2', 1, { type: 'message', role: 'agent', text: 'hi' })
+  await settle()
+  assert.ok(store.chats.s2)
+  assert.equal(store.chats.s2?.chat.items.length, 1)
+})
+
+test('a failed list read does not stop the next event from asking again', async () => {
+  const store = await storeWith(session('s1'))
+  let fail = true
+  routes['GET /api/agent/sessions'] = () =>
+    fail ? json({ message: 'down' }, 500) : json([session('s1'), session('s2')])
+  agentStream().emit('s2', 1, { type: 'message', role: 'agent', text: 'a' })
+  await settle()
+  assert.equal(store.chats.s2, undefined)
+  fail = false
+  agentStream().emit('s2', 2, { type: 'message', role: 'agent', text: 'b' })
+  await settle()
+  assert.ok(store.chats.s2, 'the second event asked again and found the chat')
+})
+
+test('a reconnect lets the page ask about an unknown session again', async () => {
+  await storeWith(session('s1'))
+  agentStream().emit('hidden', 1, { type: 'message', role: 'agent', text: 'x' })
+  await settle()
+  const afterFirst = listReads()
+  agentStream().frame('open')
+  await settle()
+  const afterOpen = listReads()
+  agentStream().emit('hidden', 2, { type: 'message', role: 'agent', text: 'x' })
+  await settle()
+  assert.ok(afterOpen > afterFirst, 'open reads the list')
+  assert.ok(listReads() > afterOpen, 'the unknown session is asked about again')
+})
+
+test('a gap of an unknown session lets the page ask about it again', async () => {
+  await storeWith(session('s1'))
+  agentStream().emit('hidden', 1, { type: 'message', role: 'agent', text: 'x' })
+  await settle()
+  const before = listReads()
+  agentStream().frame('gap', { sessionId: 'hidden' })
+  agentStream().emit('hidden', 2, { type: 'message', role: 'agent', text: 'x' })
+  await settle()
+  assert.equal(listReads() - before, 1)
+})
+
+test('a chat that leaves the list is asked about again when its events come back', async () => {
+  const store = await storeWith(session('s1'))
+  routes['GET /api/agent/sessions'] = () => json([session('s1'), session('s2')])
+  agentStream().emit('s2', 1, { type: 'message', role: 'agent', text: 'a' })
+  await settle()
+  assert.ok(store.chats.s2)
+  routes['GET /api/agent/sessions'] = () => json([session('s1')])
+  agentStream().frame('sessions')
+  await settle()
+  assert.equal(store.chats.s2, undefined)
+  routes['GET /api/agent/sessions'] = () => json([session('s1'), session('s2')])
+  agentStream().emit('s2', 2, { type: 'message', role: 'agent', text: 'b' })
+  await settle()
+  assert.ok(
+    store.chats.s2,
+    'removeChat dropped the mark, so the event asked again'
+  )
 })
