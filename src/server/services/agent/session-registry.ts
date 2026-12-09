@@ -61,10 +61,17 @@ export interface AgentSessionRegistry {
   /** Whether create() can start one more chat, evicting a retired validator if needed. */
   hasFreeSlot: () => boolean
   /**
-   * Whether the client sees this session. The stream route drops the messages of
-   * other sessions; `subscribe()` still delivers them to server code.
+   * Whether the client sees this session. `isClientMessage()` drops the
+   * messages of other sessions; `subscribe()` still delivers them to server
+   * code.
    */
   isListed: (sessionId: string) => boolean
+  /**
+   * Whether the client stream carries the message. The stream route filters
+   * through this method instead of passing `isListed` around as a detached
+   * reference.
+   */
+  isClientMessage: (message: AgentStreamMessage) => boolean
   /**
    * Registers a session and starts its agent in the background: the session is
    * `starting` until the handshake is done, and `closed` (with `error`) if it fails.
@@ -114,7 +121,7 @@ export function isListedKind(kind: AgentSessionKind | undefined): boolean {
  * Tells whether the client stream carries the message. Messages of a session
  * that the client does not list would only make it re-read the list (ADR 0158).
  */
-export function isClientMessage(
+function isClientMessage(
   isListed: (sessionId: string) => boolean,
   message: AgentStreamMessage
 ): boolean {
@@ -268,6 +275,11 @@ export function createSessionRegistry(options: {
     }
   }
 
+  const isListed = (id: string) => {
+    const session = sessions.get(id)
+    return session !== undefined && isListedKind(session.kind)
+  }
+
   return {
     authenticateArtifactKey(authorization) {
       options.connections?.recheck()
@@ -305,10 +317,8 @@ export function createSessionRegistry(options: {
     hasFreeSlot: () =>
       [...sessions.values()].filter(session => isListedKind(session.kind))
         .length < MAX_AGENT_SESSIONS || retired.size > 0,
-    isListed: id => {
-      const session = sessions.get(id)
-      return session !== undefined && isListedKind(session.kind)
-    },
+    isListed,
+    isClientMessage: message => isClientMessage(isListed, message),
     create(presetId, reviewId, name, deviceId, permissionPolicy, kind, launch) {
       const preset = options.presets.find(p => p.id === presetId)
       if (!preset) {

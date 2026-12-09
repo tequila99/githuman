@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { MAX_AGENT_SESSIONS } from '../../../../src/shared/agents/constants.ts'
 import {
   createSessionRegistry,
-  isClientMessage,
   startsWithAutoApprove,
   type AgentStreamMessage
 } from '../../../../src/server/services/agent/session-registry.ts'
@@ -423,7 +422,6 @@ test('the list signal is sent when a listed session opens and closes', t => {
 })
 
 // Helpers of the client message filter tests: only the listed session is 'chat'.
-const listed = (id: string) => id === 'chat'
 const envelope = (sessionId: string) =>
   ({
     id: 1,
@@ -436,33 +434,47 @@ const state = (sessionId: string) =>
     { type: 'state' }
   >['state']
 
-test('the client message filter drops event, state and gap of unlisted sessions only', () => {
+test('the client message filter drops event, state and gap of unlisted sessions only', t => {
+  const registry = createSessionRegistry({
+    presets: [preset],
+    repositoryPath: process.cwd()
+  })
+  t.after(() => registry.closeAll())
+  const chat = registry.create('fake', null)
+  const wiki = registry.create(
+    'fake',
+    null,
+    undefined,
+    undefined,
+    undefined,
+    'wiki'
+  )
   assert.equal(
-    isClientMessage(listed, { type: 'event', envelope: envelope('chat') }),
+    registry.isClientMessage({ type: 'event', envelope: envelope(chat.id) }),
     true
   )
   assert.equal(
-    isClientMessage(listed, { type: 'event', envelope: envelope('wiki') }),
+    registry.isClientMessage({ type: 'event', envelope: envelope(wiki.id) }),
     false
   )
   assert.equal(
-    isClientMessage(listed, { type: 'gap', sessionId: 'chat' }),
+    registry.isClientMessage({ type: 'gap', sessionId: chat.id }),
     true
   )
   assert.equal(
-    isClientMessage(listed, { type: 'gap', sessionId: 'wiki' }),
+    registry.isClientMessage({ type: 'gap', sessionId: wiki.id }),
     false
   )
   assert.equal(
-    isClientMessage(listed, { type: 'state', state: state('chat') }),
+    registry.isClientMessage({ type: 'state', state: state(chat.id) }),
     true
   )
   assert.equal(
-    isClientMessage(listed, { type: 'state', state: state('wiki') }),
+    registry.isClientMessage({ type: 'state', state: state(wiki.id) }),
     false
   )
-  assert.equal(isClientMessage(listed, { type: 'sessions' }), true)
-  assert.equal(isClientMessage(listed, { type: 'artifact-actions' }), true)
+  assert.equal(registry.isClientMessage({ type: 'sessions' }), true)
+  assert.equal(registry.isClientMessage({ type: 'artifact-actions' }), true)
 })
 
 test('replay after a connect hands the state and the events of a wiki session to the subscriber, which the route then filters', async t => {
@@ -485,7 +497,7 @@ test('replay after a connect hands the state and the events of a wiki session to
   for (const afterId of [0, 1]) {
     const seen: AgentStreamMessage[] = []
     const stop = registry.subscribe(message => {
-      if (isClientMessage(registry.isListed, message)) seen.push(message)
+      if (registry.isClientMessage(message)) seen.push(message)
     }, afterId)
     stop()
     const sessionIds = new Set(

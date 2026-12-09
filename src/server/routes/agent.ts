@@ -40,10 +40,7 @@ import { createFileIndex } from '../services/agent/file-index.ts'
 import { safeSend } from '../utils/sse.ts'
 import { agentStartChoiceIssue } from '../utils/agent-start-choice.ts'
 import { requireLocalOrigin } from '../hooks/agents/local-origin.ts'
-import {
-  isClientMessage,
-  type AgentSessionRegistry
-} from '../services/agent/session-registry.ts'
+import type { AgentSessionRegistry } from '../services/agent/session-registry.ts'
 import { findReviewById } from '../repositories/review.repo.ts'
 
 /** Room for a handful of max-size base64 attachments; the schema caps each one. */
@@ -475,7 +472,7 @@ export async function agentRoutes(
       }
       const unsubscribe = registry.subscribe(
         message => {
-          if (!isClientMessage(registry.isListed, message)) {
+          if (!registry.isClientMessage(message)) {
             return
           }
           if (message.type === 'event') {
