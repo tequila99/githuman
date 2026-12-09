@@ -5,7 +5,6 @@ import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useRepositoryStore } from '@/stores/repository-store'
-import { useAppInfoStore } from '@/stores/app-info-store'
 import { useAppTheme } from '@/composables/use-app-theme'
 import { useAgentStore } from '@/stores/agent-store'
 import { AGENT_ICON } from '@/utils/agent-icon'
@@ -53,7 +52,6 @@ async function fullscreen() {
   }
 }
 const { info } = storeToRefs(useRepositoryStore())
-const { version } = storeToRefs(useAppInfoStore())
 const { isDark } = useAppTheme()
 const agentStore = useAgentStore()
 const { enabled: agentEnabled, panelOpen: agentPanelOpen } =
@@ -80,22 +78,9 @@ const { enabled: agentEnabled, panelOpen: agentPanelOpen } =
         @click="emit('toggle-drawer')"
       />
 
-      <q-toolbar-title shrink class="text-weight-bold ellipsis">
-        {{ t('app.title') }}
-      </q-toolbar-title>
-
-      <q-badge
-        v-if="version && !workspace.narrow.value"
-        outline
-        rounded
-        class="text-primary q-ml-xs"
-      >
-        v{{ version }}
-      </q-badge>
-
       <div
         v-if="info"
-        class="row items-center q-gutter-x-sm text-body2 q-ml-md gt-sm repo-info"
+        class="row items-center q-gutter-x-sm text-body2 q-ml-sm gt-sm repo-info"
         :class="isDark ? 'text-grey-5' : 'text-grey-7'"
       >
         <span class="text-weight-medium">{{ info.name }}</span>
