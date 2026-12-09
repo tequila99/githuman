@@ -49,10 +49,10 @@ const types = computed(() =>
     />
     <CloseButton :label="t('notes.done')" @click="cancel" :round="false" />
   </form>
-  <button v-else type="button" class="note-properties-add" @click="start"
+  <q-btn v-else flat dense no-caps class="note-properties-add" @click="start"
     ><q-icon class="app-icon-neutral" :name="mdiPlus" size="20px" />{{
       t('notes.addProperty')
-    }}</button
+    }}</q-btn
   >
 </template>
 <style scoped>
@@ -60,12 +60,10 @@ const types = computed(() =>
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-height: 0;
   font: inherit;
   color: #777;
-  background: transparent;
-  border: 0;
   padding: 8px 0;
-  cursor: pointer;
 }
 .note-properties-add:focus-visible {
   outline: 2px solid var(--q-primary);

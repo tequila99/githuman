@@ -53,13 +53,15 @@ const listItems = computed(() =>
         @click="removeItem(index)"
       />
     </span>
-    <button
+    <q-btn
+      flat
+      dense
+      no-caps
       class="note-property-add-value"
-      type="button"
+      label="+"
       :aria-label="t('notes.editProperty')"
       @click="start"
-      >+</button
-    >
+    />
   </div>
 </template>
 <style scoped>
@@ -79,11 +81,9 @@ const listItems = computed(() =>
   color: #999;
 }
 .note-property-add-value {
-  border: 0;
+  min-height: 0;
   color: #888;
-  background: transparent;
   font: inherit;
-  cursor: pointer;
 }
 .note-property-add-value:focus-visible {
   outline: 2px solid var(--q-primary);

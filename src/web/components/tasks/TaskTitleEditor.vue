@@ -10,16 +10,20 @@ const editingTitle = shallowRef(false)
 </script>
 
 <template>
-  <button
+  <q-btn
     v-if="!editingTitle"
-    type="button"
-    class="task-pane__title text-h5 ellipsis-2-lines"
-    :title="title"
+    flat
+    dense
+    no-caps
+    align="left"
+    padding="none"
+    class="task-pane__title"
     :aria-label="t('tasks.titleField') + ': ' + title"
-    :disabled="readonly"
+    :disable="readonly"
     @click="editingTitle = true"
-    >{{ title }}</button
   >
+    <span class="text-h5 ellipsis-2-lines" :title="title">{{ title }}</span>
+  </q-btn>
   <q-input
     v-else
     autofocus
@@ -38,21 +42,20 @@ const editingTitle = shallowRef(false)
 
 <style scoped>
 .task-pane__title {
-  display: -webkit-box;
   width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
+  min-height: 0;
   font: inherit;
-  font-size: 1.5rem;
-  line-height: 2rem;
-  text-align: left;
   cursor: text;
+}
+.task-pane__title :deep(.q-btn__content) {
+  display: block;
+  width: 100%;
+  text-align: left;
   overflow-wrap: anywhere;
 }
-.task-pane__title:disabled {
-  opacity: 1;
+/* A read-only title looks like plain text, so Quasar must not dim it. */
+.task-pane__title.disabled {
+  opacity: 1 !important;
   cursor: default;
 }
 </style>

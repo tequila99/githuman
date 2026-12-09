@@ -1,7 +1,8 @@
 // The main menu uses one font with Cyrillic glyphs. Syne has no Cyrillic glyphs.
+// Section size is 20% above the former 14 px.
 // Text sizes decrease from sections to nested items to captions.
 .main-menu {
-  --main-menu-font-section: 14px;
+  --main-menu-font-section: 17px;
   --main-menu-font-item: 13px;
   --main-menu-font-caption: 12px;
   font-family: var(--font-agent);
@@ -32,4 +33,15 @@
 
 .main-menu .main-menu__sublist-text {
   min-width: 0;
+}
+
+// The header holds the product name, the version and the close button.
+.main-menu .main-menu__header {
+  min-height: 50px;
+  padding: 0 8px 0 16px;
+}
+
+.main-menu .main-menu__title {
+  font-size: 20px;
+  font-weight: 700;
 }

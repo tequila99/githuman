@@ -6,6 +6,9 @@ export default {
   wiki: {
     title: 'Вики',
     view: 'Посмотреть',
+    operations: 'Работа библиотекаря',
+    chooseOperation: 'Выбор операции библиотекаря',
+    operation: 'Операция',
     cancelNamed: 'Отменить: {name}',
     activity: {
       ingest: 'Библиотекарь: {name}',
