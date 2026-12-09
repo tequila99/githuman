@@ -7,6 +7,9 @@ import { buildApp } from '../../../src/server/app.ts'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
 import { ArtifactStorageService } from '../../../src/server/services/artifact-storage.service.ts'
 
+// The agent process stays alive, so a test session does not close by itself.
+const FAKE_AGENT = join(import.meta.dirname, '../fixtures/fake-acp-agent.ts')
+
 function itemIds(response: { json: () => { items: { id: string }[] } }) {
   return response.json().items.map(item => item.id)
 }
@@ -29,7 +32,7 @@ async function setup(t: TestContext, now?: () => number) {
         id: 'fake',
         title: 'Fake',
         command: process.execPath,
-        args: ['-e', 'process.exit(0)'],
+        args: [FAKE_AGENT],
         autoApprovesEdits: false
       }
     ]

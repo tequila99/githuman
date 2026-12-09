@@ -14,7 +14,7 @@ export function configureNoteVisualEditor(
 ) {
   editor.config(ctx => {
     // The default text handler skips escaping for plain text that ends in
-    // whitespace, so "1. " before bold text would become a list.
+    // whitespace, so "1. " or "+ " before bold text would become a list.
     ctx.update(remarkStringifyOptionsCtx, previous => {
       const text = previous.handlers?.text
       return {

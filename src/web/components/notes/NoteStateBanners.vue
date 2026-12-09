@@ -31,6 +31,7 @@ const saveFailed = computed(
   <q-banner
     v-if="visualUnsupported"
     dense
+    inline-actions
     class="note-banner bg-orange-1 text-dark q-mx-md"
     >{{ t('notes.unsupported') }}
     <template #action

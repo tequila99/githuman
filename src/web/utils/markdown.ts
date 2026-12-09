@@ -54,6 +54,13 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
 }
 // A separate parser compares image syntax, including unsupported image sources.
 const imageParser = new MarkdownIt({ html: false })
+// The editor follows CommonMark: a block HTML tag such as <iframe> ends a list
+// item or paragraph. The signature parser needs the same block rules.
+// The renderer escapes HTML, so it keeps such a tag as text in the paragraph.
+// After the editor adds a blank line, the tag text shows as a new paragraph.
+// The text stays the same, so this change in position is accepted (#192).
+// Inline HTML stays text, so `<span>` and `\<span>` give the same signature.
+const signatureParser = new MarkdownIt({ html: true }).disable('html_inline')
 
 const renderLinkOpen =
   md.renderer.rules.link_open ??
@@ -284,8 +291,9 @@ interface SignatureItem {
 
 /**
  * The editor writes a bare URL, and a link whose text equals its target, as
- * `<url>`. Such a link has no other target or text, so it counts as plain text
- * of that URL; no content is lost. Emphasis inside the link is kept, because
+ * `<url>`. A mail address gets the same form: `[a@b.c](mailto:a@b.c)` becomes
+ * `<a@b.c>`. Such a link has no other target or text, so it counts as plain
+ * text of that URL; no content is lost. Emphasis inside the link is kept, because
  * the editor moves it outside: `[*url*](url)` becomes `*<url>*`.
  * Returns the index of the matching `link_close`.
  */
@@ -300,7 +308,9 @@ function selfLinkClose(tokens: Token[], open: number): number | undefined {
       const self =
         text !== undefined &&
         (token.markup === 'autolink' ||
-          (!token.attrGet('title') && text === token.attrGet('href')))
+          (!token.attrGet('title') &&
+            (text === token.attrGet('href') ||
+              token.attrGet('href') === 'mailto:' + text)))
       return self ? index : undefined
     }
     if (inner.type === 'text') {
@@ -370,8 +380,8 @@ function markdownSignature(tokens: Token[]): SignatureItem[] {
 /** Compare parsed content so visual-editor normalization cannot hide unsupported syntax loss. */
 export function sameMarkdownContent(before: string, after: string): boolean {
   return (
-    JSON.stringify(markdownSignature(imageParser.parse(before, {}))) ===
-    JSON.stringify(markdownSignature(imageParser.parse(after, {})))
+    JSON.stringify(markdownSignature(signatureParser.parse(before, {}))) ===
+    JSON.stringify(markdownSignature(signatureParser.parse(after, {})))
   )
 }
 
@@ -389,11 +399,11 @@ export function hasUnsupportedMarkdownImages(source: string): boolean {
 }
 
 /**
- * True when plain text starts like an ordered-list item. The editor must
- * escape it, or the next parse turns the paragraph into a list.
+ * True when plain text starts like a list item, ordered or bullet. The editor
+ * must escape it, or the next parse turns the paragraph into a list.
  */
 export function startsLikeListMarker(value: string): boolean {
-  return /^\s*\d+[.)]\s/.test(value)
+  return /^\s*(?:\d+[.)]|[-+*])\s/.test(value)
 }
 
 /** Remove editor placeholders without changing code blocks or inline HTML. */

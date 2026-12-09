@@ -1,40 +1,76 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
+import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
 import { useAgentStore } from '@/stores/agent-store'
 import AgentChatPanel from '@/components/agent/AgentChatPanel.vue'
 import AgentNewChatDialog from '@/components/agent/AgentNewChatDialog.vue'
 import { useAppTheme } from '@/composables/use-app-theme'
-import { usePanelWidth } from '@/composables/use-panel-width'
+import { clampWidth, usePanelWidth } from '@/composables/use-panel-width'
 import { useWorkspaceNavigation } from '@/composables/use-workspace-navigation'
 import { NARROW_WORKSPACE_WIDTH } from '@/utils/workspace-navigation'
+import {
+  MAX_PANEL_WIDTH,
+  MIN_PANEL_WIDTH,
+  agentPanelMaxWidth
+} from '@/utils/agent-panel-width'
 
-// The page must keep at least this much room next to the chat panel.
-const MIN_PAGE_WIDTH = 360
-// Keep chat controls usable when the panel is narrowed.
-const MIN_PANEL_WIDTH = 320
 // Provide room for chat messages before the user resizes the panel.
 const INITIAL_PANEL_WIDTH = 440
-// Limit chat width even when the window has more room.
-const MAX_PANEL_WIDTH = 1000
 // The drawer switches to overlay mode at the narrow workspace width.
 const DRAWER_BREAKPOINT = NARROW_WORKSPACE_WIDTH
 
+// The pinned main menu also takes room from the page.
+const props = defineProps<{ menuWidth: number }>()
+
 const { t } = useI18n()
+const $q = useQuasar()
 const { panelOpen: agentPanelOpen } = storeToRefs(useAgentStore())
 const { isDark } = useAppTheme()
 const { narrow, pane, window: activeWindow } = useWorkspaceNavigation()
 
+const maxPanelWidth = computed(() =>
+  agentPanelMaxWidth($q.screen.width, props.menuWidth)
+)
+// A resize can select and save only a width that the screen shows.
+let resizing = false
+// The selected width ignores the window and the menu, so a page reload keeps it.
 const agentPanel = usePanelWidth({
   key: 'githuman.agentPanelWidth',
   initial: INITIAL_PANEL_WIDTH,
   min: MIN_PANEL_WIDTH,
-  max: () =>
-    Math.max(
-      MIN_PANEL_WIDTH,
-      Math.min(MAX_PANEL_WIDTH, window.innerWidth - MIN_PAGE_WIDTH)
-    )
+  max: () => (resizing ? maxPanelWidth.value : MAX_PANEL_WIDTH)
 })
+// A narrower window or a pinned menu can leave too little room for the page.
+// Then the panel shows narrower, but it keeps the width that the user selected.
+const panelWidth = computed(() =>
+  clampWidth(agentPanel.width.value, MIN_PANEL_WIDTH, maxPanelWidth.value)
+)
+
+// A resize starts from the shown width, not from a wider selected width.
+function startFromShownWidth() {
+  agentPanel.width.value = panelWidth.value
+}
+
+function resize(change: () => void) {
+  resizing = true
+  try {
+    change()
+  } finally {
+    resizing = false
+  }
+}
+
+function drag(event: Parameters<typeof agentPanel.drag>[0]) {
+  if (event.isFirst) startFromShownWidth()
+  resize(() => agentPanel.drag(event))
+}
+
+function nudge(direction: 'wider' | 'narrower') {
+  startFromShownWidth()
+  resize(() => agentPanel.nudge(direction))
+}
 </script>
 
 <template>
@@ -50,7 +86,7 @@ const agentPanel = usePanelWidth({
     "
     side="right"
     bordered
-    :width="agentPanel.width.value"
+    :width="panelWidth"
     :breakpoint="DRAWER_BREAKPOINT"
     :dark="isDark"
     :class="{ 'agent-drawer--dragging': agentPanel.dragging.value }"
@@ -64,15 +100,15 @@ const agentPanel = usePanelWidth({
     </Teleport>
     <div
       v-if="!narrow"
-      v-touch-pan.preserveCursor.prevent.mouse.horizontal="agentPanel.drag"
+      v-touch-pan.preserveCursor.prevent.mouse.horizontal="drag"
       class="agent-drawer__handle"
       role="separator"
       aria-orientation="vertical"
       tabindex="0"
       :aria-label="t('agent.resize')"
-      :aria-valuenow="agentPanel.width.value"
-      @keydown.left.prevent="agentPanel.nudge('wider')"
-      @keydown.right.prevent="agentPanel.nudge('narrower')"
+      :aria-valuenow="panelWidth"
+      @keydown.left.prevent="nudge('wider')"
+      @keydown.right.prevent="nudge('narrower')"
     />
   </q-drawer>
 
