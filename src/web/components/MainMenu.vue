@@ -13,17 +13,15 @@ import {
   mdiWeatherNight,
   mdiWhiteBalanceSunny
 } from '@mdi/js'
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
-import { useQuasar } from 'quasar'
 import { useAppTheme } from '@/composables/use-app-theme'
 import { usePreviewStore } from '@/stores/windows/preview-store'
 import { useTerminalStore } from '@/stores/terminal-store'
 import { useAgentStore } from '@/stores/agent-store'
 import { AGENT_ICON } from '@/utils/agent-icon'
 import { NAV_BREAKPOINT } from '@/composables/use-nav-drawer'
-import { mainMenuWidth } from '@/utils/main-menu'
 import AgentTemplateMenu from '@/components/agent/AgentTemplateMenu.vue'
 import WikiMenu from '@/components/wiki/WikiMenu.vue'
 import AgentChatStatusDot from '@/components/agent/AgentChatStatusDot.vue'
@@ -33,10 +31,10 @@ import { useAppInfoStore } from '@/stores/app-info-store'
 import { useWorkspaceNavigation } from '@/composables/use-workspace-navigation'
 
 const leftDrawerOpen = defineModel<boolean | null>({ required: true })
+// The layout computes the width, so the agent panel uses the same value.
+defineProps<{ width: number }>()
 
 const { t } = useI18n()
-const $q = useQuasar()
-const width = computed(() => mainMenuWidth($q.screen.width))
 const { narrow } = useWorkspaceNavigation()
 const { isDark, toggleTheme } = useAppTheme()
 const terminalStore = useTerminalStore()

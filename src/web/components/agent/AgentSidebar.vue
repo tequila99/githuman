@@ -30,16 +30,18 @@ const { panelOpen: agentPanelOpen } = storeToRefs(useAgentStore())
 const { isDark } = useAppTheme()
 const { narrow, pane, window: activeWindow } = useWorkspaceNavigation()
 
+const maxPanelWidth = computed(() =>
+  agentPanelMaxWidth($q.screen.width, props.menuWidth)
+)
+// A resize can select and save only a width that the screen shows.
+let resizing = false
 // The selected width ignores the window and the menu, so a page reload keeps it.
 const agentPanel = usePanelWidth({
   key: 'githuman.agentPanelWidth',
   initial: INITIAL_PANEL_WIDTH,
   min: MIN_PANEL_WIDTH,
-  max: () => MAX_PANEL_WIDTH
+  max: () => (resizing ? maxPanelWidth.value : MAX_PANEL_WIDTH)
 })
-const maxPanelWidth = computed(() =>
-  agentPanelMaxWidth($q.screen.width, props.menuWidth)
-)
 // A narrower window or a pinned menu can leave too little room for the page.
 // Then the panel shows narrower, but it keeps the width that the user selected.
 const panelWidth = computed(() =>
@@ -51,14 +53,23 @@ function startFromShownWidth() {
   agentPanel.width.value = panelWidth.value
 }
 
+function resize(change: () => void) {
+  resizing = true
+  try {
+    change()
+  } finally {
+    resizing = false
+  }
+}
+
 function drag(event: Parameters<typeof agentPanel.drag>[0]) {
   if (event.isFirst) startFromShownWidth()
-  agentPanel.drag(event)
+  resize(() => agentPanel.drag(event))
 }
 
 function nudge(direction: 'wider' | 'narrower') {
   startFromShownWidth()
-  agentPanel.nudge(direction)
+  resize(() => agentPanel.nudge(direction))
 }
 </script>
 

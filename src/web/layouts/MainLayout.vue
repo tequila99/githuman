@@ -10,13 +10,13 @@ import {
   ref,
   computed
 } from 'vue'
-import { type QPageContainer } from 'quasar'
+import { type QPageContainer, useQuasar } from 'quasar'
 import { registerPageElement } from '@/utils/windows/window-elements'
 import { useRepositoryStore } from '@/stores/repository-store'
 import { useServerEvents } from '@/composables/use-server-events'
 import { useAgentStore } from '@/stores/agent-store'
 import { useNavDrawer } from '@/composables/use-nav-drawer'
-import { MAIN_MENU_WIDTH } from '@/constants/main-menu'
+import { mainMenuWidth } from '@/utils/main-menu'
 import AgentSidebar from '@/components/agent/AgentSidebar.vue'
 import MainHeader from '@/components/MainHeader.vue'
 import ArtifactValidatorChoiceDialog from '@/components/artifacts/ArtifactValidatorChoiceDialog.vue'
@@ -41,6 +41,7 @@ import { useBodyClass } from '@/composables/use-body-class'
 import { provideNarrowWorkspace } from '@/composables/use-row-height'
 
 const page = useTemplateRef<QPageContainer>('page')
+const $q = useQuasar()
 const workspace = useWorkspaceCoordinator()
 provideNarrowWorkspace(() => workspace.narrow.value)
 useBodyClass('workspace-narrow', workspace.narrow)
@@ -112,6 +113,8 @@ const {
   toggle: toggleLeftDrawer,
   onResize
 } = useNavDrawer()
+// One value for the menu and for the room that the agent panel leaves to the page.
+const menuWidth = computed(() => mainMenuWidth($q.screen.width))
 </script>
 
 <template>
@@ -146,10 +149,10 @@ const {
     <WikiCatalogDialogs />
     <WikiIngestDialog v-if="agentEnabled" />
     <WikiQueryDialog v-if="agentEnabled" />
-    <MainMenu v-model="leftDrawerOpen" />
+    <MainMenu v-model="leftDrawerOpen" :width="menuWidth" />
     <AgentSidebar
       v-if="agentEnabled"
-      :menu-width="leftDrawerPinned ? MAIN_MENU_WIDTH : 0"
+      :menu-width="leftDrawerPinned ? menuWidth : 0"
     />
     <DeviceRequestDialog v-if="isLocal" />
     <WorkspaceFooter
