@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { mdiBookOpenPageVariantOutline, mdiBookOutline } from '@mdi/js'
+import WikiOperationPicker from './WikiOperationPicker.vue'
 import WikiOperationRow from './WikiOperationRow.vue'
+import OperationStatusDot from '@/components/OperationStatusDot.vue'
 import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { Wiki, WikiOperation } from '@/api/types'
+import { needsDecision } from '../../../shared/wiki/operation-state'
 import AddButton from '@/components/buttons/AddButton.vue'
 import DeleteButton from '@/components/buttons/DeleteButton.vue'
 import EditButton from '@/components/buttons/EditButton.vue'
@@ -28,15 +31,19 @@ const operationsByWiki = computed(() => {
   }
   return result
 })
-// The title shows the operations that have no listed wiki yet, for example routing.
-// A collapsed menu hides the wikis, so the title then shows every operation.
-const titleOperations = computed(() => {
-  if (!expanded.value) return operations.activeOperations
-  const listed = new Set(store.wikis.map(wiki => wiki.id))
-  return operations.activeOperations.filter(
-    operation => !operation.wikiIds.some(wikiId => listed.has(wikiId))
-  )
-})
+// One title icon covers every librarian. One operation opens at once, several ask which.
+const waiting = computed(() => operations.activeOperations.some(needsDecision))
+const picking = ref(false)
+
+function openOperations() {
+  const [only, ...rest] = operations.activeOperations
+  if (!only) return
+  if (rest.length) {
+    picking.value = true
+  } else {
+    void operations.openOperation(only.id)
+  }
+}
 
 function openWiki(wiki: Wiki) {
   void router.push(pageRoute(wiki.id))
@@ -58,12 +65,26 @@ function openWiki(wiki: Wiki) {
         />
       </q-item-section>
       <q-item-section>
-        <q-item-label>{{ t('wiki.title') }}</q-item-label>
-        <WikiOperationRow
-          v-for="operation in titleOperations"
-          :key="operation.id"
-          :operation="operation"
-        />
+        <q-item-label class="wiki-menu__title">
+          <span>{{ t('wiki.title') }}</span>
+          <q-btn
+            v-if="operations.activeOperations.length"
+            flat
+            round
+            dense
+            size="xs"
+            :aria-label="t('wiki.operations')"
+            @click.stop="openOperations"
+          >
+            <OperationStatusDot
+              :state="waiting ? 'attention' : 'working'"
+              :label="
+                waiting ? t('wiki.ingest.needsDecision') : t('wiki.operations')
+              "
+            />
+            <q-tooltip>{{ t('wiki.operations') }}</q-tooltip>
+          </q-btn>
+        </q-item-label>
       </q-item-section>
       <q-item-section side>
         <AddButton
@@ -125,4 +146,13 @@ function openWiki(wiki: Wiki) {
       </q-item>
     </q-list>
   </q-expansion-item>
+  <WikiOperationPicker v-model="picking" />
 </template>
+
+<style scoped>
+.wiki-menu__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+</style>

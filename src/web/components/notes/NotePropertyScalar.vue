@@ -44,9 +44,13 @@ const display = computed(() =>
     />
     <template v-else>
       <NotePropertyLink v-if="link" :link="link" show-external-icon />
-      <button
+      <q-btn
         v-else
-        type="button"
+        flat
+        dense
+        no-caps
+        align="left"
+        padding="none"
         class="note-property-text"
         :class="{ 'note-property-empty': !display }"
         :aria-label="property.key"
@@ -56,7 +60,7 @@ const display = computed(() =>
           v-if="type === 'date'"
           :name="mdiCalendarOutline"
           size="14px"
-        />{{ display || t('notes.propertyEmpty') }}</button
+        />{{ display || t('notes.propertyEmpty') }}</q-btn
       >
       <q-btn
         v-if="link"
@@ -81,14 +85,14 @@ const display = computed(() =>
   flex: 1;
 }
 .note-property-text {
-  border: 0;
+  min-height: 0;
   border-radius: 4px;
-  padding: 0;
-  color: inherit;
-  background: transparent;
   font: inherit;
-  text-align: left;
   cursor: text;
+}
+.note-property-text :deep(.q-btn__content) {
+  display: block;
+  text-align: left;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

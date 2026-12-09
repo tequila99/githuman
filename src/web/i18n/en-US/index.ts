@@ -615,6 +615,9 @@ export default {
   wiki: {
     title: 'Wiki',
     view: 'View',
+    operations: 'Librarian work',
+    chooseOperation: 'Choose a librarian operation',
+    operation: 'Operation',
     cancelNamed: 'Cancel: {name}',
     activity: {
       ingest: 'Librarian: {name}',
