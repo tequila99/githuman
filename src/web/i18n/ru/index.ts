@@ -5,6 +5,24 @@ export default {
   ...enUS,
   wiki: {
     title: 'Вики',
+    graph: {
+      toggle: 'Граф',
+      toggleCaption: 'Показать граф связей этой вики',
+      index: 'Оглавление',
+      isolated: 'Статьи без связей',
+      fit: 'Показать весь граф',
+      loading: 'Загрузка графа…',
+      error: 'Граф не загрузился: {message}',
+      refreshError: 'Граф не обновился: {message}',
+      retry: 'Повторить',
+      empty: 'В этой вики нет статей для показа.',
+      filtered: 'Все статьи скрыты фильтрами.',
+      legend: {
+        entity: 'Сущность',
+        concept: 'Понятие',
+        index: 'Оглавление'
+      }
+    },
     view: 'Посмотреть',
     operations: 'Работа библиотекаря',
     chooseOperation: 'Выбор операции библиотекаря',

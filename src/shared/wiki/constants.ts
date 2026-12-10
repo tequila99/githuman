@@ -75,6 +75,19 @@ export const WIKI_PAGE_TYPES = [
   'synthesis',
   'answer'
 ] as const
+/**
+ * Page types that become wiki graph nodes (ADR 0159). Sources, syntheses and
+ * answers stay out of the graph together with their links.
+ */
+export const WIKI_GRAPH_PAGE_TYPES = [
+  'entity',
+  'concept'
+] as const satisfies readonly (typeof WIKI_PAGE_TYPES)[number][]
+/** Kinds of wiki graph nodes: the graph page types and the system index page. */
+export const WIKI_GRAPH_NODE_KINDS = [
+  ...WIKI_GRAPH_PAGE_TYPES,
+  'index'
+] as const
 /** Slugs of system pages. Log archives use the log-YYYY-MM-DD[-n] form. */
 export const WIKI_RESERVED_SLUGS = ['index', 'log'] as const
 /** Archive pages of the log. */

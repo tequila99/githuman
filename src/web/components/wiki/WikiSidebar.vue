@@ -4,11 +4,14 @@ import { useWikiSidebar } from '@/composables/wiki/use-wiki-sidebar'
 import WikiSidebarToolbar from './WikiSidebarToolbar.vue'
 import WikiSidebarSearch from './WikiSidebarSearch.vue'
 import WikiSidebarSearchResults from './WikiSidebarSearchResults.vue'
+import WikiGraphToggle from './WikiGraphToggle.vue'
+import { useWikiGraphStore } from '@/stores/wiki-graph-store'
 import WikiSidebarTree from './WikiSidebarTree.vue'
 
 defineProps<{ checking: boolean; linting: boolean }>()
 const emit = defineEmits<{
   wiki: [id: string]
+  graph: [enabled: boolean]
   page: [slug: string, wikiId?: string]
   check: []
   lint: []
@@ -16,6 +19,7 @@ const emit = defineEmits<{
   query: []
 }>()
 const store = useWikiStore()
+const graph = useWikiGraphStore()
 const { groups } = useWikiSidebar(() => store.pages)
 </script>
 <template>
@@ -59,6 +63,12 @@ const { groups } = useWikiSidebar(() => store.pages)
       :slug="store.slug"
       @wiki="id => emit('wiki', id)"
       @page="slug => emit('page', slug)"
+    />
+    <q-separator />
+    <WikiGraphToggle
+      :model-value="!!store.wikiId && graph.stateOf(store.wikiId).enabled"
+      :disabled="!store.wikiId"
+      @update:model-value="value => emit('graph', value)"
     />
   </aside>
 </template>

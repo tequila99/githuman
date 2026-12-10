@@ -9,6 +9,7 @@ import {
   WikiListSchema,
   WikiPageParams,
   WikiPageSchema,
+  WikiGraphSchema,
   WikiPagesSchema,
   StartWikiCheckBody,
   WikiLintFindingsPageSchema,
@@ -127,6 +128,18 @@ export async function wikiRoutes(
       )
       reply.code(204).send(null)
     }
+  )
+  typed.get(
+    '/api/wiki/:wikiId/graph',
+    {
+      schema: {
+        tags: ['wiki'],
+        summary: 'Read compact wiki graph data',
+        params: WikiParams,
+        response: { 200: WikiGraphSchema, ...ERROR_RESPONSES }
+      }
+    },
+    request => service.graph(request.params.wikiId)
   )
   typed.get(
     '/api/wiki/:wikiId/pages',

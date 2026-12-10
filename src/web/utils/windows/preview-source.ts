@@ -1,3 +1,4 @@
+import { fnv1a } from '../../../shared/utils/fnv1a.ts'
 import { isUuid } from '../../../shared/utils/is-uuid.ts'
 import { WIKI_SNAPSHOT_FILE_PATTERN } from '../../../shared/wiki/constants.ts'
 import {
@@ -7,19 +8,9 @@ import {
 import { isRecord, isFiniteNumber } from '@/utils/guards'
 import type { PreviewSource, PreviewTab } from '@/types/windows/preview'
 
-// The FNV-1a 32-bit offset basis gives preview fingerprints a stable initial value.
-const FNV_OFFSET_BASIS = 2166136261
-// The FNV-1a 32-bit prime mixes each code unit into the fingerprint.
-const FNV_PRIME = 16777619
-
 /** A compact identity avoids storing document or attachment contents in preferences. */
 export function previewFingerprint(text: string): string {
-  let hash = FNV_OFFSET_BASIS
-  for (let index = 0; index < text.length; index++) {
-    hash ^= text.charCodeAt(index)
-    hash = Math.imul(hash, FNV_PRIME)
-  }
-  return `${text.length}:${hash >>> 0}`
+  return `${text.length}:${fnv1a(text)}`
 }
 export function previewSourceKey(source: PreviewSource): string {
   if (source.type === 'artifact') {

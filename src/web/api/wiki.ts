@@ -8,6 +8,7 @@ import type {
   WikiLintReport,
   WikiList,
   WikiPage,
+  WikiGraph,
   WikiPages,
   WikiSearchResult,
   WikiSnapshot
@@ -46,6 +47,8 @@ export const wikiApi = {
     } while (cursor)
     return all
   },
+  graph: (id: string, signal?: AbortSignal) =>
+    apiGet<WikiGraph>(`${wikiPath(id)}/graph`, signal),
   page: (id: string, slug: string, signal?: AbortSignal) =>
     apiGet<WikiPage>(
       `${wikiPath(id)}/pages/${encodeURIComponent(slug)}`,

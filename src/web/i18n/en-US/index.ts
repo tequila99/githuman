@@ -614,6 +614,24 @@ export default {
 
   wiki: {
     title: 'Wiki',
+    graph: {
+      toggle: 'Graph',
+      toggleCaption: 'Show the link graph of this wiki',
+      index: 'Index',
+      isolated: 'Pages without links',
+      fit: 'Show the whole graph',
+      loading: 'Loading the graph…',
+      error: 'The graph did not load: {message}',
+      refreshError: 'The graph did not refresh: {message}',
+      retry: 'Retry',
+      empty: 'This wiki has no pages to show.',
+      filtered: 'Every page is hidden by the filters.',
+      legend: {
+        entity: 'Entity',
+        concept: 'Concept',
+        index: 'Index'
+      }
+    },
     view: 'View',
     operations: 'Librarian work',
     chooseOperation: 'Choose a librarian operation',
