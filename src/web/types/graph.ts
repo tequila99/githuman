@@ -27,6 +27,3 @@ export interface GraphSimNode extends GraphNode {
   fx?: number
   fy?: number
 }
-export interface GraphCanvasHandle {
-  fit(): void
-}

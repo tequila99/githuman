@@ -5,6 +5,7 @@ import type { WikiGraph } from '@/api/types'
 import type { GraphLayout } from '@/types/graph'
 import { singleFlight } from '@/utils/single-flight'
 import { errorMessage } from '@/utils/error-message'
+import { sameWikiGraph } from '@/utils/wiki-graph'
 
 export interface WikiGraphState {
   /** The graph toggle: follows the URL of the wiki without a slug (ADR 0161). */
@@ -37,7 +38,8 @@ const EMPTY_STATE: WikiGraphState = {
  */
 export const useWikiGraphStore = defineStore('wiki-graph', () => {
   const states = shallowRef(new Map<string, WikiGraphState>())
-  // The wiki whose GraphCanvas is mounted now, and the load generation.
+  // The wiki whose WikiGraphView is mounted now, and the load generation.
+  // A hidden narrow pane keeps the view, so its graph data stays current.
   const activeWikiId = shallowRef<string | null>(null)
   let generation = 0
 
@@ -76,7 +78,13 @@ export const useWikiGraphStore = defineStore('wiki-graph', () => {
     try {
       const graph = await wikiApi.graph(id)
       if (id !== activeWikiId.value || mark !== generation) return
-      patch(id, { graph, stale: false, error: null })
+      // Equal data keeps the old object, so the canvas does not rebuild the graph.
+      const previous = stateOf(id).graph
+      patch(id, {
+        graph: previous && sameWikiGraph(previous, graph) ? previous : graph,
+        stale: false,
+        error: null
+      })
     } catch (err) {
       // A failed background refresh keeps the last graph on screen.
       if (id === activeWikiId.value && mark === generation) {
@@ -85,7 +93,7 @@ export const useWikiGraphStore = defineStore('wiki-graph', () => {
     }
   })
 
-  /** GraphCanvas of this wiki mounts: read the graph when it is missing or stale. */
+  /** WikiGraphView of this wiki mounts: read the graph when it is missing or stale. */
   function attach(id: string): Promise<void> {
     activeWikiId.value = id
     generation++

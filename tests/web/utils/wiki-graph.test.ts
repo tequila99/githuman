@@ -2,9 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   buildWikiGraph,
+  sameWikiGraph
+} from '../../../src/web/utils/wiki-graph.ts'
+import {
   GRAPH_RADIUS_BASE,
   GRAPH_RADIUS_MAX
-} from '../../../src/web/utils/wiki-graph.ts'
+} from '../../../src/web/constants/graph.ts'
 import type { WikiGraph } from '../../../src/shared/wiki/types.ts'
 
 function graph(): WikiGraph {
@@ -98,4 +101,15 @@ test('radius is monotonic, starts at base and is bounded', () => {
     ),
     { nodes: [], links: [], neighbors: new Map() }
   )
+})
+
+test('sameWikiGraph compares nodes and links in order', () => {
+  assert.equal(sameWikiGraph(graph(), graph()), true)
+  const renamed = graph()
+  renamed.nodes[0] = { ...renamed.nodes[0]!, title: 'A2' }
+  assert.equal(sameWikiGraph(graph(), renamed), false)
+  const relinked = graph()
+  relinked.links[0] = [0, 3]
+  assert.equal(sameWikiGraph(graph(), relinked), false)
+  assert.equal(sameWikiGraph(graph(), { ...graph(), links: [] }), false)
 })

@@ -22,8 +22,12 @@ export const GRAPH_CAPTION_FONT = '12px "Golos Text", sans-serif'
 export const GRAPH_FIT_MS = 250
 // Keep graph nodes away from container edges.
 export const GRAPH_FIT_PADDING_PX = 36
-// Bound unintended motion after updates, restoration and remote dragging.
-export const GRAPH_MAX_SHIFT = 10
+// Keep isolated graph nodes visible.
+export const GRAPH_RADIUS_BASE = 4
+// Grow graph nodes with their in-degree.
+export const GRAPH_RADIUS_SCALE = 3
+// Keep highly connected graph nodes within a bounded radius.
+export const GRAPH_RADIUS_MAX = 32
 // Place disconnected new nodes outside the existing layout.
 export const GRAPH_RING_GAP = 40
 // Separate new neighbors without introducing random layout changes.

@@ -30,6 +30,7 @@ import {
 import {
   WIKI_DEFAULT_NEW_PAGE_LIMIT,
   WIKI_DESCRIPTION_MAX,
+  WIKI_GRAPH_PAGE_TYPES,
   WIKI_INSTRUCTIONS_MAX,
   WIKI_LIST_LIMIT_MAX,
   WIKI_METADATA_FILE,
@@ -49,7 +50,7 @@ import {
   searchMatchExpression,
   searchTokens
 } from '../../../shared/artifacts/search.ts'
-import { codepoints } from '../../../shared/utils/strings.ts'
+import { codepoints, compareCodeUnits } from '../../../shared/utils/strings.ts'
 import type {
   CreateWikiInput,
   UpdateWikiInput,
@@ -61,7 +62,6 @@ import type {
   WikiList,
   WikiPage,
   WikiGraph,
-  WikiPageType,
   WikiPages,
   WikiSearchResult,
   WikiSnapshot
@@ -81,12 +81,6 @@ import {
   type StagedSource
 } from './wiki-sources.service.ts'
 import type { WikiIngestReceipt } from '../../../shared/wiki/types.ts'
-
-// Only these ordinary page types belong to the wiki graph.
-const GRAPH_PAGE_TYPES = [
-  'entity',
-  'concept'
-] as const satisfies readonly WikiPageType[]
 
 // The lock file lives in the wiki root, next to the wiki directories.
 const ROOT_LOCK_FILE = '.githuman-wiki-root.lock'
@@ -769,11 +763,11 @@ export class WikiService {
       if (page.system && page.slug === 'index') {
         nodes.push({ slug: page.slug, title: page.title, kind: 'index' })
       } else if (!page.system) {
-        const kind = GRAPH_PAGE_TYPES.find(type => type === page.type)
+        const kind = WIKI_GRAPH_PAGE_TYPES.find(type => type === page.type)
         if (kind) nodes.push({ slug: page.slug, title: page.title, kind })
       }
     }
-    nodes.sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
+    nodes.sort((a, b) => compareCodeUnits(a.slug, b.slug))
     const indices = new Map(nodes.map((node, index) => [node.slug, index]))
     const unique = new Set<string>()
     const pairs: WikiGraph['links'] = []

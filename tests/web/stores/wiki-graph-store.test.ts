@@ -134,3 +134,19 @@ test('markAllStale makes the next attach read the graph; saveLayout ignores a pr
   store.saveLayout(A, { positions: new Map(), camera: { k: 1, x: 0, y: 0 } })
   assert.equal(store.states.has(A), false)
 })
+
+test('an equal response keeps the graph object; a changed one replaces it', async t => {
+  setActivePinia(createPinia())
+  let titles = ['x']
+  t.mock.method(wikiApi, 'graph', async (id: string) => graph(id, titles))
+  const store = useWikiGraphStore()
+  await store.attach(A)
+  const first = store.stateOf(A).graph
+  await store.changed([A])
+  assert.equal(store.stateOf(A).graph, first)
+  assert.equal(store.stateOf(A).stale, false)
+  titles = ['y']
+  await store.changed([A])
+  assert.notEqual(store.stateOf(A).graph, first)
+  assert.equal(store.stateOf(A).graph?.nodes[0]?.title, 'y')
+})

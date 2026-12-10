@@ -7,13 +7,14 @@ import { useWikiGraphStore } from '@/stores/wiki-graph-store'
 import { usePaneVisibility } from '@/composables/use-pane-visibility'
 import { buildWikiGraph } from '@/utils/wiki-graph'
 import type { GraphLayout, GraphLink, GraphNode } from '@/types/graph'
+import type { WikiGraph } from '@/api/types'
 
 // Legend entries; the colour tokens come from app.scss.
 const KIND_TOKENS = {
   entity: '--app-graph-entity',
   concept: '--app-graph-concept',
   index: '--app-graph-index'
-} as const
+} as const satisfies Record<WikiGraph['nodes'][number]['kind'], string>
 
 const props = defineProps<{ wikiId: string }>()
 const emit = defineEmits<{ select: [slug: string] }>()
@@ -25,11 +26,16 @@ const canvas = useTemplateRef<InstanceType<typeof GraphCanvas>>('canvas')
 // The wiki of this instance: the key of the parent keeps it fixed while mounted.
 const wikiId = props.wikiId
 const state = computed(() => store.stateOf(wikiId))
+// Each store patch gives a new state object. These computed values keep the
+// model, so the stale and error flags do not restart the simulation.
+const graph = computed(() => state.value.graph)
+const showIndexValue = computed(() => state.value.showIndex)
+const showIsolatedValue = computed(() => state.value.showIsolated)
 const model = computed(() =>
-  state.value.graph
-    ? buildWikiGraph(state.value.graph, {
-        showIndex: state.value.showIndex,
-        showIsolated: state.value.showIsolated
+  graph.value
+    ? buildWikiGraph(graph.value, {
+        showIndex: showIndexValue.value,
+        showIsolated: showIsolatedValue.value
       })
     : null
 )

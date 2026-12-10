@@ -23,6 +23,16 @@ const {
 } = useWikiRouting(store)
 const { checking, checkResult, checkOpen, check, linting, reportOpen, lint } =
   useWikiDialogs(store)
+function toggleGraph(enabled: boolean) {
+  // Without an open wiki the toggle has no target.
+  const id = store.wikiId
+  if (!id) return
+  if (enabled) {
+    openGraph(id)
+  } else {
+    closeGraph(id)
+  }
+}
 </script>
 <template>
   <AppPage>
@@ -36,7 +46,7 @@ const { checking, checkResult, checkOpen, check, linting, reportOpen, lint } =
           :checking="checking"
           :linting="linting"
           @wiki="openWiki"
-          @graph="on => (on ? openGraph : closeGraph)(store.wikiId ?? '')"
+          @graph="toggleGraph"
           @page="(slug, wikiId) => openPage(slug, wikiId)"
           @check="check"
           @lint="lint"

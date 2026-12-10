@@ -221,5 +221,5 @@ export function useForceGraph(
     simNodes.clear()
     widths.clear()
   })
-  return { resize, fit, capture }
+  return { resize, fit }
 }

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import AddButton from '@/components/buttons/AddButton.vue'
 import WikiPageView from './WikiPageView.vue'
 import WikiFolder from './WikiFolder.vue'
+import WikiGraphLoadError from './WikiGraphLoadError.vue'
 import type { WikiView } from '@/composables/wiki/use-wiki-routing'
 import type { Wiki, WikiPage, WikiPageSummary } from '@/api/types'
 import type { WikiLinkTarget } from '@/utils/markdown'
@@ -31,7 +32,11 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 // The graph chunk loads when a graph opens first (ADR 0160).
-const WikiGraphView = defineAsyncComponent(() => import('./WikiGraphView.vue'))
+// A failed chunk load shows an error instead of an empty content area.
+const WikiGraphView = defineAsyncComponent({
+  loader: () => import('./WikiGraphView.vue'),
+  errorComponent: WikiGraphLoadError
+})
 </script>
 <template>
   <WikiGraphView

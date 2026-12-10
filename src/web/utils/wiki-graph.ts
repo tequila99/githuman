@@ -1,11 +1,10 @@
 import type { WikiGraph } from '../../shared/wiki/types.ts'
-
-// Keep isolated graph nodes visible.
-export const GRAPH_RADIUS_BASE = 4
-// Grow graph nodes with their in-degree.
-export const GRAPH_RADIUS_SCALE = 3
-// Keep highly connected graph nodes within a bounded radius.
-export const GRAPH_RADIUS_MAX = 32
+import { compareCodeUnits } from '../../shared/utils/strings.ts'
+import {
+  GRAPH_RADIUS_BASE,
+  GRAPH_RADIUS_MAX,
+  GRAPH_RADIUS_SCALE
+} from '../constants/graph.ts'
 
 export interface WikiGraphOptions {
   showIndex: boolean
@@ -46,7 +45,8 @@ export function buildWikiGraph(
     neighbors.get(target)!.add(source)
     const pair: [string, string] =
       source < target ? [source, target] : [target, source]
-    const key = JSON.stringify(pair)
+    // A slug has no line break, so the pair key is unique.
+    const key = `${pair[0]}\n${pair[1]}`
     if (pairs.has(key)) continue
     pairs.add(key)
     links.push(pair)
@@ -65,8 +65,29 @@ export function buildWikiGraph(
       neighbors.delete(node.slug)
     }
   }
-  links.sort((a, b) =>
-    a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0
+  links.sort(
+    (a, b) => compareCodeUnits(a[0], b[0]) || compareCodeUnits(a[1], b[1])
   )
   return { nodes: visible, links, neighbors }
+}
+
+/** True when two graph responses have the same nodes and links in the same order. */
+export function sameWikiGraph(a: WikiGraph, b: WikiGraph): boolean {
+  return (
+    a.wikiId === b.wikiId &&
+    a.nodes.length === b.nodes.length &&
+    a.links.length === b.links.length &&
+    a.nodes.every((node, index) => {
+      const other = b.nodes[index]!
+      return (
+        node.slug === other.slug &&
+        node.title === other.title &&
+        node.kind === other.kind
+      )
+    }) &&
+    a.links.every(
+      ([source, target], index) =>
+        source === b.links[index]![0] && target === b.links[index]![1]
+    )
+  )
 }

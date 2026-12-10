@@ -7,6 +7,7 @@ import {
   WIKI_ANSWER_MAX_BYTES,
   WIKI_DESCRIPTION_MAX,
   WIKI_FINDING_CODES,
+  WIKI_GRAPH_NODE_KINDS,
   WIKI_INSTRUCTIONS_MAX,
   WIKI_LANGUAGES,
   WIKI_LINT_EDIT_KINDS,
@@ -1257,10 +1258,9 @@ export const WikiGraphNodeSchema = Type.Object(
   {
     slug: Type.String({ description: 'Stable page slug within this wiki.' }),
     title: Type.String({ description: 'Page title.' }),
-    kind: Type.Union(
-      [Type.Literal('entity'), Type.Literal('concept'), Type.Literal('index')],
-      { description: 'Article kind or the system index page.' }
-    )
+    kind: LiteralUnion(WIKI_GRAPH_NODE_KINDS, {
+      description: 'Article kind or the system index page.'
+    })
   },
   { description: 'One wiki graph node without page content.' }
 )
