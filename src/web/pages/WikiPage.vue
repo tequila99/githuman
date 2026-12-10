@@ -12,9 +12,27 @@ import { useWikiDialogs } from '@/composables/wiki/use-wiki-dialogs'
 
 const store = useWikiStore()
 const operations = useWikiOperationsStore()
-const { wikiLink, openWiki, openPage, openSnapshot } = useWikiRouting(store)
+const {
+  wikiLink,
+  openWiki,
+  openGraph,
+  closeGraph,
+  openPage,
+  openSnapshot,
+  view
+} = useWikiRouting(store)
 const { checking, checkResult, checkOpen, check, linting, reportOpen, lint } =
   useWikiDialogs(store)
+function toggleGraph(enabled: boolean) {
+  // Without an open wiki the toggle has no target.
+  const id = store.wikiId
+  if (!id) return
+  if (enabled) {
+    openGraph(id)
+  } else {
+    closeGraph(id)
+  }
+}
 </script>
 <template>
   <AppPage>
@@ -28,6 +46,7 @@ const { checking, checkResult, checkOpen, check, linting, reportOpen, lint } =
           :checking="checking"
           :linting="linting"
           @wiki="openWiki"
+          @graph="toggleGraph"
           @page="(slug, wikiId) => openPage(slug, wikiId)"
           @check="check"
           @lint="lint"
@@ -37,6 +56,7 @@ const { checking, checkResult, checkOpen, check, linting, reportOpen, lint } =
       </template>
       <template #content>
         <WikiPageContent
+          :view="view"
           :list-error="store.listError"
           :loaded="store.loaded"
           :wiki-count="store.wikis.length"

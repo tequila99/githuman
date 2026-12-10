@@ -1,6 +1,6 @@
 {
   "name": "@tequila99/githuman",
-  "version": "0.22.1",
+  "version": "0.23.0",
   "description": "Review AI agent code changes before commit — Vue edition",
   "homepage": "https://github.com/tequila99/githuman#readme",
   "bugs": {
@@ -95,6 +95,7 @@
     "@xterm/xterm": "6.0.0",
     "autoprefixer": "^10.4.27",
     "dompurify": "^3.4.16",
+    "force-graph": "1.52.1",
     "markdown-it": "^15.0.2",
     "mermaid": "^12.0.0",
     "oxfmt": "^0.x",

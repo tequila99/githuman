@@ -1,17 +1,8 @@
 <script setup lang="ts">
 import WindowHost from '@/components/windows/WindowHost.vue'
 import { storeToRefs } from 'pinia'
-import {
-  onMounted,
-  onUnmounted,
-  useTemplateRef,
-  nextTick,
-  watch,
-  ref,
-  computed
-} from 'vue'
+import { onUnmounted, useTemplateRef, ref, computed } from 'vue'
 import { type QPageContainer, useQuasar } from 'quasar'
-import { registerPageElement } from '@/utils/windows/window-elements'
 import { useRepositoryStore } from '@/stores/repository-store'
 import { useServerEvents } from '@/composables/use-server-events'
 import { useAgentStore } from '@/stores/agent-store'
@@ -28,14 +19,8 @@ import { useArtifactActions } from '@/composables/artifacts/use-artifact-actions
 import MainMenu from '@/components/MainMenu.vue'
 import DeviceRequestDialog from '@/components/devices/DeviceRequestDialog.vue'
 import { useAccessStore } from '@/stores/access-store'
-import { useWikiOperationNotices } from '@/composables/wiki/use-wiki-operation-notices'
-import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
-import { useWikiStore } from '@/stores/wiki-store'
-import { useWikiPageLifecycle } from '@/composables/wiki/use-wiki-page-lifecycle'
-import { useWikiOperationPoll } from '@/composables/wiki/use-wiki-operation-poll'
-import { isRecord } from '@/utils/guards'
-import { createEventBatch } from '@/utils/event-batch'
-import { WIKI_REFETCH_WINDOW_MS } from '@/constants/wiki'
+import { useWikiShellSync } from '@/composables/wiki/use-wiki-shell-sync'
+import { useWorkspaceShell } from '@/composables/use-workspace-shell'
 import { useWorkspaceCoordinator } from '@/composables/use-workspace-coordinator'
 import WorkspaceFooter from '@/components/WorkspaceFooter.vue'
 import { useVisibleViewport } from '@/composables/use-visible-viewport'
@@ -50,36 +35,7 @@ useBodyClass('workspace-narrow', workspace.narrow)
 const headerHeight = ref(50)
 const footerHeight = ref(64)
 const viewport = useVisibleViewport()
-// In the narrow layout the agent pane or a window covers the page; both stay mounted.
-const pageHidden = computed(
-  () =>
-    workspace.narrow.value &&
-    (workspace.pane.value === 'agent' || Boolean(workspace.window.value))
-)
-const agentShown = computed(
-  () =>
-    workspace.narrow.value &&
-    workspace.pane.value === 'agent' &&
-    !workspace.window.value
-)
-watch([workspace.pane, workspace.window], async () => {
-  if (!workspace.narrow.value) return
-  await nextTick()
-  if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
-  const target = workspace.window.value
-    ? document.querySelector<HTMLElement>(
-        `[data-window-id="${workspace.window.value}"]`
-      )
-    : workspace.pane.value === 'agent'
-      ? document.getElementById('workspace-agent')
-      : page.value?.$el
-  target?.focus({ preventScroll: true })
-})
-let unregisterPage: (() => void) | undefined
-onMounted(() => {
-  if (page.value) unregisterPage = registerPageElement(page.value.$el)
-})
-onUnmounted(() => unregisterPage?.())
+const { pageHidden, agentShown } = useWorkspaceShell(workspace, page)
 
 const repositoryStore = useRepositoryStore()
 const repositoryEvents = useServerEvents(['files:changed'], () => {
@@ -87,30 +43,7 @@ const repositoryEvents = useServerEvents(['files:changed'], () => {
 })
 onUnmounted(repositoryEvents.close)
 
-// The menu lists the wikis on every page, so the catalog refreshes in the shell.
-useWikiPageLifecycle(useWikiStore())
-const wikiOperations = useWikiOperationsStore()
-useWikiOperationNotices()
-useWikiOperationPoll()
-void wikiOperations.load()
-// A null key stands for a catch-up that carries no operation id. It needs only
-// the list read, and `changed()` reads the list once for each batch.
-const wikiOperationBatch = createEventBatch<string | null>(
-  keys => void wikiOperations.changed(keys.filter(key => key !== null)),
-  WIKI_REFETCH_WINDOW_MS
-)
-const wikiOperationEvents = useServerEvents(['wiki:operation'], data => {
-  // A catch-up after a reconnect carries no data.
-  wikiOperationBatch.add(
-    isRecord(data) && typeof data.operationId === 'string'
-      ? data.operationId
-      : null
-  )
-})
-onUnmounted(() => {
-  wikiOperationEvents.close()
-  wikiOperationBatch.dispose()
-})
+useWikiShellSync()
 
 // One owner of the request queue for the whole shell, so it works on every page (ADR 0116).
 const artifactActions = useArtifactActions()

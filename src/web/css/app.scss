@@ -24,6 +24,13 @@
 @import 'main-menu';
 
 :root {
+  --app-graph-entity: #1976d2;
+  --app-graph-concept: #9c4dcc;
+  --app-graph-index: #c17700;
+  --app-graph-link: #b0b8c2;
+  --app-graph-caption: #263238;
+  --app-graph-halo: rgba(255, 255, 255, 0.85);
+  --app-graph-dim: #e2e5e9;
   --app-divider: rgba(128, 128, 128, 0.25);
   --app-selection-tint: rgba(25, 118, 210, 0.1);
   --app-icon-neutral: #757575;
@@ -478,4 +485,15 @@ body.workspace-narrow {
   .workspace--narrow *::after {
     transition-duration: 0s !important;
   }
+}
+
+.q-dark,
+body.body--dark {
+  --app-graph-entity: #64b5f6;
+  --app-graph-concept: #ce93d8;
+  --app-graph-index: #ffca60;
+  --app-graph-link: #607080;
+  --app-graph-caption: #eceff1;
+  --app-graph-halo: rgba(18, 18, 18, 0.85);
+  --app-graph-dim: #303842;
 }

@@ -635,3 +635,35 @@ test('the last report and its findings are readable and paged', async t => {
   assert.equal(stale.stale, true)
   assert.equal(stale.operationId, report.operationId)
 })
+
+test('graph route returns compact directed graph data and handles missing wiki', async t => {
+  const { app, root, create } = await setup(t)
+  const wiki = await create('Graph')
+  const dir = join(root, wiki.dirSlug)
+  await writeFile(
+    join(dir, 'a.md'),
+    page('A', 'entity', [], '# A\n[[b#heading]] [[b|label]]')
+  )
+  await writeFile(join(dir, 'b.md'), page('B', 'concept', [], '# B\n[[a]]'))
+  await runCheck(app, wiki.id)
+  const response = await app.inject(`/api/wiki/${wiki.id}/graph`)
+  assert.equal(response.statusCode, 200, response.body)
+  const graph = response.json()
+  const a = graph.nodes.findIndex((node: { slug: string }) => node.slug === 'a')
+  const b = graph.nodes.findIndex((node: { slug: string }) => node.slug === 'b')
+  assert.ok(a >= 0 && b >= 0)
+  assert.ok(
+    graph.links.some(
+      ([source, target]: number[]) => source === a && target === b
+    )
+  )
+  assert.ok(
+    graph.links.some(
+      ([source, target]: number[]) => source === b && target === a
+    )
+  )
+  const missing = await app.inject(
+    '/api/wiki/00000000-0000-4000-8000-000000000000/graph'
+  )
+  assert.equal(missing.statusCode, 404)
+})

@@ -30,6 +30,7 @@ import {
 import {
   WIKI_DEFAULT_NEW_PAGE_LIMIT,
   WIKI_DESCRIPTION_MAX,
+  WIKI_GRAPH_PAGE_TYPES,
   WIKI_INSTRUCTIONS_MAX,
   WIKI_LIST_LIMIT_MAX,
   WIKI_METADATA_FILE,
@@ -49,7 +50,7 @@ import {
   searchMatchExpression,
   searchTokens
 } from '../../../shared/artifacts/search.ts'
-import { codepoints } from '../../../shared/utils/strings.ts'
+import { codepoints, compareCodeUnits } from '../../../shared/utils/strings.ts'
 import type {
   CreateWikiInput,
   UpdateWikiInput,
@@ -60,6 +61,7 @@ import type {
   WikiFinding,
   WikiList,
   WikiPage,
+  WikiGraph,
   WikiPages,
   WikiSearchResult,
   WikiSnapshot
@@ -749,6 +751,40 @@ export class WikiService {
   }
 
   // Reads
+
+  async graph(id: string): Promise<WikiGraph> {
+    await this.start()
+    this.active(id)
+    const pages = this.repo.pages(id)
+    const links = this.repo.links(id)
+    const nodes: WikiGraph['nodes'] = []
+    for (const page of pages) {
+      if (!page.valid) continue
+      if (page.system && page.slug === 'index') {
+        nodes.push({ slug: page.slug, title: page.title, kind: 'index' })
+      } else if (!page.system) {
+        const kind = WIKI_GRAPH_PAGE_TYPES.find(type => type === page.type)
+        if (kind) nodes.push({ slug: page.slug, title: page.title, kind })
+      }
+    }
+    nodes.sort((a, b) => compareCodeUnits(a.slug, b.slug))
+    const indices = new Map(nodes.map((node, index) => [node.slug, index]))
+    const unique = new Set<string>()
+    const pairs: WikiGraph['links'] = []
+    for (const link of links) {
+      const source = indices.get(link.source)
+      const target = indices.get(link.target)
+      if (source === undefined || target === undefined || source === target) {
+        continue
+      }
+      const key = `${source}:${target}`
+      if (unique.has(key)) continue
+      unique.add(key)
+      pairs.push([source, target])
+    }
+    pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    return { wikiId: id, nodes, links: pairs }
+  }
 
   async pages(
     id: string,
