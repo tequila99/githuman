@@ -1,6 +1,6 @@
 {
   "name": "@tequila99/githuman",
-  "version": "0.22.1",
+  "version": "0.23.0",
   "description": "Review AI agent code changes before commit — Vue edition",
   "homepage": "https://github.com/tequila99/githuman#readme",
   "bugs": {
@@ -68,6 +68,7 @@
     "fastify": "^5.0.0",
     "fastify-plugin": "^5.0.0",
     "file-type": "^22.1.1",
+    "force-graph": "1.52.1",
     "mdast-util-from-markdown": "2.0.2",
     "p-queue": "10.0.0",
     "shiki": "^4.4.3",

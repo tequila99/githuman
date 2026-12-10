@@ -1252,3 +1252,38 @@ export const WikiToolSubmitReportBody = Type.Object(
   },
   { additionalProperties: false, description: 'Attach the librarian report.' }
 )
+
+export const WikiGraphNodeSchema = Type.Object(
+  {
+    slug: Type.String({ description: 'Stable page slug within this wiki.' }),
+    title: Type.String({ description: 'Page title.' }),
+    kind: Type.Union(
+      [Type.Literal('entity'), Type.Literal('concept'), Type.Literal('index')],
+      { description: 'Article kind or the system index page.' }
+    )
+  },
+  { description: 'One wiki graph node without page content.' }
+)
+
+export const WikiGraphSchema = Type.Object(
+  {
+    wikiId: Type.String({ description: 'Stable wiki identifier.' }),
+    nodes: Type.Array(WikiGraphNodeSchema, {
+      description: 'Graph nodes sorted by slug.'
+    }),
+    links: Type.Array(
+      Type.Tuple(
+        [
+          Type.Integer({ minimum: 0, description: 'Source index in nodes.' }),
+          Type.Integer({ minimum: 0, description: 'Target index in nodes.' })
+        ],
+        { description: 'One directed graph link, source first.' }
+      ),
+      {
+        description:
+          'Unique directed links sorted by source and target indices.'
+      }
+    )
+  },
+  { description: 'Compact graph data for one wiki.' }
+)

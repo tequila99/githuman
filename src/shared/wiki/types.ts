@@ -1,5 +1,6 @@
 import type { Static } from '@sinclair/typebox'
 import type {
+  WikiGraphSchema,
   CreateWikiBody,
   StartWikiIngestBody,
   UpdateWikiBody,
@@ -131,3 +132,5 @@ export type WikiToolMergePagesInput = Static<typeof WikiToolMergePagesBody>
 export type WikiToolPutPageInput = Static<typeof WikiToolPutPageBody>
 export type WikiToolCommitInput = Static<typeof WikiToolCommitBody>
 export type WikiToolSubmitReportInput = Static<typeof WikiToolSubmitReportBody>
+
+export type WikiGraph = Static<typeof WikiGraphSchema>

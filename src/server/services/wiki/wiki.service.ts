@@ -60,6 +60,8 @@ import type {
   WikiFinding,
   WikiList,
   WikiPage,
+  WikiGraph,
+  WikiPageType,
   WikiPages,
   WikiSearchResult,
   WikiSnapshot
@@ -79,6 +81,12 @@ import {
   type StagedSource
 } from './wiki-sources.service.ts'
 import type { WikiIngestReceipt } from '../../../shared/wiki/types.ts'
+
+// Only these ordinary page types belong to the wiki graph.
+const GRAPH_PAGE_TYPES = [
+  'entity',
+  'concept'
+] as const satisfies readonly WikiPageType[]
 
 // The lock file lives in the wiki root, next to the wiki directories.
 const ROOT_LOCK_FILE = '.githuman-wiki-root.lock'
@@ -749,6 +757,40 @@ export class WikiService {
   }
 
   // Reads
+
+  async graph(id: string): Promise<WikiGraph> {
+    await this.start()
+    this.active(id)
+    const pages = this.repo.pages(id)
+    const links = this.repo.links(id)
+    const nodes: WikiGraph['nodes'] = []
+    for (const page of pages) {
+      if (!page.valid) continue
+      if (page.system && page.slug === 'index') {
+        nodes.push({ slug: page.slug, title: page.title, kind: 'index' })
+      } else if (!page.system) {
+        const kind = GRAPH_PAGE_TYPES.find(type => type === page.type)
+        if (kind) nodes.push({ slug: page.slug, title: page.title, kind })
+      }
+    }
+    nodes.sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
+    const indices = new Map(nodes.map((node, index) => [node.slug, index]))
+    const unique = new Set<string>()
+    const pairs: WikiGraph['links'] = []
+    for (const link of links) {
+      const source = indices.get(link.source)
+      const target = indices.get(link.target)
+      if (source === undefined || target === undefined || source === target) {
+        continue
+      }
+      const key = `${source}:${target}`
+      if (unique.has(key)) continue
+      unique.add(key)
+      pairs.push([source, target])
+    }
+    pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    return { wikiId: id, nodes, links: pairs }
+  }
 
   async pages(
     id: string,

@@ -184,6 +184,7 @@ export type {
   WikiList,
   WikiLanguage,
   WikiPage,
+  WikiGraph,
   WikiPages,
   WikiPageSummary,
   WikiPageType,

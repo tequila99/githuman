@@ -641,11 +641,21 @@ test('wiki routes write every field of their schemas', async t => {
     join(dir, 'src.md'),
     '---\ntitle: Src\ntype: source\ntags: [a]\ncreated: 2026-12-01T00:00:00Z\nupdated: 2026-12-01T00:00:00Z\nsources: [raw/snap.md]\n---\nText [[nope]]'
   )
+  for (const [slug, type, target] of [
+    ['entity', 'entity', 'concept'],
+    ['concept', 'concept', 'entity']
+  ]) {
+    writeFileSync(
+      join(dir, `${slug}.md`),
+      `---\ntitle: ${slug}\ntype: ${type}\ntags: []\ncreated: 2026-12-01T00:00:00Z\nupdated: 2026-12-01T00:00:00Z\nsources: []\n---\n# ${slug}\n[[${target}]]`
+    )
+  }
   await runCheck(app, wiki.id)
   const urls = [
     '/api/wiki',
     `/api/wiki/${wiki.id}`,
     `/api/wiki/${wiki.id}/pages`,
+    `/api/wiki/${wiki.id}/graph`,
     `/api/wiki/${wiki.id}/pages/src`,
     `/api/wiki/${wiki.id}/raw/snap.md`,
     '/api/wiki/search?q=text'
@@ -670,10 +680,12 @@ test('wiki routes write every field of their schemas', async t => {
     await service.list(),
     await service.get(wiki.id),
     await service.pages(wiki.id),
+    await service.graph(wiki.id),
     await service.page(wiki.id, 'src'),
     await service.snapshot(wiki.id, 'snap.md'),
     await service.search('text', null)
   ]
+  assert.ok((await service.graph(wiki.id)).links.length >= 2)
   assert.deepEqual(bodies, json(expected))
   assert.deepEqual(
     check,

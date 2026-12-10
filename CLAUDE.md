@@ -241,6 +241,7 @@ put_page/commit/submit_report` доступны только сессии сво
   серверный отчёт и без отчёта модели (`semanticStatus: incomplete`), после
   рестарта его завершает `recoverLint`. Возраст страниц не проверяется. См.
   [docs/wiki-lint.md](docs/wiki-lint.md).
+- **Граф Wiki** (ADR 0159–0161): тогл у каждой Wiki, представление задаёт query `wikiView=graph` на маршруте без slug (`createWikiRouting`), состояние — `wiki-graph-store` (только память, не импортирует `wiki-store`). `GraphCanvas` монтируется только при видимой панели и сохраняет раскладку событием `layout`; пакет `wiki:changed` — не более одного запроса `graph`. См. [docs/wiki-graph.md](docs/wiki-graph.md).
 - **Git-команды только через `execFile`**, никогда `exec`/`shell: true` —
   избегает shell-инъекции по построению. Любой пользовательский ввод,
   идущий в `git`-аргументы (ref/base/from/to), обязан пройти
