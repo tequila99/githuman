@@ -12,6 +12,7 @@ import { Plugin } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import {
   hasUnsupportedMarkdownImages,
+  normalizeBareUrlEscapes,
   sameMarkdownContent,
   normalizeNoteEmptyParagraphs
 } from '@/utils/markdown'
@@ -56,7 +57,9 @@ export function useNoteVisualEditor(
       options.unsupported()
       return
     }
-    const normalized = normalizeNoteEmptyParagraphs(initialText)
+    const normalized = normalizeBareUrlEscapes(
+      normalizeNoteEmptyParagraphs(initialText)
+    )
     try {
       const instance = new Crepe({
         root: element,

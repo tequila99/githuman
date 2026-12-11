@@ -26,6 +26,16 @@ const NOTE_ASSET_URL = new RegExp(
   '^/api/notes/assets/' + NOTE_ASSET_ID_PATTERN.slice(1)
 )
 
+// A bare URL that the editor reads as a GFM autolink literal. A URL after
+// "<", "](", a backtick or a word character is a different construct.
+const BARE_URL = /(?<![<`\w]|\]\()(?:https?:\/\/|www\.)[^\s<>]+/gi
+// An escaped ASCII punctuation character. An escaped backslash also matches,
+// so the next character after it is not read as escaped. Brackets are not
+// included: a reference definition in another block can make them a link.
+const ESCAPED_PUNCTUATION = /\\([!-/:-@\\^_`{-~])/g
+// Blocks whose text is shown as is. A URL in them is not a link.
+const LITERAL_BLOCKS = new Set(['fence', 'code_block', 'html_block'])
+
 // Output goes into v-html, so this is the trust boundary: raw HTML in the
 // source is escaped (html: false), markdown-it's default link validation
 // rejects unsafe URLs. Only local note attachments can render as images.
@@ -356,7 +366,12 @@ function markdownSignature(tokens: Token[]): SignatureItem[] {
       tag: token.tag,
       // Escaping changes Markdown spelling, not the visible text.
       // The text_join rule converts escaped text_special tokens to text tokens.
-      info: token.type === 'text' ? '' : token.info,
+      // The editor numbers ordered list items again from the list start (#209).
+      // The rendered list ignores item numbers, so no content is lost.
+      info:
+        token.type === 'text' || token.type === 'list_item_open'
+          ? ''
+          : token.info,
       attrs: [...(token.attrs ?? [])].sort(([a], [b]) => a.localeCompare(b)),
       content: token.children ? undefined : token.content,
       children: token.children ? markdownSignature(token.children) : undefined
@@ -404,6 +419,111 @@ export function hasUnsupportedMarkdownImages(source: string): boolean {
  */
 export function startsLikeListMarker(value: string): boolean {
   return /^\s*(?:\d+[.)]|[-+*])\s/.test(value)
+}
+
+interface UrlEscapes {
+  line: number
+  offset: number
+  url: string
+  clean: string
+}
+
+function countBackticks(text: string): number {
+  return text.match(/`/g)?.length ?? 0
+}
+
+function applyUrlEscapes(lines: string[], changes: UrlEscapes[]): string[] {
+  const result = [...lines]
+  // Replace from the end of each line, so earlier offsets stay correct.
+  const ordered = [...changes].sort(
+    (a, b) => b.line - a.line || b.offset - a.offset
+  )
+  for (const change of ordered) {
+    const line = result[change.line]!
+    result[change.line] =
+      line.slice(0, change.offset) +
+      change.clean +
+      line.slice(change.offset + change.url.length)
+  }
+  return result
+}
+
+/**
+ * Remove URL escapes in one top-level block. When all changes together give
+ * other parsed content, the function divides them into halves. Thus a bad URL
+ * keeps its escapes, and each check parses only this block.
+ */
+function cleanBlockUrls(
+  lines: string[],
+  literal: (line: number) => boolean
+): string[] | undefined {
+  const changes: UrlEscapes[] = []
+  // A code span can continue on the next line of the block.
+  let backticks = 0
+  lines.forEach((line, index) => {
+    if (literal(index)) return
+    for (const match of line.matchAll(BARE_URL)) {
+      // An odd number of backticks before the URL puts it in a code span.
+      // An incorrect result here is found by the parse check below.
+      if ((backticks + countBackticks(line.slice(0, match.index))) % 2) continue
+      const clean = match[0].replace(
+        ESCAPED_PUNCTUATION,
+        (escape, character: string) => (character === '\\' ? escape : character)
+      )
+      if (clean !== match[0]) {
+        changes.push({ line: index, offset: match.index, url: match[0], clean })
+      }
+    }
+    backticks += countBackticks(line)
+  })
+  if (!changes.length) return undefined
+  const before = lines.join('\n')
+  const accepted: UrlEscapes[] = []
+  const pending = [changes]
+  while (pending.length) {
+    const group = pending.shift()!
+    const after = applyUrlEscapes(lines, [...accepted, ...group]).join('\n')
+    if (sameMarkdownContent(before, after)) {
+      accepted.push(...group)
+    } else if (group.length > 1) {
+      const half = group.length >> 1
+      pending.unshift(group.slice(0, half), group.slice(half))
+    }
+  }
+  return accepted.length ? applyUrlEscapes(lines, accepted) : undefined
+}
+
+/**
+ * Remove escapes inside bare URLs, for example `split\_by` from Web Clipper (#209).
+ * The editor reads a bare URL as a link and keeps its backslashes, so the
+ * target is wrong. Code and HTML blocks stay the same. A URL whose change
+ * gives other parsed content keeps its escapes; other URLs are changed.
+ */
+export function normalizeBareUrlEscapes(source: string): string {
+  if (!source.includes('\\')) return source
+  const lines = source.split('\n')
+  const tokens = signatureParser.parse(source, {})
+  const literal = new Set<number>()
+  for (const token of tokens) {
+    if (LITERAL_BLOCKS.has(token.type) && token.map) {
+      for (let line = token.map[0]; line < token.map[1]; line++) {
+        literal.add(line)
+      }
+    }
+  }
+  let changed = false
+  for (const token of tokens) {
+    if (token.level !== 0 || token.nesting === -1 || !token.map) continue
+    const [start, end] = token.map
+    const cleaned = cleanBlockUrls(lines.slice(start, end), line =>
+      literal.has(start + line)
+    )
+    if (cleaned) {
+      lines.splice(start, end - start, ...cleaned)
+      changed = true
+    }
+  }
+  return changed ? lines.join('\n') : source
 }
 
 /** Remove editor placeholders without changing code blocks or inline HTML. */
