@@ -26,6 +26,13 @@ const NOTE_ASSET_URL = new RegExp(
   '^/api/notes/assets/' + NOTE_ASSET_ID_PATTERN.slice(1)
 )
 
+// A bare URL that the editor reads as a GFM autolink literal. A URL after
+// "<", "](", a backtick or a word character is a different construct.
+const BARE_URL = /(?<![<`\w]|\]\()(?:https?:\/\/|www\.)[^\s<>]+/gi
+// An escaped ASCII punctuation character. An escaped backslash also matches,
+// so the next character after it is not read as escaped.
+const ESCAPED_PUNCTUATION = /\\([!-/:-@[-`{-~])/g
+
 // Output goes into v-html, so this is the trust boundary: raw HTML in the
 // source is escaped (html: false), markdown-it's default link validation
 // rejects unsafe URLs. Only local note attachments can render as images.
@@ -356,7 +363,12 @@ function markdownSignature(tokens: Token[]): SignatureItem[] {
       tag: token.tag,
       // Escaping changes Markdown spelling, not the visible text.
       // The text_join rule converts escaped text_special tokens to text tokens.
-      info: token.type === 'text' ? '' : token.info,
+      // The editor numbers ordered list items again from the list start (#209).
+      // The rendered list ignores item numbers, so no content is lost.
+      info:
+        token.type === 'text' || token.type === 'list_item_open'
+          ? ''
+          : token.info,
       attrs: [...(token.attrs ?? [])].sort(([a], [b]) => a.localeCompare(b)),
       content: token.children ? undefined : token.content,
       children: token.children ? markdownSignature(token.children) : undefined
@@ -404,6 +416,41 @@ export function hasUnsupportedMarkdownImages(source: string): boolean {
  */
 export function startsLikeListMarker(value: string): boolean {
   return /^\s*(?:\d+[.)]|[-+*])\s/.test(value)
+}
+
+/**
+ * Remove escapes inside bare URLs, for example `split\_by` from Web Clipper (#209).
+ * The editor reads a bare URL as a link and keeps its backslashes, so the
+ * target is wrong. Code blocks and code spans in one line stay the same.
+ * Other code spans are found by the parse check below. When the result has other parsed
+ * content, the function returns the source unchanged.
+ */
+export function normalizeBareUrlEscapes(source: string): string {
+  if (!source.includes('\\')) return source
+  const lines = source.split('\n')
+  const code = new Set<number>()
+  for (const token of md.parse(source, {})) {
+    if ((token.type === 'fence' || token.type === 'code_block') && token.map) {
+      for (let line = token.map[0]; line < token.map[1]; line++) code.add(line)
+    }
+  }
+  const result = lines
+    .map((line, index) =>
+      code.has(index)
+        ? line
+        : line.replace(BARE_URL, (url, offset: number) =>
+            // An odd number of backticks before the URL puts it in a code span.
+            (line.slice(0, offset).match(/`/g)?.length ?? 0) % 2
+              ? url
+              : url.replace(ESCAPED_PUNCTUATION, (escape, character: string) =>
+                  character === '\\' ? escape : character
+                )
+          )
+    )
+    .join('\n')
+  return result !== source && sameMarkdownContent(source, result)
+    ? result
+    : source
 }
 
 /** Remove editor placeholders without changing code blocks or inline HTML. */
