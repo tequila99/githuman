@@ -40,8 +40,16 @@ const journal = useProjectJournal(
   () => state.value.input,
   () => visible.value
 )
-const { items, storeId, nextBefore, loading, error, hasUpdates, loaded } =
-  journal
+const {
+  items,
+  storeId,
+  nextBefore,
+  loading,
+  loadingOlder,
+  error,
+  hasUpdates,
+  loaded
+} = journal
 const rows = useJournalRows(items, grouped, () => t('journal.project.noTask'))
 function toggleGrouping() {
   void enqueueWorkspaceNavigation(router, () => ({
@@ -70,13 +78,16 @@ function apply(filters: JournalFilters) {
         :has-updates="hasUpdates"
         :agent-names="journal.agentNames.value"
         :models="journal.models.value"
+        :options-loading="journal.optionsLoading.value"
+        :options-error="journal.optionsError.value"
         :store-id="storeId"
         @search="search"
         @apply="apply"
         @toggle-grouping="toggleGrouping"
+        @filters-open="journal.loadFilterOptions"
         @refresh="journal.refresh"
       />
-      <q-linear-progress v-if="loading" indeterminate />
+      <q-linear-progress v-if="loading && !loadingOlder" indeterminate />
       <q-separator />
       <div v-if="error" class="q-pa-sm">
         <LoadErrorBanner

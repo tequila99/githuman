@@ -331,8 +331,12 @@ test('agent and model filters apply before pagination and options cover the whol
     page.items.map(row => row.id),
     [first.id]
   )
-  assert.deepEqual(page.agentNames, ['Claude', 'Codex'])
-  assert.deepEqual(page.models, ['model-a', 'model-b'])
+  assert.equal(page.agentNames, undefined)
+  assert.equal(page.models, undefined)
+  const options = storage.journal.filterOptions({ taskId: a.id })
+  assert.deepEqual(options.agentNames, ['Claude', 'Codex'])
+  assert.deepEqual(options.models, ['model-a', 'model-b'])
+  assert.equal(options.storeId, storage.storeId)
   assert.equal(
     storage.journal.search({ agentName: 'Codex', model: 'model-b' }).items
       .length,
@@ -370,7 +374,7 @@ test('event provenance persists immediately and participates in search and filte
   assert.equal(page.items[0]?.context, undefined)
   assert.equal(Object.hasOwn(page.items[0]?.provenance ?? {}, 'prompt'), false)
   assert.equal(storage.journal.search({ query: 'sol' }).items.length, 1)
-  assert.deepEqual(page.models, ['sol'])
+  assert.deepEqual(storage.journal.filterOptions({}).models, ['sol'])
   assert.equal(
     storage.journal.list(a.id, { storeId: storage.storeId }).items[0]
       ?.provenance?.agentName,
@@ -519,4 +523,106 @@ test('session snapshot bounds UTF-8 context and keeps the original and latest re
   assert.match(snapshot.snapshot, /Older or oversized entries were omitted/)
   assert.match(snapshot.snapshot, /sessions.journal_list/)
   assert.ok(!snapshot.snapshot.includes('�'))
+})
+
+test('filter options grow by delta, match a full read and respect scope', async t => {
+  const { storage, a, b, append } = await setup(t)
+  const base = append(a.id, 'Without context')
+  const add = (taskId: string, agentName: string, model: string) =>
+    storage.journal.repository.append({
+      ...base,
+      id: randomUUID(),
+      taskId,
+      context: {
+        presetId: agentName,
+        agentName,
+        model,
+        sessionName: '',
+        reasoning: null,
+        settings: [],
+        prompt: '',
+        response: '',
+        promptTruncated: false,
+        responseTruncated: false
+      }
+    })
+  const repository = storage.journal.repository
+  assert.deepEqual(repository.filterOptions(), {
+    agentNames: [],
+    models: []
+  })
+  add(a.id, 'Codex', 'model-a')
+  add(a.id, '', 'model-b')
+  assert.deepEqual(repository.filterOptions(), {
+    agentNames: ['Codex'],
+    models: ['model-a', 'model-b']
+  })
+  add(b.id, 'Claude', 'model-c')
+  add(a.id, 'Codex', 'model-a')
+  assert.deepEqual(repository.filterOptions(), repository.readFilterOptions())
+  assert.deepEqual(repository.filterOptions(a.id), {
+    agentNames: ['Codex'],
+    models: ['model-a', 'model-b']
+  })
+  assert.deepEqual(
+    repository.filterOptions(a.id),
+    repository.readFilterOptions(a.id)
+  )
+  assert.deepEqual(repository.filterOptions(b.id).agentNames, ['Claude'])
+  assert.throws(() => storage.journal.filterOptions({ storeId: 'other' }))
+  assert.throws(() =>
+    storage.journal.filterOptions({ extra: 1 } as unknown as {})
+  )
+})
+
+test('filter options cache is bounded by task key', async t => {
+  const { storage, a, append } = await setup(t)
+  append(a.id, 'Entry')
+  const repository = storage.journal.repository
+  for (let index = 0; index < 120; index++) {
+    repository.filterOptions(`missing-${index}`)
+  }
+  const cache = (
+    repository as unknown as { filterOptionsCache: Map<string, unknown> }
+  ).filterOptionsCache
+  assert.ok(cache.size <= 50)
+  assert.equal(cache.has('missing-119'), true)
+  assert.equal(cache.has('missing-0'), false)
+})
+
+test('the superseded lookup uses the supersedes index and honours the snapshot', async t => {
+  const { storage, a, append } = await setup(t)
+  const first = append(a.id, 'First')
+  const second = storage.journal.repository.append({
+    ...first,
+    id: randomUUID(),
+    supersedesEntryId: first.id
+  })
+  const page = storage.journal.search({ taskId: a.id })
+  assert.equal(page.items.find(row => row.id === first.id)?.isSuperseded, true)
+  assert.equal(
+    page.items.find(row => row.id === second.id)?.isSuperseded,
+    false
+  )
+  const before = storage.journal.search({
+    taskId: a.id,
+    storeId: storage.storeId,
+    throughSeq: first.seq
+  })
+  assert.equal(before.items[0]?.isSuperseded, false)
+  const plan = storage.journal.repository.db
+    .prepare(
+      `EXPLAIN QUERY PLAN SELECT j.seq, EXISTS(SELECT 1 FROM task_journal_entries c
+        WHERE c.store_id=j.store_id AND c.seq<=?
+        AND json_extract(c.snapshot_json,'$.supersedesEntryId')=+j.id)
+        FROM task_journal_entries j WHERE j.store_id=?`
+    )
+    .all(1, storage.storeId)
+    .map(row => String(row.detail))
+  assert.ok(
+    plan.some(line =>
+      /c USING (COVERING )?INDEX task_journal_supersedes/.test(line)
+    ),
+    plan.join('\n')
+  )
 })

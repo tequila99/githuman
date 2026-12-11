@@ -25,6 +25,9 @@ export interface StoredHandoff extends Handoff {
 // Server facts written before eventType existed used this user actor.
 const LEGACY_SERVER_ACTOR_ID = 'server'
 
+// Bound the filter option cache; the oldest task key leaves first.
+const FILTER_OPTIONS_CACHE_LIMIT = 50
+
 // Recover legacy metadata only from the same response, within the requested snapshot.
 const JOURNAL_READ_CTE = `WITH journal_entries AS (
   SELECT j.*, COALESCE(
@@ -73,6 +76,12 @@ function parseEntry(row: {
         }
       : {})
   }
+}
+/** Sorts by UTF-8 bytes, the order SQLite gives with the default collation. */
+function sortBinary(values: Iterable<string>): string[] {
+  return [...values].sort((a, b) =>
+    Buffer.compare(Buffer.from(a), Buffer.from(b))
+  )
 }
 export class TaskJournalRepository {
   readonly db: DatabaseSync
@@ -290,11 +299,13 @@ export class TaskJournalRepository {
         params.push(bound)
       }
     }
+    // The unary plus on j.id drops the column affinity. Without it SQLite skips
+    // the supersedes expression index and scans every entry for each row.
     const rows = this.db
       .prepare(`${JOURNAL_READ_CTE} SELECT j.seq,j.snapshot_json,j.provenance_json,
       json_extract(t.snapshot_json,'$.title') task_title,
       EXISTS(SELECT 1 FROM task_journal_entries c WHERE c.store_id=j.store_id AND c.seq<=?
-        AND json_extract(c.snapshot_json,'$.supersedesEntryId')=j.id) superseded
+        AND json_extract(c.snapshot_json,'$.supersedesEntryId')=+j.id) superseded
       FROM journal_entries j LEFT JOIN task_current t ON t.store_id=j.store_id AND t.id=j.task_id
       WHERE ${conditions.join(' AND ')} ORDER BY j.seq DESC LIMIT ?`)
       .all(through, through, ...params, limit) as {
@@ -310,37 +321,56 @@ export class TaskJournalRepository {
       isSuperseded: Boolean(row.superseded)
     }))
   }
-  // The journal is append-only. A new newest seq is the only reason for new filter values.
+  // The journal is append-only. New entries only add filter values, so a
+  // cached set needs only the entries newer than its seq. A source entry that
+  // arrives after a legacy entry can leave that legacy value out until restart.
   private readonly filterOptionsCache = new Map<
     string,
-    { seq: number; value: { agentNames: string[]; models: string[] } }
+    { seq: number; agentNames: Set<string>; models: Set<string> }
   >()
   filterOptions(taskId?: string): { agentNames: string[]; models: string[] } {
     const seq = this.newestInStore()
-    const cached = this.filterOptionsCache.get(taskId ?? '')
-    if (cached?.seq === seq) {
-      return {
-        agentNames: [...cached.value.agentNames],
-        models: [...cached.value.models]
+    const key = taskId ?? ''
+    let cached = this.filterOptionsCache.get(key)
+    if (cached?.seq !== seq) {
+      const fresh = this.readFilterOptions(taskId, cached?.seq ?? 0)
+      cached = {
+        seq,
+        agentNames: new Set([
+          ...(cached?.agentNames ?? []),
+          ...fresh.agentNames
+        ]),
+        models: new Set([...(cached?.models ?? []), ...fresh.models])
+      }
+      // Re-insert to mark the key as the newest one.
+      this.filterOptionsCache.delete(key)
+      this.filterOptionsCache.set(key, cached)
+      if (this.filterOptionsCache.size > FILTER_OPTIONS_CACHE_LIMIT) {
+        this.filterOptionsCache.delete(
+          this.filterOptionsCache.keys().next().value!
+        )
       }
     }
-    const value = this.readFilterOptions(taskId)
-    this.filterOptionsCache.set(taskId ?? '', { seq, value })
-    return { agentNames: [...value.agentNames], models: [...value.models] }
+    return {
+      agentNames: sortBinary(cached.agentNames),
+      models: sortBinary(cached.models)
+    }
   }
-  private readFilterOptions(taskId?: string): {
-    agentNames: string[]
-    models: string[]
-  } {
+  /** Reads the distinct values of entries newer than `after`; 0 reads all. */
+  readFilterOptions(
+    taskId?: string,
+    after = 0
+  ): { agentNames: string[]; models: string[] } {
     const values = (field: 'agentName' | 'model') => {
       const rows = this.db
         .prepare(`${JOURNAL_READ_CTE} SELECT DISTINCT json_extract(provenance_json,'$.${field}') value
-        FROM journal_entries WHERE store_id=? ${taskId ? 'AND task_id=?' : ''}
+        FROM journal_entries WHERE store_id=? AND seq>? ${taskId ? 'AND task_id=?' : ''}
         AND json_extract(provenance_json,'$.${field}') IS NOT NULL
         AND json_extract(provenance_json,'$.${field}') != '' ORDER BY value`)
         .all(
           Number.MAX_SAFE_INTEGER,
           this.storeId,
+          after,
           ...(taskId ? [taskId] : [])
         ) as {
         value: string

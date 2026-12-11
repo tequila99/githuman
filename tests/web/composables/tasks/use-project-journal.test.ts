@@ -203,3 +203,78 @@ test('SSE during refresh keeps an update notice without replacing the reading wi
   await mounted.state.refresh()
   assert.equal(mounted.state.hasUpdates.value, false)
 })
+test('loadingOlder is set only while an older page loads', async t => {
+  let finish!: (result: JournalSearchPage) => void
+  t.mock.method(taskJournalApi, 'search', (query: JournalSearchInput) =>
+    query.beforeSeq
+      ? new Promise<JournalSearchPage>(resolve => {
+          finish = resolve
+        })
+      : Promise.resolve(page(2, 2))
+  )
+  const mounted = mount(reactive({ value: {}, visible: true }))
+  t.after(mounted.unmount)
+  await flush()
+  assert.equal(mounted.state.loadingOlder.value, false)
+  const older = mounted.state.older()
+  assert.equal(mounted.state.loading.value, true)
+  assert.equal(mounted.state.loadingOlder.value, true)
+  finish(page(1))
+  await older
+  assert.equal(mounted.state.loading.value, false)
+  assert.equal(mounted.state.loadingOlder.value, false)
+  void mounted.state.refresh()
+  assert.equal(mounted.state.loading.value, true)
+  assert.equal(mounted.state.loadingOlder.value, false)
+})
+test('filter options load on demand, refresh after a journal change and reset with the task', async t => {
+  t.mock.method(taskJournalApi, 'search', async () => page(1))
+  const calls: unknown[] = []
+  t.mock.method(taskJournalApi, 'filterOptions', async (query: unknown) => {
+    calls.push(query)
+    return { storeId: 'store', agentNames: ['Codex'], models: ['sol'] }
+  })
+  const input = reactive({ value: { taskId: 'a' }, visible: true })
+  const mounted = mount(input)
+  t.after(mounted.unmount)
+  await flush()
+  assert.equal(calls.length, 0)
+  await mounted.state.loadFilterOptions()
+  await mounted.state.loadFilterOptions()
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0], { storeId: 'store', taskId: 'a' })
+  assert.deepEqual(mounted.state.agentNames.value, ['Codex'])
+  assert.deepEqual(mounted.state.models.value, ['sol'])
+  input.value = { taskId: 'a', query: 'text' } as typeof input.value
+  await nextTick()
+  await flush()
+  await mounted.state.loadFilterOptions()
+  assert.equal(calls.length, 1)
+  listeners.get('task-journal:changed')!()
+  await mounted.state.loadFilterOptions()
+  assert.equal(calls.length, 2)
+  input.value = { taskId: 'b' }
+  await nextTick()
+  await flush()
+  assert.deepEqual(mounted.state.agentNames.value, [])
+  await mounted.state.loadFilterOptions()
+  assert.equal(calls.length, 3)
+})
+test('a failed filter options read reports the error and retries on the next open', async t => {
+  t.mock.method(taskJournalApi, 'search', async () => page(1))
+  let fail = true
+  t.mock.method(taskJournalApi, 'filterOptions', async () => {
+    if (fail) throw new Error('offline')
+    return { storeId: 'store', agentNames: ['Codex'], models: [] }
+  })
+  const mounted = mount(reactive({ value: {}, visible: true }))
+  t.after(mounted.unmount)
+  await flush()
+  await mounted.state.loadFilterOptions()
+  assert.equal(mounted.state.optionsError.value, 'offline')
+  assert.equal(mounted.state.optionsLoading.value, false)
+  fail = false
+  await mounted.state.loadFilterOptions()
+  assert.equal(mounted.state.optionsError.value, null)
+  assert.deepEqual(mounted.state.agentNames.value, ['Codex'])
+})

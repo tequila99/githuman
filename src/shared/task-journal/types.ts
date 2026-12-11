@@ -11,6 +11,8 @@ import type {
   JournalPageSchema,
   JournalQuery,
   JournalSearchQuery,
+  JournalFilterOptionsQuery,
+  JournalFilterOptionsSchema,
   JournalSearchEntrySchema,
   JournalSearchPageSchema
 } from './schemas.ts'
@@ -26,6 +28,8 @@ export type HandoffPreview = Static<typeof HandoffPreviewBody>
 
 export type JournalSearchInput = Static<typeof JournalSearchQuery>
 export type JournalSearchEntry = Static<typeof JournalSearchEntrySchema>
+export type JournalFilterOptionsInput = Static<typeof JournalFilterOptionsQuery>
+export type JournalFilterOptions = Static<typeof JournalFilterOptionsSchema>
 export type JournalSearchPage = Static<typeof JournalSearchPageSchema>
 
 export type JournalContext = Static<typeof JournalContextSchema>
