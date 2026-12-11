@@ -69,6 +69,8 @@ export const useNotesStore = defineStore('notes', () => {
       install(note)
       return
     }
+    // An external rename keeps the version, because the version is a text hash.
+    previous.path = note.path
     if (note.version !== previous.version) {
       previous.status = 'conflict'
       previous.disk = note
@@ -171,6 +173,11 @@ export const useNotesStore = defineStore('notes', () => {
     const key = draftKey(path)
     const draft = drafts[key]
     if (!draft) return
+    // A conflict discards to the disk version, so the next edit does not get 409.
+    if (draft.status === 'conflict' && draft.disk) {
+      install(draft.disk)
+      return
+    }
     drafts[key] = {
       ...draft,
       text: draft.saved,

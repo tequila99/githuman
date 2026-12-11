@@ -527,6 +527,52 @@ test('discard restores the saved text and unblocks navigation without a write', 
   assert.equal(save.mock.callCount(), 1)
 })
 
+test('discard of a conflict installs the disk version', async () => {
+  mock.method(notesApi, 'read', async (path: string) => ({ ...note, path }))
+  const store = useNotesStore()
+  await store.select('a.md')
+  store.edit('a.md', 'my draft')
+  mock.method(notesApi, 'save', async () => {
+    throw new ApiRequestError('Conflict', 409)
+  })
+  mock.method(notesApi, 'read', async (path: string) => ({
+    ...note,
+    path,
+    text: 'external',
+    version: 'v2'
+  }))
+  assert.equal(await store.save(), false)
+  assert.equal(store.current?.status, 'conflict')
+  const revision = store.current?.revision ?? 0
+  store.discard()
+  assert.equal(store.current?.text, 'external')
+  assert.equal(store.current?.version, 'v2')
+  assert.equal(store.current?.status, 'saved')
+  assert.equal(store.current?.disk, null)
+  assert.equal(store.current?.revision, revision + 1)
+})
+
+test('reopening a kept draft takes the path of an external rename', async () => {
+  const identified = { ...note, id: 'n1', storageId: 's1' }
+  mock.method(notesApi, 'read', async () => identified)
+  const store = useNotesStore()
+  await store.select('a.md')
+  store.edit('a.md', 'my draft')
+  mock.method(notesApi, 'save', async () => {
+    throw new ApiRequestError('Unavailable', 503)
+  })
+  assert.equal(await store.save(), false)
+  store.keep()
+  mock.method(notesApi, 'read', async (path: string) =>
+    path === 'b.md' ? { ...note, path } : { ...identified, path: 'moved.md' }
+  )
+  assert.equal(await store.select('b.md'), true)
+  assert.equal(await store.select('moved.md'), true)
+  assert.equal(store.current?.text, 'my draft')
+  assert.equal(store.current?.path, 'moved.md')
+  assert.equal(store.selected, 'moved.md')
+})
+
 test('keep ignores a draft without unsaved changes', async () => {
   mock.method(notesApi, 'read', async () => note)
   const store = useNotesStore()
