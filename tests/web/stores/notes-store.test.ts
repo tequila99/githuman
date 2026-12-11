@@ -446,3 +446,91 @@ test('autosave after a cancelled writer lock prompt keeps the draft until an exp
   assert.equal(store.current?.saved, 'first and more')
   assert.equal(store.current?.status, 'saved')
 })
+
+test('a kept draft lets navigation continue and survives a return to its note', async () => {
+  mock.method(notesApi, 'read', async (path: string) => ({ ...note, path }))
+  const store = useNotesStore()
+  await store.select('a.md')
+  store.edit('a.md', 'large draft')
+  const save = mock.method(notesApi, 'save', async () => {
+    throw new ApiRequestError('Request body is too large', 413)
+  })
+  assert.equal(await store.select('b.md'), false)
+  assert.equal(store.selected, 'a.md')
+  store.keep()
+  assert.equal(await store.select('b.md'), true)
+  assert.equal(store.selected, 'b.md')
+  assert.equal(save.mock.callCount(), 1)
+
+  // Rename of another note does not try to save the kept draft.
+  mock.method(notesApi, 'index', async () => ({
+    entries: [],
+    storage: '',
+    warning: null
+  }))
+  mock.method(notesApi, 'rename', async () => undefined)
+  assert.equal(await store.rename('b.md', 'c.md', false), true)
+  assert.equal(save.mock.callCount(), 1)
+
+  assert.equal(await store.select('a.md'), true)
+  assert.equal(store.current?.text, 'large draft')
+  assert.equal(store.current?.status, 'error')
+  assert.equal(store.current?.error, 'Request body is too large')
+  assert.equal(store.current?.kept, true)
+
+  // The next edit clears the choice, so navigation saves the draft again.
+  store.edit('a.md', 'large draft 2')
+  assert.equal(store.current?.kept, false)
+  assert.equal(await store.select('b.md'), false)
+  assert.equal(save.mock.callCount(), 2)
+})
+
+test('a kept draft becomes a conflict when the note changed on disk', async () => {
+  mock.method(notesApi, 'read', async (path: string) => ({ ...note, path }))
+  const store = useNotesStore()
+  await store.select('a.md')
+  store.edit('a.md', 'my draft')
+  mock.method(notesApi, 'save', async () => {
+    throw new ApiRequestError('Unavailable', 503)
+  })
+  assert.equal(await store.save(), false)
+  store.keep()
+  assert.equal(await store.select('b.md'), true)
+  mock.method(notesApi, 'read', async (path: string) => ({
+    ...note,
+    path,
+    text: 'external',
+    version: 'v2'
+  }))
+  assert.equal(await store.select('a.md'), true)
+  assert.equal(store.current?.text, 'my draft')
+  assert.equal(store.current?.status, 'conflict')
+  assert.equal(store.current?.disk?.text, 'external')
+})
+
+test('discard restores the saved text and unblocks navigation without a write', async () => {
+  mock.method(notesApi, 'read', async (path: string) => ({ ...note, path }))
+  const store = useNotesStore()
+  await store.select('a.md')
+  store.edit('a.md', 'large draft')
+  const save = mock.method(notesApi, 'save', async () => {
+    throw new ApiRequestError('Request body is too large', 413)
+  })
+  assert.equal(await store.save(), false)
+  const revision = store.current?.revision ?? 0
+  store.discard()
+  assert.equal(store.current?.text, 'original')
+  assert.equal(store.current?.status, 'saved')
+  assert.equal(store.current?.error, '')
+  assert.equal(store.current?.revision, revision + 1)
+  assert.equal(await store.select('b.md'), true)
+  assert.equal(save.mock.callCount(), 1)
+})
+
+test('keep ignores a draft without unsaved changes', async () => {
+  mock.method(notesApi, 'read', async () => note)
+  const store = useNotesStore()
+  await store.select('a.md')
+  store.keep()
+  assert.equal(store.current?.kept, undefined)
+})

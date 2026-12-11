@@ -22,9 +22,10 @@ import {
   noteAssetFormat,
   type NoteAssetExtension
 } from '../../shared/notes/asset-formats.ts'
+import { MAX_NOTE_BYTES } from '../../shared/notes/constants.ts'
 
-// Bound file reads before allocating document buffers.
-const MAX_BYTES = 1000000
+// Size in the error text; the limit bounds reads before buffers are allocated.
+const MAX_NOTE_MB = MAX_NOTE_BYTES / 1_000_000
 
 export class NotesRepository {
   readonly root: string
@@ -78,12 +79,14 @@ export class NotesRepository {
       const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW)
       try {
         const stat = await file.stat()
-        if (!stat.isFile() || stat.size > MAX_BYTES) {
-          throw new BadRequestError('Note must be a Markdown file under 1 MB')
+        if (!stat.isFile() || stat.size > MAX_NOTE_BYTES) {
+          throw new BadRequestError(
+            `Note must be a Markdown file under ${MAX_NOTE_MB} MB`
+          )
         }
         const bytes = await file.readFile()
-        if (bytes.byteLength > MAX_BYTES) {
-          throw new BadRequestError('Note exceeds 1 MB')
+        if (bytes.byteLength > MAX_NOTE_BYTES) {
+          throw new BadRequestError(`Note exceeds ${MAX_NOTE_MB} MB`)
         }
         let text: string
         try {
@@ -165,8 +168,8 @@ export class NotesRepository {
 
   async save(path: string, text: string, expected?: string): Promise<Note> {
     return this.serial(path, async () => {
-      if (Buffer.byteLength(text) > MAX_BYTES) {
-        throw new BadRequestError('Note exceeds 1 MB')
+      if (Buffer.byteLength(text) > MAX_NOTE_BYTES) {
+        throw new BadRequestError(`Note exceeds ${MAX_NOTE_MB} MB`)
       }
       const target = await this.path(path)
       await mkdir(dirname(target), { recursive: true })

@@ -10,7 +10,10 @@ import {
 } from '../../shared/notes/schemas.ts'
 import type { FastifyInstance } from 'fastify'
 import multipart, { type MultipartFile } from '@fastify/multipart'
-import { MAX_NOTE_ASSET_BYTES } from '../../shared/notes/constants.ts'
+import {
+  MAX_NOTE_ASSET_BYTES,
+  MAX_NOTE_BODY_BYTES
+} from '../../shared/notes/constants.ts'
 import { noteAssetFormat } from '../../shared/notes/asset-formats.ts'
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
 import {
@@ -254,6 +257,7 @@ export async function notesRoutes(
   typed.post(
     '/api/notes/resolve',
     {
+      bodyLimit: MAX_NOTE_BODY_BYTES,
       schema: {
         tags: ['notes'],
         summary: 'Resolve an occurrence in the current note source',
@@ -318,6 +322,7 @@ export async function notesRoutes(
   typed.post(
     '/api/notes/document',
     {
+      bodyLimit: MAX_NOTE_BODY_BYTES,
       schema: {
         tags: ['notes'],
         summary: 'Create a note',
@@ -334,6 +339,7 @@ export async function notesRoutes(
   typed.patch(
     '/api/notes/document',
     {
+      bodyLimit: MAX_NOTE_BODY_BYTES,
       schema: {
         tags: ['notes'],
         summary: 'Save a note if its version matches',
