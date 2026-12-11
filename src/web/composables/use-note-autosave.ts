@@ -11,18 +11,19 @@ export function useNoteAutosave() {
     () => store.current?.text,
     () => {
       const path = store.selectedId
+      // A kept draft is sent again only after the next edit.
       registerTimeout(() => {
-        void store.save(path, false)
+        void store.settle(path, false)
       }, SAVE_DELAY_MS)
     }
   )
   onBeforeUnmount(() => {
     removeTimeout()
-    void store.save(undefined, false)
+    void store.settle(undefined, false)
   })
   // Navigation flushes are background saves, not an explicit retry.
   return async () => {
     removeTimeout()
-    return store.save(undefined, false)
+    return store.settle(undefined, false)
   }
 }
