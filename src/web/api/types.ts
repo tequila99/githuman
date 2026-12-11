@@ -166,6 +166,8 @@ export type {
   JournalEventType,
   JournalPage,
   JournalSearchInput,
+  JournalFilterOptions,
+  JournalFilterOptionsInput,
   JournalSearchEntry,
   JournalSearchPage,
   Handoff,

@@ -27,6 +27,7 @@ export default {
       author: 'Author',
       authors: { user: 'User', agent: 'Agent', system: 'GitHuman' },
       updates: 'Journal changed. Refresh entries',
+      optionsError: 'Agent and model lists did not load: {message}',
       invalidRange: 'Choose a valid date range with the start before the end.'
     },
     showData: 'Show event data',

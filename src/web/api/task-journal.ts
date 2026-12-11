@@ -4,6 +4,8 @@ import type {
   JournalEntry,
   JournalPage,
   JournalSearchInput,
+  JournalFilterOptions,
+  JournalFilterOptionsInput,
   JournalSearchPage,
   Handoff,
   HandoffPreview,
@@ -17,6 +19,16 @@ export const taskJournalApi = {
       if (value !== undefined) query.set(key, String(value))
     }
     return apiGet<JournalSearchPage>(`/api/task-journal?${query}`, signal)
+  },
+  filterOptions(input: JournalFilterOptionsInput, signal?: AbortSignal) {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(input)) {
+      if (value !== undefined) query.set(key, value)
+    }
+    return apiGet<JournalFilterOptions>(
+      `/api/task-journal/filter-options?${query}`,
+      signal
+    )
   },
   list(
     taskId: string,

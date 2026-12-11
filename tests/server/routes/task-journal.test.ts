@@ -110,11 +110,25 @@ test('HTTP journal and handoff preserve schemas, source locking and recovery', a
     await fetch(`${base}/api/task-journal?taskId=${task.id}`)
   ).json()) as {
     items: JournalPage['items']
-    agentNames: string[]
-    models: string[]
+    agentNames?: string[]
+    models?: string[]
   }
-  assert.deepEqual(journal.agentNames, ['Fake'])
-  assert.deepEqual(journal.models, ['m1'])
+  assert.equal(journal.agentNames, undefined)
+  assert.equal(journal.models, undefined)
+  const options = (await (
+    await fetch(`${base}/api/task-journal/filter-options?taskId=${task.id}`)
+  ).json()) as { storeId: string; agentNames: string[]; models: string[] }
+  assert.deepEqual(Object.keys(options).sort(), [
+    'agentNames',
+    'models',
+    'storeId'
+  ])
+  assert.deepEqual(options.agentNames, ['Fake'])
+  assert.deepEqual(options.models, ['m1'])
+  assert.equal(
+    (await fetch(`${base}/api/task-journal/filter-options?taskId=`)).status,
+    400
+  )
   const fact = journal.items.find(
     item => item.eventType === 'handoff_completed'
   )!

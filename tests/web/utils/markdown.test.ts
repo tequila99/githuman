@@ -6,6 +6,7 @@ import {
   sameMarkdownContent,
   startsLikeListMarker,
   hasUnsupportedMarkdownImages,
+  normalizeBareUrlEscapes,
   normalizeNoteEmptyParagraphs
 } from '@/utils/markdown'
 
@@ -457,4 +458,94 @@ test('a block HTML tag after a list item equals the same tag after a blank line'
 test('inline HTML in text equals the same escaped text', () => {
   assert.equal(sameMarkdownContent('a <span> b', 'a \\<span> b'), true)
   assert.equal(sameMarkdownContent('a <span> b', 'a <div> b'), false)
+})
+
+test('an ordered list numbered again by the editor keeps its content (#209)', () => {
+  assert.equal(
+    sameMarkdownContent('1. a\n2. b\n4. c\n', '1. a\n2. b\n3. c\n'),
+    true
+  )
+  assert.equal(
+    sameMarkdownContent('1. a\n2. b\n4. c\n', '1. a\n2. b\n3. d\n'),
+    false
+  )
+  // The list start is visible in the rendered list, so it still counts.
+  assert.equal(sameMarkdownContent('3. a\n4. b\n', '1. a\n2. b\n'), false)
+})
+
+test('escapes inside bare URLs are removed outside code (#209)', () => {
+  const source =
+    '- https://gitlab.com/a/split\\_by\\_region/S\\_r.csv\n- www.a.test/x\\_y\n'
+  const normalized = normalizeBareUrlEscapes(source)
+  assert.equal(
+    normalized,
+    '- https://gitlab.com/a/split_by_region/S_r.csv\n- www.a.test/x_y\n'
+  )
+  assert.equal(sameMarkdownContent(source, normalized), true)
+  // The editor writes a bare URL as an autolink with the same target.
+  assert.equal(
+    sameMarkdownContent(
+      source,
+      '* <https://gitlab.com/a/split_by_region/S_r.csv>\n* www.a.test/x_y\n'
+    ),
+    true
+  )
+  const unchanged = [
+    // Text outside a URL keeps its escapes.
+    'parallel\\_tasks and \\*text\\*',
+    // A backslash in an explicit autolink is part of its target.
+    '<https://a.test/x\\_y>',
+    // A code span and a code block show the backslash.
+    '`https://a.test/x\\_y`',
+    '```\nhttps://a.test/x\\_y\n```',
+    '    https://a.test/x\\_y',
+    '<pre>\nhttps://a.test/x\\_y\n</pre>',
+    // An escaped backslash is not an escape of the next character.
+    'https://a.test/x\\\\y',
+    // A reference definition in another block can make brackets a link.
+    'https://a.test/\\[x\\]\n\n[x]: https://b.test',
+    // Removing this escape would start emphasis, so the source stays.
+    'https://a.test/\\_x\\_ y'
+  ]
+  for (const text of unchanged) {
+    assert.equal(normalizeBareUrlEscapes(text), text, text)
+  }
+})
+
+test('a link destination keeps its target after escapes are removed', () => {
+  const source = '[file](https://a.test/x\\_y) and https://a.test/p\\_q'
+  const normalized = normalizeBareUrlEscapes(source)
+  assert.equal(
+    normalized,
+    '[file](https://a.test/x\\_y) and https://a.test/p_q'
+  )
+})
+
+test('a bare URL in parentheses or after a code span loses its escapes', () => {
+  assert.equal(
+    normalizeBareUrlEscapes('Plain (https://a.test/x\\_y)'),
+    'Plain (https://a.test/x_y)'
+  )
+  assert.equal(
+    normalizeBareUrlEscapes(
+      '`curl https://a.test/x\\_y` and https://a.test/p\\_q'
+    ),
+    '`curl https://a.test/x\\_y` and https://a.test/p_q'
+  )
+})
+
+test('a URL that cannot lose its escapes does not stop other URLs', () => {
+  assert.equal(
+    normalizeBareUrlEscapes(
+      'https://a.test/\\_x\\_ y and https://b.test/p\\_q\n\n- https://c.test/r\\_s'
+    ),
+    'https://a.test/\\_x\\_ y and https://b.test/p_q\n\n- https://c.test/r_s'
+  )
+  // A code span over two lines is found by the parse check.
+  assert.equal(
+    normalizeBareUrlEscapes(
+      '`a\nhttps://a.test/x\\_y` and https://b.test/p\\_q'
+    ),
+    '`a\nhttps://a.test/x\\_y` and https://b.test/p_q'
+  )
 })

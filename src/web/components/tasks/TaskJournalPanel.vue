@@ -32,6 +32,10 @@ const {
   items,
   agentNames,
   models,
+  optionsLoading,
+  optionsError,
+  openFilterOptions,
+  closeFilterOptions,
   nextBefore,
   error,
   loading,
@@ -106,7 +110,11 @@ function correctedEntry(id: string): string {
       :store-id="storeId"
       :agent-names="agentNames"
       :models="models"
+      :options-loading="optionsLoading"
+      :options-error="optionsError"
       hide-task
+      @open="openFilterOptions"
+      @close="closeFilterOptions"
       @apply="filters = $event"
     />
     <TextButton
