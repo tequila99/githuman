@@ -34,7 +34,8 @@ const {
   models,
   optionsLoading,
   optionsError,
-  loadFilterOptions,
+  openFilterOptions,
+  closeFilterOptions,
   nextBefore,
   error,
   loading,
@@ -112,7 +113,8 @@ function correctedEntry(id: string): string {
       :options-loading="optionsLoading"
       :options-error="optionsError"
       hide-task
-      @open="loadFilterOptions"
+      @open="openFilterOptions"
+      @close="closeFilterOptions"
       @apply="filters = $event"
     />
     <TextButton

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
 import { ArtifactStorageService } from '../../../src/server/services/artifact-storage.service.ts'
+import { SUPERSEDED_SQL } from '../../../src/server/repositories/task-journal.repo.ts'
 import { createTempGitRepo } from '../helpers/git-fixture.ts'
 import type {
   JournalEntry,
@@ -612,9 +613,7 @@ test('the superseded lookup uses the supersedes index and honours the snapshot',
   assert.equal(before.items[0]?.isSuperseded, false)
   const plan = storage.journal.repository.db
     .prepare(
-      `EXPLAIN QUERY PLAN SELECT j.seq, EXISTS(SELECT 1 FROM task_journal_entries c
-        WHERE c.store_id=j.store_id AND c.seq<=?
-        AND json_extract(c.snapshot_json,'$.supersedesEntryId')=+j.id)
+      `EXPLAIN QUERY PLAN SELECT j.seq, ${SUPERSEDED_SQL}
         FROM task_journal_entries j WHERE j.store_id=?`
     )
     .all(1, storage.storeId)

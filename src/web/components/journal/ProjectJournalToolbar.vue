@@ -30,6 +30,7 @@ const emit = defineEmits<{
   apply: [filters: JournalFilters]
   toggleGrouping: []
   filtersOpen: []
+  filtersClose: []
   refresh: []
 }>()
 const { t } = useI18n()
@@ -93,6 +94,7 @@ const filtersOpen = shallowRef(false)
     :options-error="optionsError"
     :store-id="storeId"
     @open="emit('filtersOpen')"
+    @close="emit('filtersClose')"
     @apply="emit('apply', $event)"
   />
 </template>

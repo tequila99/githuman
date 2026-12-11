@@ -239,8 +239,10 @@ test('filter options load on demand, refresh after a journal change and reset wi
   t.after(mounted.unmount)
   await flush()
   assert.equal(calls.length, 0)
-  await mounted.state.loadFilterOptions()
-  await mounted.state.loadFilterOptions()
+  await mounted.state.openFilterOptions()
+  mounted.state.closeFilterOptions()
+  await mounted.state.openFilterOptions()
+  mounted.state.closeFilterOptions()
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0], { storeId: 'store', taskId: 'a' })
   assert.deepEqual(mounted.state.agentNames.value, ['Codex'])
@@ -248,17 +250,51 @@ test('filter options load on demand, refresh after a journal change and reset wi
   input.value = { taskId: 'a', query: 'text' } as typeof input.value
   await nextTick()
   await flush()
-  await mounted.state.loadFilterOptions()
+  await mounted.state.openFilterOptions()
+  mounted.state.closeFilterOptions()
   assert.equal(calls.length, 1)
   listeners.get('task-journal:changed')!()
-  await mounted.state.loadFilterOptions()
+  await flush()
+  assert.equal(calls.length, 1)
+  await mounted.state.openFilterOptions()
+  mounted.state.closeFilterOptions()
   assert.equal(calls.length, 2)
   input.value = { taskId: 'b' }
   await nextTick()
   await flush()
   assert.deepEqual(mounted.state.agentNames.value, [])
-  await mounted.state.loadFilterOptions()
+  await mounted.state.openFilterOptions()
   assert.equal(calls.length, 3)
+})
+test('an open filter dialog loads options when the pane appears and after a journal change', async t => {
+  t.mock.method(taskJournalApi, 'search', async () => page(1))
+  let calls = 0
+  t.mock.method(taskJournalApi, 'filterOptions', async () => {
+    calls++
+    return {
+      storeId: 'store',
+      agentNames: [`Agent ${calls}`],
+      models: []
+    }
+  })
+  const input = reactive({ value: {}, visible: false })
+  const mounted = mount(input)
+  t.after(mounted.unmount)
+  await mounted.state.openFilterOptions()
+  assert.equal(calls, 0)
+  input.visible = true
+  await nextTick()
+  await flush()
+  assert.equal(calls, 1)
+  assert.deepEqual(mounted.state.agentNames.value, ['Agent 1'])
+  listeners.get('task-journal:changed')!()
+  await flush()
+  assert.equal(calls, 2)
+  assert.deepEqual(mounted.state.agentNames.value, ['Agent 2'])
+  mounted.state.closeFilterOptions()
+  listeners.get('task-journal:changed')!()
+  await flush()
+  assert.equal(calls, 2)
 })
 test('a failed filter options read reports the error and retries on the next open', async t => {
   t.mock.method(taskJournalApi, 'search', async () => page(1))
@@ -270,11 +306,11 @@ test('a failed filter options read reports the error and retries on the next ope
   const mounted = mount(reactive({ value: {}, visible: true }))
   t.after(mounted.unmount)
   await flush()
-  await mounted.state.loadFilterOptions()
+  await mounted.state.openFilterOptions()
   assert.equal(mounted.state.optionsError.value, 'offline')
   assert.equal(mounted.state.optionsLoading.value, false)
   fail = false
-  await mounted.state.loadFilterOptions()
+  await mounted.state.openFilterOptions()
   assert.equal(mounted.state.optionsError.value, null)
   assert.deepEqual(mounted.state.agentNames.value, ['Codex'])
 })

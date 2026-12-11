@@ -20,7 +20,11 @@ const props = defineProps<{
   optionsError?: string | null
   hideTask?: boolean
 }>()
-const emit = defineEmits<{ apply: [filters: JournalFilters]; open: [] }>()
+const emit = defineEmits<{
+  apply: [filters: JournalFilters]
+  open: []
+  close: []
+}>()
 const { t } = useI18n()
 const pending = ref(defaultJournalFilters())
 // The chosen value stays selectable while the lists load or after they fail.
@@ -34,7 +38,11 @@ const modelOptions = computed(() =>
   withCurrent(props.models, pending.value.model)
 )
 watch(open, shown => {
-  if (shown) emit('open')
+  if (shown) {
+    emit('open')
+  } else {
+    emit('close')
+  }
 })
 const rangeInvalid = computed(() =>
   Boolean(

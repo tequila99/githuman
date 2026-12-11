@@ -41,6 +41,14 @@ const JOURNAL_READ_CTE = `WITH journal_entries AS (
   ) provenance_json FROM task_journal_entries j
 )`
 
+// Tells if a later entry within the snapshot supersedes the entry `j`.
+// The unary plus on j.id drops the column affinity. Without it SQLite skips
+// the supersedes expression index and scans every entry for each row.
+// Tests run EXPLAIN QUERY PLAN on this text, so keep it shared.
+export const SUPERSEDED_SQL = `EXISTS(SELECT 1 FROM task_journal_entries c
+  WHERE c.store_id=j.store_id AND c.seq<=?
+  AND json_extract(c.snapshot_json,'$.supersedesEntryId')=+j.id)`
+
 /**
  * Reads a stored entry and upgrades rows written before eventType existed.
  * Rows are immutable, so the upgrade happens on read and never rewrites them.
@@ -79,9 +87,10 @@ function parseEntry(row: {
 }
 /** Sorts by UTF-8 bytes, the order SQLite gives with the default collation. */
 function sortBinary(values: Iterable<string>): string[] {
-  return [...values].sort((a, b) =>
-    Buffer.compare(Buffer.from(a), Buffer.from(b))
-  )
+  return [...values]
+    .map(value => [Buffer.from(value), value] as const)
+    .sort(([a], [b]) => Buffer.compare(a, b))
+    .map(([, value]) => value)
 }
 export class TaskJournalRepository {
   readonly db: DatabaseSync
@@ -299,13 +308,10 @@ export class TaskJournalRepository {
         params.push(bound)
       }
     }
-    // The unary plus on j.id drops the column affinity. Without it SQLite skips
-    // the supersedes expression index and scans every entry for each row.
     const rows = this.db
       .prepare(`${JOURNAL_READ_CTE} SELECT j.seq,j.snapshot_json,j.provenance_json,
       json_extract(t.snapshot_json,'$.title') task_title,
-      EXISTS(SELECT 1 FROM task_journal_entries c WHERE c.store_id=j.store_id AND c.seq<=?
-        AND json_extract(c.snapshot_json,'$.supersedesEntryId')=+j.id) superseded
+      ${SUPERSEDED_SQL} superseded
       FROM journal_entries j LEFT JOIN task_current t ON t.store_id=j.store_id AND t.id=j.task_id
       WHERE ${conditions.join(' AND ')} ORDER BY j.seq DESC LIMIT ?`)
       .all(through, through, ...params, limit) as {
@@ -324,9 +330,15 @@ export class TaskJournalRepository {
   // The journal is append-only. New entries only add filter values, so a
   // cached set needs only the entries newer than its seq. A source entry that
   // arrives after a legacy entry can leave that legacy value out until restart.
+  // The cache keeps sorted copies, so a cache hit does not sort again.
   private readonly filterOptionsCache = new Map<
     string,
-    { seq: number; agentNames: Set<string>; models: Set<string> }
+    {
+      seq: number
+      agentNames: Set<string>
+      models: Set<string>
+      sorted: { agentNames: string[]; models: string[] }
+    }
   >()
   filterOptions(taskId?: string): { agentNames: string[]; models: string[] } {
     const seq = this.newestInStore()
@@ -334,13 +346,19 @@ export class TaskJournalRepository {
     let cached = this.filterOptionsCache.get(key)
     if (cached?.seq !== seq) {
       const fresh = this.readFilterOptions(taskId, cached?.seq ?? 0)
+      const agentNames = new Set([
+        ...(cached?.agentNames ?? []),
+        ...fresh.agentNames
+      ])
+      const models = new Set([...(cached?.models ?? []), ...fresh.models])
       cached = {
         seq,
-        agentNames: new Set([
-          ...(cached?.agentNames ?? []),
-          ...fresh.agentNames
-        ]),
-        models: new Set([...(cached?.models ?? []), ...fresh.models])
+        agentNames,
+        models,
+        sorted: {
+          agentNames: sortBinary(agentNames),
+          models: sortBinary(models)
+        }
       }
       // Re-insert to mark the key as the newest one.
       this.filterOptionsCache.delete(key)
@@ -352,8 +370,8 @@ export class TaskJournalRepository {
       }
     }
     return {
-      agentNames: sortBinary(cached.agentNames),
-      models: sortBinary(cached.models)
+      agentNames: [...cached.sorted.agentNames],
+      models: [...cached.sorted.models]
     }
   }
   /** Reads the distinct values of entries newer than `after`; 0 reads all. */

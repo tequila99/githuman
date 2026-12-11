@@ -84,7 +84,8 @@ function apply(filters: JournalFilters) {
         @search="search"
         @apply="apply"
         @toggle-grouping="toggleGrouping"
-        @filters-open="journal.loadFilterOptions"
+        @filters-open="journal.openFilterOptions"
+        @filters-close="journal.closeFilterOptions"
         @refresh="journal.refresh"
       />
       <q-linear-progress v-if="loading && !loadingOlder" indeterminate />

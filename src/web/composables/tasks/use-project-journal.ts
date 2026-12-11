@@ -29,6 +29,7 @@ export function useProjectJournal(
   let retryOlder = false
   let optionsScope = ''
   let optionsStale = true
+  let optionsWanted = false
   let optionsGeneration = 0
   let optionsController: AbortController | undefined
   const key = computed(() => JSON.stringify(input()))
@@ -119,11 +120,23 @@ export function useProjectJournal(
   })
   // The filter lists change only with the task scope or a new entry, so the
   // dialog asks for them on open instead of every page.
+  // While the dialog is open, a hidden pane or a new entry loads them again later.
   function loadFilterOptions() {
-    if (!visible() || (!optionsStale && !optionsError.value)) {
+    if (
+      !optionsWanted ||
+      !visible() ||
+      (!optionsStale && !optionsError.value)
+    ) {
       return Promise.resolve()
     }
     return readFilterOptions()
+  }
+  function openFilterOptions() {
+    optionsWanted = true
+    return loadFilterOptions()
+  }
+  function closeFilterOptions() {
+    optionsWanted = false
   }
   function resetFilterOptions() {
     const scope = JSON.stringify([input().storeId, input().taskId])
@@ -136,6 +149,7 @@ export function useProjectJournal(
     optionsLoading.value = false
     optionsError.value = null
     optionsStale = true
+    void loadFilterOptions()
   }
   function reset() {
     generation++
@@ -157,6 +171,7 @@ export function useProjectJournal(
   watch(key, reset, { immediate: true, flush: 'sync' })
   watch(visible, shown => {
     if (shown && !loaded.value && !loading.value) void load(false)
+    if (shown) void loadFilterOptions()
   })
   const events = useServerEvents(
     ['task-journal:changed', 'artifacts:changed'],
@@ -164,6 +179,7 @@ export function useProjectJournal(
       invalidation++
       optionsStale = true
       hasUpdates.value = true
+      void loadFilterOptions()
     }
   )
   onScopeDispose(() => {
@@ -180,7 +196,8 @@ export function useProjectJournal(
     models,
     optionsLoading,
     optionsError,
-    loadFilterOptions,
+    openFilterOptions,
+    closeFilterOptions,
     storeId,
     nextBefore,
     loading,
