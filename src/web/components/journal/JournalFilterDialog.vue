@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FilterDialog from '@/components/FilterDialog.vue'
 import ArtifactDefinitionPicker from '@/components/artifacts/ArtifactDefinitionPicker.vue'
@@ -16,11 +16,34 @@ const props = defineProps<{
   storeId: string | null
   agentNames: string[]
   models: string[]
+  optionsLoading?: boolean
+  optionsError?: string | null
   hideTask?: boolean
 }>()
-const emit = defineEmits<{ apply: [filters: JournalFilters] }>()
+const emit = defineEmits<{
+  apply: [filters: JournalFilters]
+  open: []
+  close: []
+}>()
 const { t } = useI18n()
 const pending = ref(defaultJournalFilters())
+// The chosen value stays selectable while the lists load or after they fail.
+function withCurrent(options: string[], current: string | null) {
+  return current && !options.includes(current) ? [current, ...options] : options
+}
+const agentOptions = computed(() =>
+  withCurrent(props.agentNames, pending.value.agentName)
+)
+const modelOptions = computed(() =>
+  withCurrent(props.models, pending.value.model)
+)
+watch(open, shown => {
+  if (shown) {
+    emit('open')
+  } else {
+    emit('close')
+  }
+})
 const rangeInvalid = computed(() =>
   Boolean(
     (pending.value.createdFrom && !isCalendarDate(pending.value.createdFrom)) ||
@@ -95,7 +118,8 @@ function apply() {
       outlined
       dense
       clearable
-      :options="agentNames"
+      :options="agentOptions"
+      :loading="optionsLoading"
       :label="t('journal.project.agentName')"
     />
     <q-select
@@ -103,9 +127,13 @@ function apply() {
       outlined
       dense
       clearable
-      :options="models"
+      :options="modelOptions"
+      :loading="optionsLoading"
       :label="t('journal.context.model')"
     />
+    <p v-if="optionsError" class="text-negative text-caption q-ma-none">{{
+      t('journal.project.optionsError', { message: optionsError })
+    }}</p>
     <q-input
       v-model="pending.createdFrom"
       outlined

@@ -250,6 +250,30 @@ export const JournalSearchQuery = Type.Object(
     description: 'Search the full project journal before pagination.'
   }
 )
+export const JournalFilterOptionsQuery = Type.Object(
+  {
+    storeId: Type.Optional(JournalQuery.properties.storeId),
+    taskId: Type.Optional(JournalSearchQuery.properties.taskId)
+  },
+  {
+    additionalProperties: false,
+    description: 'Select the journal scope of the filter options.'
+  }
+)
+export const JournalFilterOptionsSchema = Type.Object(
+  {
+    storeId: Type.String({
+      description: 'Project store identity of the options.'
+    }),
+    agentNames: Type.Array(Type.String(), {
+      description: 'Agent names across the selected task or project journal.'
+    }),
+    models: Type.Array(Type.String(), {
+      description: 'Model names across the selected task or project journal.'
+    })
+  },
+  { description: 'Values for the agent and model journal filters.' }
+)
 export const JournalSearchEntrySchema = Type.Object(
   {
     ...JournalEntrySchema.properties,
@@ -268,12 +292,14 @@ export const JournalSearchPageSchema = Type.Object(
     ...JournalPageSchema.properties,
     agentNames: Type.Optional(
       Type.Array(Type.String(), {
-        description: 'Agent names across the selected task or project journal.'
+        description:
+          'Deprecated and always omitted. Read the filter options route instead.'
       })
     ),
     models: Type.Optional(
       Type.Array(Type.String(), {
-        description: 'Model names across the selected task or project journal.'
+        description:
+          'Deprecated and always omitted. Read the filter options route instead.'
       })
     ),
     storeId: Type.String({

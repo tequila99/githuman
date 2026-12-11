@@ -21,12 +21,16 @@ defineProps<{
   hasUpdates: boolean
   agentNames: string[]
   models: string[]
+  optionsLoading: boolean
+  optionsError: string | null
   storeId: string | null
 }>()
 const emit = defineEmits<{
   search: [value: string | null | undefined]
   apply: [filters: JournalFilters]
   toggleGrouping: []
+  filtersOpen: []
+  filtersClose: []
   refresh: []
 }>()
 const { t } = useI18n()
@@ -43,7 +47,7 @@ const filtersOpen = shallowRef(false)
       />
       <RefreshButton
         :tooltip="t('journal.refresh')"
-        :loading="loading"
+        :disable="loading"
         @click="emit('refresh')"
       />
     </div>
@@ -77,7 +81,7 @@ const filtersOpen = shallowRef(false)
       v-if="hasUpdates"
       class="q-mt-sm"
       :label="t('journal.project.updates')"
-      :loading="loading"
+      :disable="loading"
       @click="emit('refresh')"
     />
   </header>
@@ -86,7 +90,11 @@ const filtersOpen = shallowRef(false)
     :filters="filters"
     :agent-names="agentNames"
     :models="models"
+    :options-loading="optionsLoading"
+    :options-error="optionsError"
     :store-id="storeId"
+    @open="emit('filtersOpen')"
+    @close="emit('filtersClose')"
     @apply="emit('apply', $event)"
   />
 </template>

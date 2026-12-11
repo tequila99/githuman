@@ -8,7 +8,8 @@ import {
   SessionJournalQuery,
   JournalAppendBody,
   JournalQuery,
-  JournalSearchQuery
+  JournalSearchQuery,
+  JournalFilterOptionsQuery
 } from '../../shared/task-journal/schemas.ts'
 import {
   DEFAULT_JOURNAL_PAGE_LIMIT,
@@ -25,7 +26,9 @@ import type {
   JournalListQuery,
   JournalPage,
   JournalSearchInput,
-  JournalSearchPage
+  JournalSearchPage,
+  JournalFilterOptionsInput,
+  JournalFilterOptions
 } from '../../shared/task-journal/types.ts'
 import { canonicalJson } from '../../shared/utils/canonical-json.ts'
 import {
@@ -151,12 +154,23 @@ export class TaskJournalService {
       const items = takeWithinBytes(rows, limit, MAX_JOURNAL_PAGE_BYTES)
       return {
         storeId: this.storage.storeId,
-        ...this.repository.filterOptions(input.taskId),
         items,
         throughSeq: through,
         nextBeforeSeq: rows.length > items.length ? items.at(-1)!.seq : null
       }
     })
+  }
+  filterOptions(query: JournalFilterOptionsInput): JournalFilterOptions {
+    if (
+      !Value.Check(JournalFilterOptionsQuery, query) ||
+      (query.storeId !== undefined && query.storeId !== this.storage.storeId)
+    ) {
+      throw new ArtifactInputError('Journal store or filter scope is invalid.')
+    }
+    return {
+      storeId: this.storage.storeId,
+      ...this.repository.filterOptions(query.taskId)
+    }
   }
   append(
     taskId: string,

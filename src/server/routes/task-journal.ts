@@ -10,6 +10,8 @@ import {
   JournalQuery,
   JournalSearchQuery,
   JournalSearchPageSchema,
+  JournalFilterOptionsQuery,
+  JournalFilterOptionsSchema,
   HandoffPreviewBody,
   HandoffSchema,
   HandoffConfirmBody
@@ -50,6 +52,18 @@ export async function taskJournalRoutes(
       }
     },
     request => storage.journal.search(request.query)
+  )
+  typed.get(
+    '/api/task-journal/filter-options',
+    {
+      schema: {
+        tags: ['tasks'],
+        summary: 'Read the agent and model values for journal filters',
+        querystring: JournalFilterOptionsQuery,
+        response: { 200: JournalFilterOptionsSchema, ...ERROR_RESPONSES }
+      }
+    },
+    request => storage.journal.filterOptions(request.query)
   )
   typed.get(
     '/api/tasks/:id/journal',
