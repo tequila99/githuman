@@ -499,8 +499,11 @@ test('escapes inside bare URLs are removed outside code (#209)', () => {
     '`https://a.test/x\\_y`',
     '```\nhttps://a.test/x\\_y\n```',
     '    https://a.test/x\\_y',
+    '<pre>\nhttps://a.test/x\\_y\n</pre>',
     // An escaped backslash is not an escape of the next character.
     'https://a.test/x\\\\y',
+    // A reference definition in another block can make brackets a link.
+    'https://a.test/\\[x\\]\n\n[x]: https://b.test',
     // Removing this escape would start emphasis, so the source stays.
     'https://a.test/\\_x\\_ y'
   ]
@@ -528,5 +531,21 @@ test('a bare URL in parentheses or after a code span loses its escapes', () => {
       '`curl https://a.test/x\\_y` and https://a.test/p\\_q'
     ),
     '`curl https://a.test/x\\_y` and https://a.test/p_q'
+  )
+})
+
+test('a URL that cannot lose its escapes does not stop other URLs', () => {
+  assert.equal(
+    normalizeBareUrlEscapes(
+      'https://a.test/\\_x\\_ y and https://b.test/p\\_q\n\n- https://c.test/r\\_s'
+    ),
+    'https://a.test/\\_x\\_ y and https://b.test/p_q\n\n- https://c.test/r_s'
+  )
+  // A code span over two lines is found by the parse check.
+  assert.equal(
+    normalizeBareUrlEscapes(
+      '`a\nhttps://a.test/x\\_y` and https://b.test/p\\_q'
+    ),
+    '`a\nhttps://a.test/x\\_y` and https://b.test/p_q'
   )
 })
