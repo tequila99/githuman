@@ -1,3 +1,12 @@
+// Bound note text in UTF-8 bytes for reads, writes and request schemas.
+export const MAX_NOTE_BYTES = 5_000_000
+// JSON escapes a control character as `\u00XX`: six bytes for one byte of text.
+const NOTE_JSON_ESCAPE_FACTOR = 6
+// Room for the other body fields: path, version and IDs.
+const NOTE_BODY_FIELDS_BYTES = 1024 * 1024
+// Bound the HTTP body of note text routes; a note under the limit does not get 413.
+export const MAX_NOTE_BODY_BYTES =
+  NOTE_JSON_ESCAPE_FACTOR * MAX_NOTE_BYTES + NOTE_BODY_FIELDS_BYTES
 // Bound image uploads in both the browser and the multipart parser.
 export const MAX_NOTE_ASSET_BYTES = 10_000_000
 

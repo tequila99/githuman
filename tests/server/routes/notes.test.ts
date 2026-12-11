@@ -15,7 +15,10 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { buildApp } from '../../../src/server/app.ts'
 import type { Note, NotesIndex } from '../../../src/shared/notes/types.ts'
-import { MAX_NOTE_ASSET_BYTES } from '../../../src/shared/notes/constants.ts'
+import {
+  MAX_NOTE_ASSET_BYTES,
+  MAX_NOTE_BYTES
+} from '../../../src/shared/notes/constants.ts'
 
 async function multipartImage(bytes: Uint8Array, field = 'file') {
   const body = new FormData()
@@ -217,6 +220,66 @@ test('notes API preserves content, checks versions and exposes complete index fi
     await readFile(join(project, '.githuman/notes', note.path), 'utf8'),
     external
   )
+})
+test('notes up to the size limit save, read and resolve; larger notes get a clear error', async t => {
+  const project = await mkdtemp(join(tmpdir(), 'notes-size-'))
+  t.after(() => rm(project, { recursive: true, force: true }))
+  const app = buildApp({ projectPath: project, repositoryPath: project })
+  t.after(() => app.close())
+  // Quotes, backslashes and line breaks make the JSON body larger than the note itself.
+  const line = 'Строка "с кавычками" и \\ обратной чертой\n'
+  const lineBytes = Buffer.byteLength(line)
+  const text = line.repeat(Math.floor((MAX_NOTE_BYTES - 1000) / lineBytes))
+  assert.ok(Buffer.byteLength(JSON.stringify(text)) > MAX_NOTE_BYTES)
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/notes/document',
+    payload: { path: 'big.md', text }
+  })
+  assert.equal(created.statusCode, 201, created.body)
+  const note = created.json<Note>()
+  assert.ok(Buffer.byteLength(note.text) <= MAX_NOTE_BYTES)
+  const read = await app.inject('/api/notes/document?path=big.md')
+  assert.equal(read.statusCode, 200, read.body)
+  assert.equal(read.json<Note>().text, note.text)
+  const updated = await app.inject({
+    method: 'PATCH',
+    url: '/api/notes/document',
+    payload: { ...note, text: note.text + 'Edit' }
+  })
+  assert.equal(updated.statusCode, 200, updated.body)
+  const { storageId } = (await app.inject('/api/notes')).json<NotesIndex>()
+  const resolution = await app.inject({
+    method: 'POST',
+    url: '/api/notes/resolve',
+    payload: {
+      sourceId: note.id,
+      storageId,
+      text: `${text}[Self](big.md)`,
+      href: 'big.md'
+    }
+  })
+  assert.equal(resolution.statusCode, 200, resolution.body)
+
+  // Too many characters fail the schema; too many UTF-8 bytes fail the repository.
+  for (const oversized of [
+    'a'.repeat(MAX_NOTE_BYTES + 1),
+    'я'.repeat(MAX_NOTE_BYTES / 2 + 1)
+  ]) {
+    const response = await app.inject({
+      method: 'PATCH',
+      url: '/api/notes/document',
+      payload: { ...updated.json<Note>(), text: oversized }
+    })
+    assert.equal(response.statusCode, 400, response.body)
+  }
+  await writeFile(
+    join(project, '.githuman/notes/big.md'),
+    'a'.repeat(MAX_NOTE_BYTES + 1)
+  )
+  const tooLarge = await app.inject('/api/notes/document?path=big.md')
+  assert.equal(tooLarge.statusCode, 400, tooLarge.body)
+  assert.match(tooLarge.json<{ message: string }>().message, /under 5 MB/)
 })
 test('rejects escapes, symlinks, cross-origin writes and invalid metadata', async t => {
   const project = await mkdtemp(join(tmpdir(), 'notes-safe-'))
@@ -584,7 +647,7 @@ test('notes work below a symlinked root and skip unreadable files', async t => {
   await mkdir(join(real, 'node_modules'), { recursive: true })
   await writeFile(join(real, 'node_modules', 'dep.md'), '# dep')
   await writeFile(join(real, 'good.md'), '# good')
-  await writeFile(join(real, 'big.md'), 'x'.repeat(1_000_001))
+  await writeFile(join(real, 'big.md'), 'x'.repeat(MAX_NOTE_BYTES + 1))
   await writeFile(join(real, 'binary.md'), Buffer.from([0xff, 0xfe, 0xfd]))
   await symlink(real, join(project, 'linked'))
   const app = buildApp({ projectPath: project, notesDir: 'linked' })

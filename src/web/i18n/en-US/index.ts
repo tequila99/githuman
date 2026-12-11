@@ -525,6 +525,15 @@ export default {
     missing: 'The disk version is unavailable.',
     pathHint: 'Path relative to notes, for example: plans/next.md',
     discard: 'Discard your draft and load the current file from disk?',
+    unsaved: {
+      title: 'The note is not saved',
+      message: 'The changes in "{path}" could not be saved.',
+      keepHint:
+        'Keep the draft to continue with other work. The draft stays in this tab until you save it or close the tab.',
+      stay: 'Stay',
+      discard: 'Discard changes',
+      keep: 'Keep draft and leave'
+    },
     status: {
       saved: 'Saved',
       dirty: 'Unsaved changes',

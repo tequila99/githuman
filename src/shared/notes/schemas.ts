@@ -1,6 +1,7 @@
 import { Type } from '@sinclair/typebox'
 import { Nullable } from '../utils/schemas.ts'
 import { NOTE_ASSET_ID_PATTERN } from './asset-formats.ts'
+import { MAX_NOTE_BYTES } from './constants.ts'
 
 // Relative paths are resolved within the configured notes root.
 const Path = Type.String({
@@ -66,7 +67,7 @@ export const NoteResolveBody = Type.Object(
     sourceId: Id,
     storageId: Id,
     text: Type.String({
-      maxLength: 1000000,
+      maxLength: MAX_NOTE_BYTES,
       description: 'Current source, including an unsaved draft.'
     }),
     href: Type.String({ description: 'Clicked internal address.' }),
@@ -175,7 +176,7 @@ export const CreateNoteBody = Type.Object(
   {
     path: Path,
     text: Type.String({
-      maxLength: 1000000,
+      maxLength: MAX_NOTE_BYTES,
       description: 'Initial Markdown text.'
     })
   },
@@ -187,7 +188,7 @@ export const SaveNoteBody = Type.Object(
     storageId: Type.Optional(Id),
     path: Path,
     text: Type.String({
-      maxLength: 1000000,
+      maxLength: MAX_NOTE_BYTES,
       description: 'New Markdown text.'
     }),
     version: Type.String({ description: 'Expected current version.' })

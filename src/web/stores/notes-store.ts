@@ -25,6 +25,8 @@ export interface NoteDraft {
   disk: Note | null
   revision: number
   deleted?: boolean
+  /** The user left the note without a save; navigation does not wait for this draft. */
+  kept?: boolean
 }
 
 function readDraft(draft: NoteDraft) {
@@ -60,6 +62,21 @@ export const useNotesStore = defineStore('notes', () => {
       revision: (previous?.revision ?? 0) + 1
     }
   }
+  // Reopening a note keeps its unsaved draft; a newer disk version becomes a conflict.
+  function adopt(note: Note) {
+    const previous = drafts[note.id ?? note.path]
+    if (!previous || previous.text === previous.saved) {
+      install(note)
+      return
+    }
+    // An external rename keeps the version, because the version is a text hash.
+    previous.path = note.path
+    if (note.version !== previous.version) {
+      previous.status = 'conflict'
+      previous.disk = note
+      previous.error = 'The note changed on disk.'
+    }
+  }
   function draftKey(path: string) {
     return drafts[path]
       ? path
@@ -69,6 +86,7 @@ export const useNotesStore = defineStore('notes', () => {
     const draft = drafts[draftKey(path)]
     if (!draft || draft.text === text) return
     draft.text = text
+    draft.kept = false
     if (draft.status !== 'conflict') {
       draft.status = text === draft.saved ? 'saved' : 'dirty'
       draft.error = ''
@@ -113,6 +131,7 @@ export const useNotesStore = defineStore('notes', () => {
       }
     }
     draft.status = 'saved'
+    draft.kept = false
     return true
   }
   // Background saves do not reopen a cancelled writer lock confirmation.
@@ -132,6 +151,41 @@ export const useNotesStore = defineStore('notes', () => {
       return await promise
     } finally {
       pending.delete(path)
+    }
+  }
+  /**
+   * Navigation saves the draft first. A draft that the user chose to keep
+   * does not block navigation, and its unchanged text is not sent again.
+   */
+  async function settle(
+    path = selectedId.value,
+    interactive = true
+  ): Promise<boolean> {
+    if (drafts[draftKey(path)]?.kept) return true
+    return save(path, interactive)
+  }
+  function keep(path = selectedId.value) {
+    const draft = drafts[draftKey(path)]
+    if (draft && draft.text !== draft.saved) draft.kept = true
+  }
+  // The editor reloads its text when the revision changes.
+  function discard(path = selectedId.value) {
+    const key = draftKey(path)
+    const draft = drafts[key]
+    if (!draft) return
+    // A conflict discards to the disk version, so the next edit does not get 409.
+    if (draft.status === 'conflict' && draft.disk) {
+      install(draft.disk)
+      return
+    }
+    drafts[key] = {
+      ...draft,
+      text: draft.saved,
+      status: 'saved',
+      error: '',
+      disk: null,
+      kept: false,
+      revision: draft.revision + 1
     }
   }
   const refresh = singleFlight(async () => {
@@ -204,12 +258,12 @@ export const useNotesStore = defineStore('notes', () => {
   })
   async function select(path: string): Promise<boolean> {
     const request = ++selection
-    if (!(await save())) return false
+    if (!(await settle())) return false
     loading.value = true
     try {
       const note = await notesApi.read(path)
       if (request !== selection) return false
-      install(note)
+      adopt(note)
       selectedId.value = note.id ?? note.path
       descriptor.value = null
       error.value = ''
@@ -222,7 +276,7 @@ export const useNotesStore = defineStore('notes', () => {
     }
   }
   async function create(path: string, text = '') {
-    if (!(await save())) return false
+    if (!(await settle())) return false
     try {
       const note = await notesApi.create(path, text)
       install(note)
@@ -244,6 +298,9 @@ export const useNotesStore = defineStore('notes', () => {
     const affected = (value: string) =>
       value === path || (isFolder && value.startsWith(path + '/'))
     for (const key of Object.keys(drafts)) {
+      // A kept draft of another note does not block this rename.
+      const draft = drafts[key]
+      if (draft?.kept && !affected(draft.path)) continue
       if (!(await save(key))) {
         error.value = drafts[key]?.error || 'Save the note before renaming.'
         return false
@@ -352,7 +409,7 @@ export const useNotesStore = defineStore('notes', () => {
   }
   async function selectId(id: string, storageId: string): Promise<boolean> {
     const request = ++selection
-    if (!(await save())) return false
+    if (!(await settle())) return false
     loading.value = true
     try {
       const info = await notesApi.descriptor(id, storageId)
@@ -363,7 +420,7 @@ export const useNotesStore = defineStore('notes', () => {
       if (request !== selection) return false
       descriptor.value = info
       selectedId.value = info.note.id
-      if (note) install(note)
+      if (note) adopt(note)
       error.value = ''
       return true
     } catch (err) {
@@ -386,7 +443,7 @@ export const useNotesStore = defineStore('notes', () => {
     restore: boolean,
     candidateId?: string
   ) {
-    if (!(await save())) return false
+    if (!(await settle())) return false
     try {
       await notesApi.resolveIdentity(issueId, restore, candidateId)
       await refresh()
@@ -397,7 +454,7 @@ export const useNotesStore = defineStore('notes', () => {
     }
   }
   async function repair() {
-    if (!(await save())) return
+    if (!(await settle())) return
     try {
       await notesApi.repair()
       await refresh()
@@ -421,6 +478,9 @@ export const useNotesStore = defineStore('notes', () => {
     loading,
     edit,
     save,
+    settle,
+    keep,
+    discard,
     refresh,
     select,
     create,
