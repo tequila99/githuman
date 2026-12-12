@@ -24,7 +24,8 @@ const mode = defineModel<NoteEditorMode>({ required: true })
 const emit = defineEmits<{ insertLink: []; downloadAssets: [] }>()
 const { t } = useI18n()
 const noteContext = useNoteAgentContext()
-// The full title is copied and shown as a hint; only the visible label is clipped.
+// The toolbar shows the full path (clipped to one line, with the path as a
+// hint). The copy button copies the note name without folders and extension.
 const title = computed(() => noteTitle(props.path))
 const modes = computed(() => [
   {
@@ -44,9 +45,7 @@ const modes = computed(() => [
 <template>
   <div class="note-toolbar row items-center q-pa-md q-gutter-sm">
     <div class="note-toolbar__name row no-wrap items-center">
-      <span class="note-toolbar__title ellipsis" :title="title">{{
-        title
-      }}</span>
+      <span class="note-toolbar__title ellipsis" :title="path">{{ path }}</span>
       <CopyButton
         class="note-action q-ml-xs"
         :value="title"
@@ -127,9 +126,6 @@ const modes = computed(() => [
 }
 .note-toolbar__title {
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .note-toolbar__name > .note-action {
   flex-shrink: 0;

@@ -38,7 +38,9 @@ const title = computed(() => {
 </script>
 <template>
   <section class="note-properties" :aria-label="t('notes.properties')">
-    <h2 v-if="title" class="note-properties-title">{{ title }}</h2>
+    <h2 v-if="title" class="note-properties-title" :title="title">{{
+      title
+    }}</h2>
     <div class="note-properties-heading">{{ t('notes.properties') }}</div>
     <q-banner v-if="error" dense class="note-banner text-negative">{{
       error
@@ -101,7 +103,9 @@ const title = computed(() => {
   font-weight: 700;
   line-height: 1.25;
   margin: 0 0 28px;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .note-properties-heading {
   font-size: 16px;
@@ -120,7 +124,6 @@ const title = computed(() => {
 .note-property-copy {
   flex-shrink: 0;
   margin-top: 3px;
-  color: #999;
 }
 .note-properties :deep(a) {
   color: #9873f2;
