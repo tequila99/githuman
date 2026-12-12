@@ -136,7 +136,6 @@ const canRetry = computed(
   min-width: 0;
   min-height: 32px;
   padding: 0 8px;
-  font-family: var(--font-agent);
   font-size: 12px;
   line-height: 1.4;
 }
@@ -163,7 +162,6 @@ const canRetry = computed(
 }
 .agent-session-tasks__error {
   padding: 0 8px 4px;
-  font-family: var(--font-agent);
   font-size: 12px;
 }
 </style>

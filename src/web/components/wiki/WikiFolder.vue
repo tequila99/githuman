@@ -57,7 +57,6 @@ const { t } = useI18n()
 .wiki-folder {
   min-width: 0;
   min-height: 0;
-  font-family: var(--font-agent);
 }
 .wiki-folder__path {
   overflow-wrap: anywhere;

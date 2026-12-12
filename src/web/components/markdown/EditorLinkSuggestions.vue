@@ -39,7 +39,6 @@ const { t } = useI18n()
 <style scoped>
 .editor-link-suggestions {
   max-height: 200px;
-  font-family: var(--font-agent);
   color: #222;
   background: white;
   border: 1px solid #8885;

@@ -75,7 +75,6 @@ const title = computed(() => {
 .note-properties {
   flex: 0 0 auto;
   margin: 14px 40px 24px;
-  font-family: var(--font-agent);
   font-size: 15px;
   line-height: 24px;
 }

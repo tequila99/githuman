@@ -22,6 +22,5 @@ const background = computed(() => `var(--artifact-status-${props.status})`)
 <style scoped>
 .artifact-status-badge {
   flex: 0 0 auto;
-  font-family: var(--font-agent);
 }
 </style>

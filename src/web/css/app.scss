@@ -19,17 +19,20 @@
 @import 'main-menu';
 
 // Golos digits are taller than the old Syne digits. This face covers digits
-// and "+" only, so size-adjust shrinks numbers without touching other text.
-// The value 86% was chosen by comparing renders with Syne at 14 px.
+// and the counter signs, so size-adjust shrinks numbers and keeps the
+// "+12 -3" counters symmetric. The value 86% was chosen by comparing
+// renders with Syne at 14 px.
 @font-face {
   font-family: 'Golos Text Digits';
   font-style: normal;
   font-weight: 400 900;
   font-display: swap;
   size-adjust: 86%;
-  src: url('../../../node_modules/@fontsource-variable/golos-text/files/golos-text-latin-wght-normal.woff2')
+  // A bare specifier keeps the path valid when this file or node_modules
+  // moves; the version below is pinned because the file layout is internal.
+  src: url('@fontsource-variable/golos-text/files/golos-text-latin-wght-normal.woff2')
     format('woff2-variations');
-  unicode-range: U+0030-0039, U+002B;
+  unicode-range: U+0030-0039, U+002B, U+002D, U+2212;
 }
 
 :root {

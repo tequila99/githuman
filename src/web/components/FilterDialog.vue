@@ -42,7 +42,6 @@ const { isDark } = useAppTheme()
 .q-card.filter-dialog {
   width: 420px;
   max-width: 90vw;
-  font-family: var(--font-agent);
 }
 .filter-dialog__fields {
   max-height: 55vh;

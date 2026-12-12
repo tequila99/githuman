@@ -1,6 +1,5 @@
 // Keep wide Markdown inside the message instead of widening the chat panel.
 .agent-item.q-message {
-  font-family: var(--font-agent);
   margin-bottom: 0;
   min-width: 0;
   max-width: 100%;

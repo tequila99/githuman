@@ -116,7 +116,6 @@ function select(id: string | null) {
 </template>
 <style scoped>
 .wiki-tree {
-  font-family: var(--font-agent);
   min-height: 0;
 }
 .wiki-tree__header {

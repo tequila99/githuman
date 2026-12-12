@@ -1,7 +1,6 @@
 // Match note alerts to the surrounding controls, including Quasar child styles.
 .notes-page .note-banner {
   flex: 0 0 auto;
-  font-family: var(--font-agent);
   font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -14,11 +13,8 @@
   }
 }
 
-// Keep the note font available before the visual editor loads.
 // The editor typography is shared with the preview (markdown-document.scss).
 .note-pane {
-  font-family: var(--font-agent);
-
   .note-action {
     width: 30px;
     min-width: 30px;

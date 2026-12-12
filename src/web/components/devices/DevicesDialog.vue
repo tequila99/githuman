@@ -171,7 +171,6 @@ function revoke(device: Device) {
 .devices-dialog__device {
   height: 72px;
   padding: 8px 12px;
-  font-family: var(--font-agent);
   letter-spacing: normal;
 }
 .devices-dialog__details {
