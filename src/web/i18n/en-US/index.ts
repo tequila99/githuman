@@ -405,6 +405,7 @@ export default {
   },
   notes: {
     copyNoteName: 'Copy note name',
+    copyNoteTitle: 'Copy note title',
     writerLockTitle: 'Recover notes storage?',
     writerLockWarning:
       'The notes lock file is empty, so its owner cannot be identified. Remove it only if no other instance is writing to this notes storage. Your pending operation will be retried.',
