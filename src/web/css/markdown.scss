@@ -28,6 +28,14 @@
   letter-spacing: normal;
   line-height: 1.3;
 }
+/* Only the top three levels use the heading font. Lower levels stay close to
+   the body text. */
+.md-content h1,
+.md-content h2,
+.md-content h3 {
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+}
 .md-content h1 {
   font-size: 1.3em;
 }

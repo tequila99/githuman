@@ -35,10 +35,6 @@ const { t } = useI18n()
   </q-list>
 </template>
 <style scoped>
-/* Syne has no Cyrillic glyphs, so the list uses one font with Cyrillic. */
-.wiki-search-results {
-  font-family: var(--font-agent);
-}
 .wiki-search-results .q-item {
   padding: 6px 12px;
 }

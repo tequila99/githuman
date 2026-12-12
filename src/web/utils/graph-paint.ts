@@ -1,6 +1,7 @@
 import {
   GRAPH_CAPTION_FONT,
   GRAPH_CAPTION_HALO_PX,
+  GRAPH_CAPTION_LETTER_SPACING,
   GRAPH_CAPTION_OFFSET_PX,
   GRAPH_DIM_ALPHA
 } from '@/constants/graph'
@@ -35,6 +36,8 @@ export function paintGraphCaptions(
   widths: Map<string, number>
 ) {
   ctx.font = GRAPH_CAPTION_FONT
+  // Set the spacing before measureText, so the cached widths include it.
+  ctx.letterSpacing = GRAPH_CAPTION_LETTER_SPACING
   const plans = planGraphCaptions(
     nodes,
     scale,

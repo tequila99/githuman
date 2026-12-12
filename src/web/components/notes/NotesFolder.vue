@@ -120,7 +120,6 @@ const children = computed(() => noteFolderChildren(props.entries, props.folder))
   position: relative;
   min-width: 0;
   min-height: 0;
-  font-family: var(--font-agent);
 }
 .notes-folder-path {
   overflow-wrap: anywhere;

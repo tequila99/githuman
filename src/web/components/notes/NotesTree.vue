@@ -140,7 +140,6 @@ function select(path: string | null) {
 </template>
 <style scoped>
 .notes-tree {
-  font-family: var(--font-agent);
   flex: 1;
   min-height: 0;
   min-width: 0;
