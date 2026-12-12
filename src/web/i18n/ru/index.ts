@@ -262,6 +262,7 @@ export default {
   notes: {
     ...enUS.notes,
     copyNoteName: 'Скопировать имя заметки',
+    copyNoteTitle: 'Скопировать заголовок заметки',
     addToWiki: 'Добавить в вики'
   },
   agent: {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import CopyButton from '@/components/buttons/CopyButton.vue'
 import AddToAgentButton from '@/components/buttons/AddToAgentButton.vue'
+import { noteTitle } from '../../../shared/notes/note-path.ts'
 import {
   mdiCodeTags,
   mdiDownloadOutline,
@@ -23,6 +24,8 @@ const mode = defineModel<NoteEditorMode>({ required: true })
 const emit = defineEmits<{ insertLink: []; downloadAssets: [] }>()
 const { t } = useI18n()
 const noteContext = useNoteAgentContext()
+// The full title is copied and shown as a hint; only the visible label is clipped.
+const title = computed(() => noteTitle(props.path))
 const modes = computed(() => [
   {
     value: 'visual' as const,
@@ -40,11 +43,13 @@ const modes = computed(() => [
 </script>
 <template>
   <div class="note-toolbar row items-center q-pa-md q-gutter-sm">
-    <div class="note-toolbar__name col row no-wrap items-center">
-      <span class="ellipsis" :title="path">{{ path }}</span>
+    <div class="note-toolbar__name row no-wrap items-center">
+      <span class="note-toolbar__title ellipsis" :title="title">{{
+        title
+      }}</span>
       <CopyButton
         class="note-action q-ml-xs"
-        :value="path"
+        :value="title"
         :tooltip="t('notes.copyNoteName')"
       />
     </div>
@@ -116,10 +121,15 @@ const modes = computed(() => [
 
 <style scoped>
 .note-toolbar__name {
+  flex: 1 1 0;
   min-width: 0;
+  max-width: 100%;
 }
-.note-toolbar__name > .ellipsis {
+.note-toolbar__title {
   min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .note-toolbar__name > .note-action {
   flex-shrink: 0;

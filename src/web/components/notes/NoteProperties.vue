@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import CopyButton from '@/components/buttons/CopyButton.vue'
 import { useNoteProperties } from '@/composables/notes/use-note-properties'
 import NoteTags from './NoteTags.vue'
 import NotePropertyValue from './NotePropertyValue.vue'
@@ -60,6 +61,22 @@ const title = computed(() => {
         :options="tags"
         @update:model-value="set('tags', $event)"
       />
+      <div
+        v-else-if="row.property.key === 'title' && title"
+        class="note-property-with-action"
+      >
+        <NotePropertyValue
+          :property="row.property"
+          :path="path"
+          :paths="paths"
+          @change="set(row.property.key, $event)"
+        />
+        <CopyButton
+          class="note-property-copy"
+          :value="title"
+          :tooltip="t('notes.copyNoteTitle')"
+        />
+      </div>
       <NotePropertyValue
         v-else
         :property="row.property"
@@ -89,6 +106,21 @@ const title = computed(() => {
 .note-properties-heading {
   font-size: 16px;
   margin-bottom: 12px;
+}
+.note-property-with-action {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.note-property-with-action > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.note-property-copy {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: #999;
 }
 .note-properties :deep(a) {
   color: #9873f2;
