@@ -1,16 +1,17 @@
-// The main menu uses one font with Cyrillic glyphs. Syne has no Cyrillic glyphs.
-// Section size is 20% above the former 14 px.
+// Sections and the product name use the heading font. Nested items and
+// captions use the body font. Section size is 20% above the former 14 px.
 // Text sizes decrease from sections to nested items to captions.
 .main-menu {
   --main-menu-font-section: 17px;
   --main-menu-font-item: 13px;
   --main-menu-font-caption: 12px;
-  font-family: var(--font-agent);
+  font-family: var(--font-heading);
   font-size: var(--main-menu-font-section);
   font-weight: 500;
 }
 
 .main-menu .text-caption {
+  font-family: var(--font-agent);
   font-size: var(--main-menu-font-caption);
   font-weight: 400;
 }
@@ -18,6 +19,7 @@
 // The nested lists of wikis, templates and chats use the same geometry.
 .main-menu .main-menu__sublist {
   padding: 4px 0 8px;
+  font-family: var(--font-agent);
   font-size: var(--main-menu-font-item);
   font-weight: 400;
 }
@@ -43,5 +45,5 @@
 
 .main-menu .main-menu__title {
   font-size: 20px;
-  font-weight: 700;
+  font-weight: var(--font-heading-weight);
 }

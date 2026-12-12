@@ -1,15 +1,10 @@
 // app global css
 
-// Self-hosted fonts (via @fontsource) so the app works fully offline,
-// matching the githuman reference's font choices (see githuman/src/web/styles/globals.css)
-@import '@fontsource/golos-text/400.css';
-@import '@fontsource/golos-text/500.css';
-@import '@fontsource/golos-text/700.css';
-@import '@fontsource/syne/400.css';
-@import '@fontsource/syne/500.css';
-@import '@fontsource/syne/600.css';
-@import '@fontsource/syne/700.css';
-@import '@fontsource/syne/800.css';
+// Self-hosted fonts (via @fontsource) so the app works fully offline.
+// Variable fonts give all weights from one file per subset. The unicode-range
+// rules make the browser load only the subsets that a page uses.
+@import '@fontsource-variable/golos-text/wght.css';
+@import '@fontsource-variable/onest/wght.css';
 @import '@fontsource/jetbrains-mono/400.css';
 @import '@fontsource/jetbrains-mono/500.css';
 @import '@fontsource/jetbrains-mono/600.css';
@@ -22,6 +17,20 @@
 @import 'artifact-summary';
 @import 'artifact-status';
 @import 'main-menu';
+
+// Golos digits are taller than the old Syne digits. This face covers digits
+// and "+" only, so size-adjust shrinks numbers without touching other text.
+// The value 86% was chosen by comparing renders with Syne at 14 px.
+@font-face {
+  font-family: 'Golos Text Digits';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  size-adjust: 86%;
+  src: url('../../../node_modules/@fontsource-variable/golos-text/files/golos-text-latin-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range: U+0030-0039, U+002B;
+}
 
 :root {
   --app-graph-entity: #1976d2;
@@ -39,7 +48,15 @@
   --app-icon-success: #168330;
   --app-icon-warning: #936400;
   --app-icon-on-accent: #fff;
-  --font-agent: 'Golos Text', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-agent:
+    'Golos Text Digits', 'Golos Text Variable', 'Helvetica Neue', Helvetica,
+    Arial, sans-serif;
+  // Headings use a second font family, so they differ from body text by shape
+  // as well as by weight. Golos Text is the fallback for missing glyphs.
+  --font-heading:
+    'Golos Text Digits', 'Onest Variable', 'Golos Text Variable',
+    'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-heading-weight: 650;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --code-font-size: 14px;
   --control-size-compact: 9px;
@@ -58,6 +75,18 @@ html[data-code-font='fira'] {
 
 .text-mono {
   font-family: var(--font-mono);
+}
+
+// Quasar heading classes set size and weight but no font family.
+// Quasar CSS loads before this file, so this rule wins at equal specificity.
+.text-h1,
+.text-h2,
+.text-h3,
+.text-h4,
+.text-h5,
+.text-h6 {
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
 }
 
 // Explicit roles keep neutral icons independent of label and status colors.

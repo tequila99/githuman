@@ -12,9 +12,11 @@
 // to match your app's branding.
 // Tip: Use the "Theme Builder" on Quasar's documentation website.
 
-// Matches the githuman web app's typography (see githuman/src/web/styles/globals.css)
+// One variable font with Cyrillic glyphs for all interface text.
+// Headings use --font-heading from app.scss.
 $typography-font-family:
-  'Syne', 'Golos Text', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  'Golos Text Digits', 'Golos Text Variable', 'Helvetica Neue', Helvetica,
+  Arial, sans-serif;
 
 $primary: #1976d2;
 $secondary: #26a69a;

@@ -1,6 +1,6 @@
 {
   "name": "@tequila99/githuman",
-  "version": "0.23.3",
+  "version": "0.24.0",
   "description": "Review AI agent code changes before commit — Vue edition",
   "homepage": "https://github.com/tequila99/githuman#readme",
   "bugs": {
@@ -76,10 +76,10 @@
     "yaml": "2.8.1"
   },
   "devDependencies": {
+    "@fontsource-variable/golos-text": "^5.3.1",
+    "@fontsource-variable/onest": "^5.3.2",
     "@fontsource/fira-code": "^5.3.0",
-    "@fontsource/golos-text": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
-    "@fontsource/syne": "^5.3.0",
     "@intlify/unplugin-vue-i18n": "^11.0.0",
     "@mdi/js": "^7.4.47",
     "@milkdown/crepe": "7.22.3",
