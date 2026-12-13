@@ -3,6 +3,7 @@ import {
   noteBasename,
   noteParentPath
 } from '../../../shared/notes/note-path.ts'
+import { useConfirmRootMove } from '@/composables/notes/use-confirm-root-move'
 import { noteFolderOptions } from '@/utils/notes/entry-actions'
 import { validNoteEntryName } from '@/utils/notes/entry-name'
 import { computed, shallowRef, useTemplateRef } from 'vue'
@@ -14,6 +15,7 @@ const emit = defineEmits<{
   renamed: [path: string, target: string]
 }>()
 const store = useNotesStore()
+const confirmRootMove = useConfirmRootMove()
 const { t } = useI18n()
 const basename = noteBasename(props.path)
 const name = shallowRef(
@@ -64,6 +66,13 @@ async function submit() {
       ? value
       : value + '.md'
   try {
+    if (
+      props.move &&
+      !parent.value &&
+      !(await confirmRootMove(props.path, props.folder))
+    ) {
+      return
+    }
     await store.refresh()
     if (!valid.value) return
     const target = [parent.value, filename].filter(Boolean).join('/')

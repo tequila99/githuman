@@ -26,6 +26,7 @@ const emit = defineEmits<{
   select: [path: string]
   folder: [path: string]
   create: [folder: boolean]
+  moved: [path: string, target: string]
   change: [text: string]
   save: []
   reload: []
@@ -44,6 +45,7 @@ const { t } = useI18n()
           @select="emit('select', $event)"
           @folder="emit('folder', $event)"
           @create="emit('create', $event)"
+          @moved="(path, target) => emit('moved', path, target)"
         />
       </template>
       <template #content>
@@ -86,6 +88,7 @@ const { t } = useI18n()
             @select="emit('select', $event)"
             @folder="emit('folder', $event)"
             @create="emit('create', $event)"
+            @moved="(path, target) => emit('moved', path, target)"
           />
           <div v-else class="col flex flex-center text-grey q-pa-lg">{{
             loading ? t('notes.loading') : t('notes.choose')

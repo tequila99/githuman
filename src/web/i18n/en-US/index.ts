@@ -404,6 +404,13 @@ export default {
     }
   },
   notes: {
+    confirmMove: 'Confirm move',
+    moveNoteToRoot:
+      'Do you really want to move the note “{path}” to the notes root folder?',
+    moveFolderToRoot:
+      'Do you really want to move the folder “{path}” to the notes root folder?',
+    moveYes: 'Yes',
+    moveNo: 'No',
     copyNoteName: 'Copy note name',
     copyNoteTitle: 'Copy note title',
     writerLockTitle: 'Recover notes storage?',

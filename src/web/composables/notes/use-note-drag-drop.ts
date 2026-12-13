@@ -3,39 +3,69 @@ import { useEventListener } from 'quasar'
 import { shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useNotesStore } from '@/stores/notes-store'
+import { useConfirmRootMove } from './use-confirm-root-move'
 import { useNotifyError } from '@/composables/use-notify-error'
 import {
   NOTE_DRAG_TYPE,
   parseNoteDrag,
-  noteDropTarget
+  noteDropTarget,
+  type NoteDragPayload
 } from '@/utils/notes/drag-drop'
 
-export function useNoteDragDrop() {
+// The browser hides drag data until drop, so dragover reads the payload here.
+// The tree and the folder view share it because a drag can cross them.
+const active = shallowRef<NoteDragPayload | null>(null)
+
+export function useNoteDragDrop(
+  onMoved: (path: string, target: string) => void
+) {
   const notes = useNotesStore()
+  const confirmRootMove = useConfirmRootMove()
   const { t } = useI18n()
   const notifyError = useNotifyError()
   const hovered = shallowRef<string | null>(null)
   const busy = shallowRef(false)
-  useEventListener(document, 'dragend', () => {
+  function end() {
     hovered.value = null
-  })
+    active.value = null
+  }
+  useEventListener(document, 'dragend', end)
   function start(event: DragEvent, path: string) {
-    const note = notes.index.entries.find(
-      entry => entry.path === path && !entry.folder
-    )
-    if (!event.dataTransfer || !note?.id || !notes.index.storageId) {
+    const entry = notes.index.entries.find(candidate => candidate.path === path)
+    if (
+      !event.dataTransfer ||
+      !entry ||
+      (!entry.folder && !entry.id) ||
+      !notes.index.storageId
+    ) {
       event.preventDefault()
       return
     }
+    const payload: NoteDragPayload = entry.folder
+      ? { kind: 'folder', path: entry.path, storageId: notes.index.storageId }
+      : { kind: 'note', id: entry.id!, storageId: notes.index.storageId }
     event.stopPropagation()
-    event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData(
-      NOTE_DRAG_TYPE,
-      JSON.stringify({ noteId: note.id, storageId: notes.index.storageId })
-    )
+    event.dataTransfer.effectAllowed = 'copyMove'
+    event.dataTransfer.setData(NOTE_DRAG_TYPE, JSON.stringify(payload))
+    active.value = payload
   }
   function over(event: DragEvent, folder: string) {
     if (busy.value || !event.dataTransfer?.types.includes(NOTE_DRAG_TYPE)) {
+      return
+    }
+    // A drag from another tab has no local payload, and drop checks it.
+    if (
+      active.value &&
+      !noteDropTarget(
+        active.value,
+        notes.index.storageId,
+        notes.index.entries,
+        folder
+      )
+    ) {
+      // An outer zone must not accept a drop that this zone refuses.
+      event.stopPropagation()
+      hovered.value = null
       return
     }
     event.preventDefault()
@@ -55,6 +85,7 @@ export function useNoteDragDrop() {
   }
   async function drop(event: DragEvent, folder: string) {
     hovered.value = null
+    active.value = null
     if (!event.dataTransfer?.types.includes(NOTE_DRAG_TYPE)) return
     event.preventDefault()
     event.stopPropagation()
@@ -71,15 +102,24 @@ export function useNoteDragDrop() {
     busy.value = true
     try {
       if (
+        !folder &&
+        !(await confirmRootMove(move.path, payload.kind === 'folder'))
+      ) {
+        return
+      }
+      if (
         !(await notes.rename(
           move.path,
           noteBasename(move.path),
-          false,
+          payload.kind === 'folder',
           move.target,
-          payload.noteId
+          payload.kind === 'note' ? payload.id : undefined,
+          true
         ))
       ) {
         notifyError(t('notes.moveFailed'), notes.error)
+      } else {
+        onMoved(move.path, move.target)
       }
     } catch (error) {
       notifyError(t('notes.moveFailed'), error)
@@ -93,8 +133,6 @@ export function useNoteDragDrop() {
     over,
     leave,
     drop,
-    end: () => {
-      hovered.value = null
-    }
+    end
   }
 }

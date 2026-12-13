@@ -15,9 +15,10 @@ const emit = defineEmits<{
   select: [path: string]
   folder: [path: string]
   create: [folder: boolean]
+  moved: [path: string, target: string]
 }>()
 const { t } = useI18n()
-const drag = useNoteDragDrop()
+const drag = useNoteDragDrop((path, target) => emit('moved', path, target))
 const { isDark } = useAppTheme()
 const {
   query,
@@ -55,7 +56,13 @@ function select(path: string | null) {
 }
 </script>
 <template>
-  <aside class="notes-tree column no-wrap">
+  <aside
+    class="notes-tree column no-wrap note-drop-zone"
+    :class="{ 'note-drop-active': drag.hovered.value === '' }"
+    @dragover="drag.over($event, '')"
+    @dragleave="drag.leave"
+    @drop="drag.drop($event, '')"
+  >
     <NotesTreeToolbar
       v-model:query="query"
       v-model:filter="filter"
@@ -95,7 +102,7 @@ function select(path: string | null) {
           }"
           :data-note-path="node.id"
           :data-note-folder="String(node.folder)"
-          :draggable="!node.folder"
+          draggable="true"
           @dragstart="drag.start($event, node.id)"
           @dragend="drag.end"
           @dragover="node.folder && drag.over($event, node.id)"
