@@ -16,6 +16,10 @@ import {
 // The tree and the folder view share it because a drag can cross them.
 const active = shallowRef<NoteDragPayload | null>(null)
 
+export function activeNoteDrag(): NoteDragPayload | null {
+  return active.value
+}
+
 export function useNoteDragDrop(
   onMoved: (path: string, target: string) => void
 ) {

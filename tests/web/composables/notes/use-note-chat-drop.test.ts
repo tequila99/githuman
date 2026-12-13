@@ -7,6 +7,7 @@ import { useNotesStore } from '@/stores/notes-store'
 import { useAgentStore } from '@/stores/agent-store'
 import { notesApi } from '@/api/notes'
 import { useNoteChatDrop } from '@/composables/notes/use-note-chat-drop'
+import { useNoteDragDrop } from '@/composables/notes/use-note-drag-drop'
 import en from '@/i18n/en-US/index'
 import { NOTE_DRAG_TYPE } from '@/utils/notes/drag-drop'
 
@@ -96,4 +97,97 @@ test('note drops preserve the target chat and reject folders and foreign notes',
   await drag.drop(event(payload))
   assert.equal(add.mock.callCount(), 1)
   assert.equal(notices.length, 1)
+})
+
+test('chat dragover refuses local folders and foreign notes', t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {}
+  })
+  t.after(() => {
+    if (previous) {
+      Object.defineProperty(globalThis, 'document', previous)
+    } else {
+      Reflect.deleteProperty(globalThis, 'document')
+    }
+  })
+  const pinia = createPinia()
+  const notes = useNotesStore(pinia)
+  useAgentStore(pinia)
+  notes.index = {
+    ...notes.index,
+    storageId: 's',
+    entries: [
+      { path: 'a', folder: true, tags: [], error: null },
+      { path: 'a/n.md', id: 'n', folder: false, tags: [], error: null }
+    ]
+  }
+  let drag!: ReturnType<typeof useNoteChatDrop>
+  let tree!: ReturnType<typeof useNoteDragDrop>
+  const app = renderer.createApp(
+    defineComponent({
+      setup() {
+        tree = useNoteDragDrop(() => {})
+        drag = useNoteChatDrop(() => 'chat')
+        return () => null
+      }
+    })
+  )
+  app.config.globalProperties.$q = {
+    notify: () => {},
+    dialog: () => ({ onOk: () => {}, onDismiss: () => {} })
+  } as never
+  app.use(pinia)
+  app.use(createI18n({ legacy: false, locale: 'en', messages: { en } }))
+  app.mount({})
+  t.after(() => app.unmount())
+  const start = (path: string) =>
+    tree.start(
+      {
+        dataTransfer: {
+          types: [NOTE_DRAG_TYPE],
+          setData() {},
+          getData: () => ''
+        },
+        preventDefault: t.mock.fn(),
+        stopPropagation: t.mock.fn()
+      } as unknown as DragEvent,
+      path
+    )
+  const over = () => {
+    const preventDefault = t.mock.fn()
+    const e = {
+      dataTransfer: { types: [NOTE_DRAG_TYPE], getData: () => '' },
+      preventDefault,
+      stopPropagation: t.mock.fn()
+    } as unknown as DragEvent
+    return { e, preventDefault }
+  }
+
+  start('a')
+  let current = over()
+  drag.over(current.e)
+  assert.equal(current.preventDefault.mock.callCount(), 0)
+  assert.equal(drag.hovered.value, false)
+
+  start('a/n.md')
+  notes.index = { ...notes.index, storageId: 'other' }
+  current = over()
+  drag.over(current.e)
+  assert.equal(current.preventDefault.mock.callCount(), 0)
+  assert.equal(drag.hovered.value, false)
+
+  notes.index = { ...notes.index, storageId: 's' }
+  current = over()
+  drag.over(current.e)
+  assert.equal(current.preventDefault.mock.callCount(), 1)
+  assert.equal(current.e.dataTransfer!.dropEffect, 'copy')
+  assert.equal(drag.hovered.value, true)
+
+  tree.end()
+  current = over()
+  drag.over(current.e)
+  assert.equal(current.preventDefault.mock.callCount(), 1)
+  assert.equal(drag.hovered.value, true)
 })

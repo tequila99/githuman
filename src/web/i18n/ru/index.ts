@@ -283,6 +283,7 @@ export default {
     deleteNonemptyFolderConfirm:
       'Папка {path} не пуста: заметок — {count}. Удалить её вместе с содержимым?',
     deleteFailed: 'Не удалось удалить элемент',
+    noteMoved: 'Заметка перемещена или изменена. Попробуйте снова.',
     invalidName: 'Введите имя без слешей и точки в начале.',
     deleteNoteConfirm: 'Удалить заметку {path}?',
     copyNoteName: 'Скопировать имя заметки',

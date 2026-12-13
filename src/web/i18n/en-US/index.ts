@@ -459,6 +459,7 @@ export default {
     delete: 'Delete',
     deleteFailed: 'Could not delete the entry',
     moveFailed: 'Could not move the note',
+    noteMoved: 'The note moved or changed. Try again.',
     parentFolder: 'Parent folder',
     noteNameHint:
       'Create in {folder}. Enter a file name; .md is added automatically.',
