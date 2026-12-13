@@ -34,6 +34,11 @@ export function useNoteDragDrop(
     active.value = null
   }
   useEventListener(document, 'dragend', end)
+  // A drag whose source node was unmounted mid-flight never sends dragend.
+  // Clear the payload at every drag start and drop so it cannot poison the
+  // next drag. Our own start() runs after this and sets a fresh payload.
+  useEventListener(document, 'dragstart', end, { capture: true })
+  useEventListener(document, 'drop', end, { capture: true })
   function start(event: DragEvent, path: string) {
     const entry = notes.index.entries.find(candidate => candidate.path === path)
     if (

@@ -19,7 +19,11 @@ export function useAddAgentContext(): (
   return async (source, chatId) => {
     try {
       const item = typeof source === 'function' ? await source() : source
-      if (store.addContext(item, chatId) === 'limit') {
+      const result = store.addContext(item, chatId)
+      if (result === 'missing') {
+        // The chat closed while the item was being prepared.
+        $q.notify({ type: 'warning', message: t('agent.chats.missing') })
+      } else if (result === 'limit') {
         $q.notify({
           type: 'warning',
           message: t('agent.chats.limitReached', { max: MAX_AGENT_SESSIONS })

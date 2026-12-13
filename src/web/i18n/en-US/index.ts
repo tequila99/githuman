@@ -458,7 +458,7 @@ export default {
     },
     delete: 'Delete',
     deleteFailed: 'Could not delete the entry',
-    moveFailed: 'Could not move the note',
+    moveFailed: 'Could not move the entry',
     noteMoved: 'The note moved or changed. Try again.',
     parentFolder: 'Parent folder',
     noteNameHint:
@@ -1337,7 +1337,8 @@ export default {
         '"{name}" is still working. Closing it stops the agent and discards the answer in progress.',
       keep: 'Keep open',
       closeFailed: 'Could not close the chat',
-      needsAnswer: 'waiting for your answer'
+      needsAnswer: 'waiting for your answer',
+      missing: 'The chat was closed while the item was being added.'
     },
     context: {
       artifact: 'Artifact: {name}',
