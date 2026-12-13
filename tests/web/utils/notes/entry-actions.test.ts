@@ -44,3 +44,18 @@ test('keyboard target uses open folder and rejects root, missing and stale selec
     assert.equal(noteActionTarget(entries, folder, selected), null)
   }
 })
+
+test('keyboard target prefers the focused entry over the open folder', () => {
+  assert.equal(
+    noteActionTarget(entries, 'a', '', { path: 'a/n.md', folder: false })?.path,
+    'a/n.md'
+  )
+  assert.equal(
+    noteActionTarget(entries, 'a', '', { path: 'other', folder: true })?.path,
+    'other'
+  )
+  assert.equal(
+    noteActionTarget(entries, 'a', '', { path: 'missing.md', folder: false }),
+    null
+  )
+})

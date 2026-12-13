@@ -389,6 +389,9 @@ export const useNotesStore = defineStore('notes', () => {
       return null
     }
     const affected = (value: string) => value.startsWith(path + '/')
+    // Save drafts before the request, so the server revision includes them.
+    // A later save changes the revision and repeats the confirmation.
+    // Autosave writes these drafts soon anyway, so a cancel does not add a new write.
     for (const key of Object.keys(drafts)) {
       if (affected(drafts[key]!.path) && !(await save(key))) {
         error.value = drafts[key]?.error || 'Save the note before deleting.'

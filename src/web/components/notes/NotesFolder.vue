@@ -66,6 +66,8 @@ const children = computed(() => noteFolderChildren(props.entries, props.folder))
         :class="{
           'note-drop-active': child.folder && drag.hovered.value === child.path
         }"
+        :data-note-path="child.path"
+        :data-note-folder="String(child.folder)"
         :draggable="!child.folder"
         @dragstart="drag.start($event, child.path)"
         @dragend="drag.end"

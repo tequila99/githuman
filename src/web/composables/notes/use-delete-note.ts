@@ -42,10 +42,11 @@ export function useDeleteNote() {
       while (result?.status === 'confirmation-required') {
         // A stale revision of a folder that is now empty also needs a new confirmation.
         const message = result.count
-          ? t('notes.deleteNonemptyFolderConfirm', {
-              path,
-              count: result.count
-            })
+          ? t(
+              'notes.deleteNonemptyFolderConfirm',
+              { path, count: result.count },
+              result.count
+            )
           : t('notes.deleteFolderConfirm', { path })
         if (!(await confirm(message))) return false
         result = await notes.removeFolder(path, result.revision)

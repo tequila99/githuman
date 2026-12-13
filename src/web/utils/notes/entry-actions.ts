@@ -1,6 +1,9 @@
 import { noteParentPath } from '../../../shared/notes/note-path.ts'
 import type { NoteEntry } from '../../../shared/notes/types.ts'
 
+// The tree moves focus to the Quasar node header, which contains the marked element.
+const TREE_NODE_HEADER = '.q-tree__node-header'
+
 export function noteFolderOptions(
   entries: readonly NoteEntry[],
   path: string,
@@ -19,18 +22,47 @@ export function noteFolderOptions(
   }))
 }
 
+export interface NoteEntryRef {
+  path: string
+  folder: boolean
+}
+
+/** Finds the tree node or folder card that has the keyboard focus. */
+export function focusedNoteEntry(
+  target: EventTarget | null
+): NoteEntryRef | null {
+  if (!(target instanceof Element)) return null
+  const element =
+    target.closest<HTMLElement>('[data-note-path]') ??
+    (target.matches(TREE_NODE_HEADER)
+      ? target.querySelector<HTMLElement>('[data-note-path]')
+      : null)
+  const path = element?.dataset.notePath
+  return path === undefined
+    ? null
+    : { path, folder: element?.dataset.noteFolder === 'true' }
+}
+
+/**
+ * The focused entry has priority over the open folder and the selected note.
+ * Thus a key on a note card does not act on the folder that contains it.
+ */
 export function noteActionTarget(
   entries: readonly NoteEntry[],
   activeFolder: string | null,
-  selected: string
+  selected: string,
+  focused: NoteEntryRef | null = null
 ) {
-  const path = activeFolder ?? selected
-  if (!path) return null
+  const target = focused ?? {
+    path: activeFolder ?? selected,
+    folder: activeFolder !== null
+  }
+  if (!target.path) return null
   return (
     entries.find(
       entry =>
-        entry.path === path &&
-        (activeFolder !== null
+        entry.path === target.path &&
+        (target.folder
           ? entry.folder
           : !entry.folder && entry.presence === 'present')
     ) ?? null

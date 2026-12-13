@@ -93,6 +93,8 @@ function select(path: string | null) {
           :class="{
             'note-drop-active': node.folder && drag.hovered.value === node.id
           }"
+          :data-note-path="node.id"
+          :data-note-folder="String(node.folder)"
           :draggable="!node.folder"
           @dragstart="drag.start($event, node.id)"
           @dragend="drag.end"

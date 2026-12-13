@@ -479,7 +479,7 @@ export default {
     deleteFolderConfirm:
       'Delete folder {path}? Its files will be kept in a hidden archive.',
     deleteNonemptyFolderConfirm:
-      'Folder {path} is not empty ({count} notes). Delete it and its contents?',
+      'Folder {path} is not empty (one note). Delete it and its contents? | Folder {path} is not empty ({count} notes). Delete it and its contents?',
     deleteNoteConfirm: 'Delete note {path}?',
     destinationFolder: 'Destination folder',
     rename: 'Rename',

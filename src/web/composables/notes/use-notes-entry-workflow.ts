@@ -5,6 +5,7 @@ import type { useNotesStore } from '@/stores/notes-store'
 import { provideNoteActions } from '@/composables/notes/use-note-actions'
 import { useDeleteNote } from '@/composables/notes/use-delete-note'
 import {
+  focusedNoteEntry,
   noteActionTarget,
   noteShortcutAllowed
 } from '@/utils/notes/entry-actions'
@@ -88,7 +89,8 @@ export function useNotesEntryWorkflow(
       const entry = noteActionTarget(
         store.index.entries,
         activeFolder.value,
-        store.selected
+        store.selected,
+        focusedNoteEntry(event.target)
       )
       if (!entry) return
       event.preventDefault()
@@ -101,5 +103,5 @@ export function useNotesEntryWorkflow(
     },
     { preventDefault: false }
   )
-  return { renameTarget, deleting, closeRename, renamed }
+  return { renameTarget, deleting, rename, remove, closeRename, renamed }
 }
