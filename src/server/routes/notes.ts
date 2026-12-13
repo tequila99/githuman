@@ -1,5 +1,7 @@
 import { NotesExternalAssetsService } from '../services/notes-external-assets.service.ts'
 import {
+  DeleteNoteFolderBody,
+  DeleteNoteFolderResultSchema,
   NotesWriterLockSchema,
   RecoverNotesWriterLockBody,
   InspectExternalAssetBody,
@@ -357,6 +359,23 @@ export async function notesRoutes(
       )
   )
   typed.post(
+    '/api/notes/folder/delete',
+    {
+      schema: {
+        tags: ['notes'],
+        summary: 'Archive a notes folder after confirming its contents',
+        body: DeleteNoteFolderBody,
+        response: { 200: DeleteNoteFolderResultSchema, ...ERROR_RESPONSES }
+      }
+    },
+    request =>
+      service.deleteFolder(
+        request.body.path,
+        request.body.storageId,
+        request.body.confirmedRevision
+      )
+  )
+  typed.post(
     '/api/notes/delete',
     {
       schema: {
@@ -388,7 +407,8 @@ export async function notesRoutes(
         request.body.folder,
         request.body.target,
         request.body.id,
-        request.body.revision
+        request.body.revision,
+        request.body.existingParent
       )
     }
   )

@@ -363,6 +363,33 @@ export class NotesRepository {
     }
   }
 
+  async archiveFolder(path: string, operationId: string, fingerprint: string) {
+    if (
+      !/^[a-f0-9-]{36}$/.test(operationId) ||
+      path.split('/')[0] === 'assets'
+    ) {
+      throw new BadRequestError('Invalid folder archive.')
+    }
+    const source = await this.path(path, false)
+    // Hidden archive names are server-owned. Public path validation stays strict.
+    const target = join(dirname(source), '.githuman-deleted-' + operationId)
+    const [archived, original] = (
+      await Promise.allSettled([lstat(target), lstat(source)])
+    ).map(result => {
+      if (result.status === 'fulfilled') return result.value
+      if (isSystemError(result.reason, 'ENOENT')) return null
+      throw result.reason
+    })
+    const matches = (entry: typeof archived) =>
+      entry?.isDirectory() && entry.dev + ':' + entry.ino === fingerprint
+    if (archived) {
+      if (!matches(archived) || matches(original)) throw new NoteConflictError()
+      return
+    }
+    if (!matches(original)) throw new NoteConflictError()
+    await rename(source, target)
+  }
+
   async moveEntry(path: string, destination: string, folder: boolean) {
     const source = await this.path(path, !folder)
     const target = await this.path(destination, !folder)

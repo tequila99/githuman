@@ -23,7 +23,6 @@ const emit = defineEmits<{
   select: [path: string]
   folder: [path: string]
   create: [folder: boolean]
-  rename: [path: string, folder: boolean]
 }>()
 const { t } = useI18n()
 const drag = useNoteDragDrop()
@@ -67,6 +66,8 @@ const children = computed(() => noteFolderChildren(props.entries, props.folder))
         :class="{
           'note-drop-active': child.folder && drag.hovered.value === child.path
         }"
+        :data-note-path="child.path"
+        :data-note-folder="String(child.folder)"
         :draggable="!child.folder"
         @dragstart="drag.start($event, child.path)"
         @dragend="drag.end"
@@ -77,11 +78,7 @@ const children = computed(() => noteFolderChildren(props.entries, props.folder))
           child.folder ? emit('folder', child.path) : emit('select', child.path)
         "
       >
-        <NoteContextMenu
-          :path="child.path"
-          :folder="child.folder"
-          @rename="(path, folder) => emit('rename', path, folder)"
-        />
+        <NoteContextMenu :path="child.path" :folder="child.folder" />
         <span class="column items-center full-width">
           <q-icon
             :name="child.folder ? mdiFolderOutline : mdiFileOutline"

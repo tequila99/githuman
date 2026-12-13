@@ -752,3 +752,79 @@ test('delete hides a note by identity without removing its file and rejects fore
     404
   )
 })
+
+test('folder deletion API rechecks confirmations, archives files and rejects unsafe requests', async t => {
+  const project = await mkdtemp(join(tmpdir(), 'notes-folder-delete-api-'))
+  t.after(() => rm(project, { recursive: true, force: true }))
+  const app = buildApp({ projectPath: project })
+  t.after(() => app.close())
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/notes/document',
+    payload: { path: 'a/n.md', text: '# N' }
+  })
+  assert.equal(created.statusCode, 201, created.body)
+  const note = created.json<Note>()
+  const payload = { path: 'a', storageId: note.storageId }
+  const post = (body: object, headers?: Record<string, string>) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/notes/folder/delete',
+      payload: body,
+      ...(headers ? { headers } : {})
+    })
+  assert.equal(
+    (await post(payload, { origin: 'https://hostile.example' })).statusCode,
+    403
+  )
+  assert.equal(
+    (
+      await post({
+        ...payload,
+        storageId: '00000000-0000-4000-8000-000000000000'
+      })
+    ).statusCode,
+    400
+  )
+  for (const path of ['', '..', 'assets', 'a/../a']) {
+    assert.equal((await post({ ...payload, path })).statusCode, 400)
+  }
+  const first = await post(payload)
+  assert.equal(first.statusCode, 200, first.body)
+  assert.deepEqual(first.json(), {
+    status: 'confirmation-required',
+    count: 1,
+    revision: first.json().revision
+  })
+  assert.match(first.json().revision, /^[0-9a-f]{64}$/)
+  await app.inject({
+    method: 'POST',
+    url: '/api/notes/document',
+    payload: { path: 'a/second.md', text: '# Second' }
+  })
+  const changed = await post({
+    ...payload,
+    confirmedRevision: first.json().revision
+  })
+  assert.equal(changed.json().status, 'confirmation-required')
+  assert.equal(changed.json().count, 2)
+  const done = await post({
+    ...payload,
+    confirmedRevision: changed.json().revision
+  })
+  assert.equal(done.statusCode, 200, done.body)
+  assert.equal(done.json().status, 'deleted')
+  assert.deepEqual(
+    (await app.inject('/api/notes')).json<NotesIndex>().entries,
+    []
+  )
+  const root = join(project, '.githuman/notes')
+  const archive = (await readdir(root)).find(name =>
+    name.startsWith('.githuman-deleted-')
+  )!
+  assert.ok(
+    (await readFile(join(root, archive, 'n.md'), 'utf8')).includes('# N')
+  )
+  const missing = await post(payload)
+  assert.equal(missing.statusCode, 404, missing.body)
+})

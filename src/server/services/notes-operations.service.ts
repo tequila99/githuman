@@ -149,6 +149,33 @@ export class NotesOperationsService {
   }
   async execute(operation: NoteOperation): Promise<boolean> {
     await this.writer.assertOwner()
+    if (operation.deletion) {
+      if (!operation.sourceFingerprint) throw new NoteConflictError()
+      await this.files.archiveFolder(
+        operation.source,
+        operation.id,
+        operation.sourceFingerprint
+      )
+      this.catalog.transaction(() => {
+        for (const move of operation.moves) {
+          const record = this.catalog.get(move.id)
+          if (!record || record.path !== move.from) {
+            throw new NoteConflictError()
+          }
+          this.catalog.put({
+            ...record,
+            path: move.to,
+            presence: 'missing',
+            deletedAt: operation.deletion!.deletedAt
+          })
+          this.catalog.dismiss('missing:' + record.id, true)
+          this.catalog.dismiss('metadata:' + record.id)
+        }
+        this.catalog.dismiss('operation:' + operation.id)
+        this.catalog.finishOperation(operation.id)
+      })
+      return true
+    }
     if (!operation.moved) {
       const caseOnly =
         process.platform === 'win32' &&

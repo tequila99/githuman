@@ -13,6 +13,35 @@ const Id = Type.String({
   format: 'uuid',
   description: 'Stable note or storage UUID.'
 })
+export const DeleteNoteFolderBody = Type.Object(
+  {
+    path: Path,
+    storageId: Id,
+    confirmedRevision: Type.Optional(
+      Type.String({ description: 'Folder snapshot confirmed by the user.' })
+    )
+  },
+  {
+    additionalProperties: false,
+    description: 'Delete a folder after confirming its current contents.'
+  }
+)
+export const DeleteNoteFolderResultSchema = Type.Object(
+  {
+    status: Type.Union(
+      [Type.Literal('deleted'), Type.Literal('confirmation-required')],
+      { description: 'Whether the folder was deleted.' }
+    ),
+    count: Type.Integer({
+      minimum: 0,
+      description: 'Number of present notes in the folder.'
+    }),
+    revision: Type.String({
+      description: 'Snapshot of the folder and its contents.'
+    })
+  },
+  { description: 'Folder deletion result or contents requiring confirmation.' }
+)
 export const NotePresenceSchema = Type.Union(
   [Type.Literal('present'), Type.Literal('missing'), Type.Literal('deleted')],
   { description: 'Whether the file is available.' }
@@ -203,6 +232,9 @@ export const RenameNoteBody = Type.Object(
       Type.String({ description: 'Expected catalog revision.' })
     ),
     target: Type.Optional(Path),
+    existingParent: Type.Optional(
+      Type.Boolean({ description: 'Require the destination parent to exist.' })
+    ),
     name: Type.String({
       minLength: 1,
       maxLength: 255,

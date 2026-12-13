@@ -2,7 +2,8 @@ import type {
   ImportExternalAsset,
   ExternalAssetResult,
   ExternalAssetInspection,
-  NotesWriterLock
+  NotesWriterLock,
+  DeleteNoteFolderResult
 } from '../../shared/notes/types.ts'
 import { apiGet, apiPatch, apiPost, apiPostForm, apiPostBlob } from './client'
 import { notesWriterRecovery } from '@/utils/notes/writer-lock-recovery'
@@ -41,6 +42,12 @@ function notesPostBlob(...args: Parameters<typeof apiPostBlob>) {
   return withRecovery(() => apiPostBlob(...args))
 }
 export const notesApi = {
+  deleteFolder: (path: string, storageId: string, confirmedRevision?: string) =>
+    notesPost<DeleteNoteFolderResult>('/api/notes/folder/delete', {
+      path,
+      storageId,
+      confirmedRevision
+    }),
   inspectExternalAsset: (url: string, signal?: AbortSignal) =>
     notesPost<ExternalAssetInspection>(
       '/api/notes/assets/inspect',
@@ -128,7 +135,8 @@ export const notesApi = {
     folder: boolean,
     target?: string,
     id?: string,
-    revision?: string
+    revision?: string,
+    existingParent = false
   ) =>
     notesPost<NoteMutation>('/api/notes/rename', {
       path,
@@ -136,7 +144,8 @@ export const notesApi = {
       folder,
       target,
       id,
-      revision
+      revision,
+      existingParent
     }),
   folder: (path: string) => notesPost<void>('/api/notes/folder', { path })
 }

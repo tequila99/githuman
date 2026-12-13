@@ -293,7 +293,8 @@ export const useNotesStore = defineStore('notes', () => {
     name: string,
     isFolder: boolean,
     destination?: string,
-    expectedId?: string
+    expectedId?: string,
+    existingParent = false
   ): Promise<boolean> {
     const affected = (value: string) =>
       value === path || (isFolder && value.startsWith(path + '/'))
@@ -320,7 +321,8 @@ export const useNotesStore = defineStore('notes', () => {
         isFolder,
         destination,
         noteId,
-        index.value.revision
+        index.value.revision,
+        existingParent
       )
       const target = destination ?? noteChildPath(noteParentPath(path), name)
       const remap = (value: string) => target + value.slice(path.length)
@@ -343,12 +345,21 @@ export const useNotesStore = defineStore('notes', () => {
       return false
     }
   }
-  async function remove(path: string): Promise<boolean> {
+  async function remove(
+    path: string,
+    expectedId?: string,
+    expectedStorageId?: string
+  ): Promise<boolean> {
     const entry = index.value.entries.find(
       note => note.path === path && !note.folder
     )
     const storageId = index.value.storageId
-    if (!entry?.id || !storageId) {
+    if (
+      !entry?.id ||
+      !storageId ||
+      (expectedId !== undefined && expectedId !== entry.id) ||
+      (expectedStorageId !== undefined && expectedStorageId !== storageId)
+    ) {
       error.value = 'The note is no longer available.'
       return false
     }
@@ -369,6 +380,43 @@ export const useNotesStore = defineStore('notes', () => {
     } catch (err) {
       error.value = errorMessage(err)
       return false
+    }
+  }
+  async function removeFolder(path: string, confirmedRevision?: string) {
+    const storageId = index.value.storageId
+    if (!path || !storageId) {
+      error.value = 'The folder is no longer available.'
+      return null
+    }
+    const affected = (value: string) => value.startsWith(path + '/')
+    // Save drafts before the request, so the server revision includes them.
+    // A later save changes the revision and repeats the confirmation.
+    // Autosave writes these drafts soon anyway, so a cancel does not add a new write.
+    for (const key of Object.keys(drafts)) {
+      if (affected(drafts[key]!.path) && !(await save(key))) {
+        error.value = drafts[key]?.error || 'Save the note before deleting.'
+        return null
+      }
+    }
+    try {
+      const result = await notesApi.deleteFolder(
+        path,
+        storageId,
+        confirmedRevision
+      )
+      if (result.status !== 'deleted') {
+        return { ...result, removedSelection: false }
+      }
+      const selectedRemoved = affected(selected.value)
+      for (const key of Object.keys(drafts)) {
+        if (affected(drafts[key]!.path)) delete drafts[key]
+      }
+      if (selectedRemoved) clearSelection()
+      await refresh()
+      return { ...result, removedSelection: selectedRemoved }
+    } catch (err) {
+      error.value = errorMessage(err)
+      return null
     }
   }
   async function folder(path: string) {
@@ -488,6 +536,7 @@ export const useNotesStore = defineStore('notes', () => {
     reloadDisk,
     saveCopy,
     remove,
+    removeFolder,
     rename
   }
 })
