@@ -3,6 +3,7 @@ import { mdiFileOutline, mdiFolderOpenOutline, mdiFolderOutline } from '@mdi/js'
 import { watch, nextTick, useTemplateRef, computed } from 'vue'
 import type { QTree } from 'quasar'
 import NoteContextMenu from './NoteContextMenu.vue'
+import { noteParentPath } from '../../../shared/notes/note-path.ts'
 import { useNoteDragDrop } from '@/composables/notes/use-note-drag-drop'
 import { useNotesTree } from '@/composables/notes/use-notes-tree'
 import { useI18n } from 'vue-i18n'
@@ -15,9 +16,10 @@ const emit = defineEmits<{
   select: [path: string]
   folder: [path: string]
   create: [folder: boolean]
+  moved: [path: string, target: string]
 }>()
 const { t } = useI18n()
-const drag = useNoteDragDrop()
+const drag = useNoteDragDrop((path, target) => emit('moved', path, target))
 const { isDark } = useAppTheme()
 const {
   query,
@@ -44,6 +46,11 @@ watch(
   },
   { immediate: true }
 )
+// A drop on a note row goes to the parent folder, as the folder view does.
+// The root zone stays on the list itself, not on the whole aside.
+function dropFolder(node: { id: string; folder: boolean }): string {
+  return node.folder ? node.id : noteParentPath(node.id)
+}
 function select(path: string | null) {
   if (!path) return
   const entry = entryByPath.value.get(path)
@@ -77,7 +84,11 @@ function select(path: string | null) {
     <q-tree
       ref="tree"
       virtual-scroll
-      class="notes-tree-list col scroll q-px-md q-py-xs"
+      class="notes-tree-list col scroll q-px-md q-py-xs note-drop-zone"
+      :class="{ 'note-drop-active': drag.hovered.value === '' }"
+      @dragover="drag.over($event, '')"
+      @dragleave="drag.leave"
+      @drop="drag.drop($event, '')"
       :dark="isDark"
       :text-color="isDark ? 'grey-3' : 'dark'"
       :nodes="nodes"
@@ -95,12 +106,12 @@ function select(path: string | null) {
           }"
           :data-note-path="node.id"
           :data-note-folder="String(node.folder)"
-          :draggable="!node.folder"
+          draggable="true"
           @dragstart="drag.start($event, node.id)"
           @dragend="drag.end"
-          @dragover="node.folder && drag.over($event, node.id)"
-          @dragleave="node.folder && drag.leave($event)"
-          @drop="node.folder && drag.drop($event, node.id)"
+          @dragover="drag.over($event, dropFolder(node))"
+          @dragleave="drag.leave($event)"
+          @drop="drag.drop($event, dropFolder(node))"
         >
           <q-icon
             :name="

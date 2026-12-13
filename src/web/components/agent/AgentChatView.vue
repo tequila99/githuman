@@ -9,6 +9,7 @@ import AgentChatBanners from './AgentChatBanners.vue'
 import AgentChainStopCard from './AgentChainStopCard.vue'
 import AgentComposer from './AgentComposer.vue'
 import AgentPermissionCard from './AgentPermissionCard.vue'
+import { useNoteChatDrop } from '@/composables/notes/use-note-chat-drop'
 import { useNotifyError } from '@/composables/use-notify-error'
 
 // Allow a small gap when deciding whether to follow the feed.
@@ -36,6 +37,11 @@ const successor = computed(() => {
   return id ? (store.chats[id]?.info.name ?? id) : ''
 })
 const chat = computed(() => entry.value?.chat)
+const noteDrop = useNoteChatDrop(() =>
+  props.active && !locked.value && chat.value?.status !== 'closed'
+    ? props.chatId
+    : null
+)
 const preset = computed(() =>
   store.presets.find(p => p.id === entry.value?.info.presetId)
 )
@@ -138,7 +144,14 @@ async function resume() {
 </script>
 
 <template>
-  <div v-if="entry && chat" class="agent-view column no-wrap">
+  <div
+    v-if="entry && chat"
+    class="agent-view column no-wrap"
+    :class="{ 'note-drop-active': noteDrop.hovered.value }"
+    @dragover="noteDrop.over"
+    @dragleave="noteDrop.leave"
+    @drop="noteDrop.drop"
+  >
     <div v-if="chat.busPending" class="q-px-sm q-py-xs text-caption">
       {{ t('agent.bus.inbox') }}
       <q-badge color="primary">{{ chat.busPending }}</q-badge>

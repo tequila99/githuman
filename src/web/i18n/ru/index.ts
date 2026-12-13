@@ -261,6 +261,13 @@ export default {
   },
   notes: {
     ...enUS.notes,
+    confirmMove: 'Подтверждение переноса',
+    moveNoteToRoot:
+      'Вы действительно хотите перенести заметку «{path}» в корневую папку заметок?',
+    moveFolderToRoot:
+      'Вы действительно хотите перенести папку «{path}» в корневую папку заметок?',
+    moveYes: 'Да',
+    moveNo: 'Нет',
     move: 'Переместить',
     rename: 'Переименовать',
     delete: 'Удалить',
@@ -276,6 +283,8 @@ export default {
     deleteNonemptyFolderConfirm:
       'Папка {path} не пуста: заметок — {count}. Удалить её вместе с содержимым?',
     deleteFailed: 'Не удалось удалить элемент',
+    moveFailed: 'Не удалось переместить элемент',
+    noteMoved: 'Заметка перемещена или изменена. Попробуйте снова.',
     invalidName: 'Введите имя без слешей и точки в начале.',
     deleteNoteConfirm: 'Удалить заметку {path}?',
     copyNoteName: 'Скопировать имя заметки',
@@ -284,6 +293,10 @@ export default {
   },
   agent: {
     ...enUS.agent,
+    chats: {
+      ...enUS.agent.chats,
+      missing: 'Чат был закрыт, пока элемент добавлялся.'
+    },
     config: {
       ...enUS.agent.config,
       subscriptionOnly: 'Только модели по подписке'

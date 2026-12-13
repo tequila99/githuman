@@ -73,6 +73,7 @@ function retry() {
         @ready="restoreView"
         @select="select"
         @folder="selectFolder"
+        @moved="renamed"
         @create="create"
         @change="text => store.edit(store.selected, text)"
         @save="store.save()"

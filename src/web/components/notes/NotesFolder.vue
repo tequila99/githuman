@@ -23,9 +23,10 @@ const emit = defineEmits<{
   select: [path: string]
   folder: [path: string]
   create: [folder: boolean]
+  moved: [path: string, target: string]
 }>()
 const { t } = useI18n()
-const drag = useNoteDragDrop()
+const drag = useNoteDragDrop((path, target) => emit('moved', path, target))
 const parent = computed(() => noteParentPath(props.folder))
 const children = computed(() => noteFolderChildren(props.entries, props.folder))
 </script>
@@ -68,7 +69,7 @@ const children = computed(() => noteFolderChildren(props.entries, props.folder))
         }"
         :data-note-path="child.path"
         :data-note-folder="String(child.folder)"
-        :draggable="!child.folder"
+        draggable="true"
         @dragstart="drag.start($event, child.path)"
         @dragend="drag.end"
         @dragover="child.folder && drag.over($event, child.path)"

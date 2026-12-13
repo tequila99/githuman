@@ -9,16 +9,21 @@ export type AgentContextSource =
   | (() => AgentContextItem | Promise<AgentContextItem>)
 
 export function useAddAgentContext(): (
-  source: AgentContextSource
+  source: AgentContextSource,
+  chatId?: string
 ) => Promise<void> {
   const { t } = useI18n()
   const $q = useQuasar()
   const store = useAgentStore()
 
-  return async source => {
+  return async (source, chatId) => {
     try {
       const item = typeof source === 'function' ? await source() : source
-      if (store.addContext(item) === 'limit') {
+      const result = store.addContext(item, chatId)
+      if (result === 'missing') {
+        // The chat closed while the item was being prepared.
+        $q.notify({ type: 'warning', message: t('agent.chats.missing') })
+      } else if (result === 'limit') {
         $q.notify({
           type: 'warning',
           message: t('agent.chats.limitReached', { max: MAX_AGENT_SESSIONS })

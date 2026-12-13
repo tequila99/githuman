@@ -404,6 +404,13 @@ export default {
     }
   },
   notes: {
+    confirmMove: 'Confirm move',
+    moveNoteToRoot:
+      'Do you really want to move the note “{path}” to the notes root folder?',
+    moveFolderToRoot:
+      'Do you really want to move the folder “{path}” to the notes root folder?',
+    moveYes: 'Yes',
+    moveNo: 'No',
     copyNoteName: 'Copy note name',
     copyNoteTitle: 'Copy note title',
     writerLockTitle: 'Recover notes storage?',
@@ -451,7 +458,8 @@ export default {
     },
     delete: 'Delete',
     deleteFailed: 'Could not delete the entry',
-    moveFailed: 'Could not move the note',
+    moveFailed: 'Could not move the entry',
+    noteMoved: 'The note moved or changed. Try again.',
     parentFolder: 'Parent folder',
     noteNameHint:
       'Create in {folder}. Enter a file name; .md is added automatically.',
@@ -1329,7 +1337,8 @@ export default {
         '"{name}" is still working. Closing it stops the agent and discards the answer in progress.',
       keep: 'Keep open',
       closeFailed: 'Could not close the chat',
-      needsAnswer: 'waiting for your answer'
+      needsAnswer: 'waiting for your answer',
+      missing: 'The chat was closed while the item was being added.'
     },
     context: {
       artifact: 'Artifact: {name}',
