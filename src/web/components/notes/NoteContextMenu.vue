@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import {
   mdiBookPlusOutline,
+  mdiFolderMoveOutline,
   mdiPencilOutline,
   mdiTrashCanOutline
 } from '@mdi/js'
 import { useAgentStore } from '@/stores/agent-store'
 import { ADD_TO_CHAT_ICON } from '@/utils/agent-icon'
-import { useDeleteNote } from '@/composables/notes/use-delete-note'
+import { useNoteActions } from '@/composables/notes/use-note-actions'
 import { useI18n } from 'vue-i18n'
 import { useAddNoteToAgent } from '@/composables/notes/use-add-note-to-agent'
 import { useIngestNote } from '@/composables/wiki/use-ingest-note'
 defineProps<{ path: string; folder: boolean }>()
-const emit = defineEmits<{ rename: [path: string, folder: boolean] }>()
 const { t } = useI18n()
-const deleteNote = useDeleteNote()
+const actions = useNoteActions()
 const addToAgent = useAddNoteToAgent()
 const ingest = useIngestNote()
 const agent = useAgentStore()
@@ -21,11 +21,24 @@ const agent = useAgentStore()
 <template>
   <q-menu context-menu touch-position>
     <q-list dense style="min-width: 160px">
-      <q-item clickable v-close-popup @click="emit('rename', path, folder)">
+      <q-item clickable v-close-popup @click="actions.rename(path, folder)">
         <q-item-section side class="q-pr-sm"
           ><q-icon class="app-icon-neutral" :name="mdiPencilOutline" size="xs"
         /></q-item-section>
         <q-item-section>{{ t('notes.rename') }}</q-item-section>
+      </q-item>
+      <q-item
+        clickable
+        v-close-popup
+        @click="actions.rename(path, folder, true)"
+      >
+        <q-item-section side class="q-pr-sm"
+          ><q-icon
+            class="app-icon-neutral"
+            :name="mdiFolderMoveOutline"
+            size="xs"
+        /></q-item-section>
+        <q-item-section>{{ t('notes.move') }}</q-item-section>
       </q-item>
       <q-item
         v-if="!folder && agent.enabled"
@@ -52,7 +65,7 @@ const agent = useAgentStore()
         /></q-item-section>
         <q-item-section>{{ t('notes.addToWiki') }}</q-item-section>
       </q-item>
-      <q-item v-if="!folder" clickable v-close-popup @click="deleteNote(path)">
+      <q-item clickable v-close-popup @click="actions.remove(path, folder)">
         <q-item-section side class="q-pr-sm"
           ><q-icon
             class="app-icon-neutral"

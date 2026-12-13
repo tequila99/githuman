@@ -3,22 +3,18 @@ import { mdiFileOutline, mdiFolderOpenOutline, mdiFolderOutline } from '@mdi/js'
 import { watch, nextTick, useTemplateRef, computed } from 'vue'
 import type { QTree } from 'quasar'
 import NoteContextMenu from './NoteContextMenu.vue'
-import SearchInput from '@/components/SearchInput.vue'
 import { useNoteDragDrop } from '@/composables/notes/use-note-drag-drop'
 import { useNotesTree } from '@/composables/notes/use-notes-tree'
 import { useI18n } from 'vue-i18n'
 import { useAppTheme } from '@/composables/use-app-theme'
-import NoteFilters from './NoteFilters.vue'
 import NotesRootButton from './NotesRootButton.vue'
-import NewNoteButton from './NewNoteButton.vue'
-import NewNoteFolderButton from './NewNoteFolderButton.vue'
+import NotesTreeToolbar from './NotesTreeToolbar.vue'
 import type { NoteEntry } from '../../../shared/notes/types.ts'
 const props = defineProps<{ entries: NoteEntry[]; selected: string }>()
 const emit = defineEmits<{
   select: [path: string]
   folder: [path: string]
   create: [folder: boolean]
-  rename: [path: string, folder: boolean]
 }>()
 const { t } = useI18n()
 const drag = useNoteDragDrop()
@@ -60,8 +56,13 @@ function select(path: string | null) {
 </script>
 <template>
   <aside class="notes-tree column no-wrap">
-    <div class="q-pa-sm">
-      <div class="notes-tree-toolbar row items-center q-mb-sm">
+    <NotesTreeToolbar
+      v-model:query="query"
+      v-model:filter="filter"
+      :entries="entries"
+      @create="folder => emit('create', folder)"
+    >
+      <template #start>
         <span
           class="note-drop-zone"
           :class="{ 'note-drop-active': drag.hovered.value === '' }"
@@ -70,19 +71,8 @@ function select(path: string | null) {
           @drop="drag.drop($event, '')"
           ><NotesRootButton @click="emit('folder', '')"
         /></span>
-        <q-space />
-        <NewNoteButton @click="emit('create', false)" />
-        <NewNoteFolderButton @click="emit('create', true)" />
-        <NoteFilters v-model="filter" :entries="entries" />
-      </div>
-      <SearchInput
-        :dark="isDark"
-        v-model="query"
-        :placeholder="t('notes.search')"
-        :aria-label="t('notes.search')"
-        @clear="query = ''"
-      />
-    </div>
+      </template>
+    </NotesTreeToolbar>
     <q-separator />
     <q-tree
       ref="tree"
@@ -122,11 +112,7 @@ function select(path: string | null) {
             size="xs"
           />
           <span class="notes-tree-label ellipsis">{{ node.label }}</span>
-          <NoteContextMenu
-            :path="node.id"
-            :folder="node.folder"
-            @rename="(path, folder) => emit('rename', path, folder)"
-          />
+          <NoteContextMenu :path="node.id" :folder="node.folder" />
         </div>
       </template>
     </q-tree>
@@ -154,15 +140,6 @@ function select(path: string | null) {
 }
 .notes-tree-label {
   min-width: 0;
-}
-.notes-tree-toolbar :deep(.q-btn) {
-  color: #757575;
-}
-.body--dark .notes-tree-toolbar :deep(.q-btn) {
-  color: #bdbdbd;
-}
-.notes-tree-toolbar :deep(.q-btn .q-icon) {
-  font-size: 20px;
 }
 .notes-tree :deep(.q-tree__node-header:focus-visible) {
   outline: 2px solid var(--q-primary);

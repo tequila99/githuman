@@ -11,7 +11,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { NotesRepository } from '../repositories/notes.repo.ts'
 import {
   NotesCatalogRepository,
-  type CatalogNote
+  type CatalogNote,
+  type NoteOperation
 } from '../repositories/notes-catalog.repo.ts'
 import { NotesOperationsService } from './notes-operations.service.ts'
 import { NotesWriter } from './notes-writer.service.ts'
@@ -26,7 +27,8 @@ import {
 import type {
   Note,
   NotesIndex,
-  NoteMutation
+  NoteMutation,
+  DeleteNoteFolderResult
 } from '../../shared/notes/types.ts'
 import { BadRequestError, NotFoundError } from '../errors/http.ts'
 import { NoteConflictError, NoteExistsError } from '../errors/notes.ts'
@@ -170,6 +172,9 @@ export class NotesIdentityService {
     }
     await this.writer.acquire()
     if (this.catalog.operations().length) await this.operations.recover()
+    if (this.catalog.operations().some(operation => operation.deletion)) {
+      throw new NoteConflictError()
+    }
     const entries = await this.files.list()
     const documents: {
       path: string
@@ -704,7 +709,8 @@ export class NotesIdentityService {
     folder: boolean,
     target?: string,
     id?: string,
-    expectedRevision?: string
+    expectedRevision?: string,
+    existingParent = false
   ): Promise<NoteMutation> {
     return this.run(async () => {
       const entries = await this.synchronize()
@@ -737,6 +743,14 @@ export class NotesIdentityService {
       }
       const destination = target ?? noteChildPath(noteParentPath(path), name)
       portablePath(destination)
+      const parent = noteParentPath(destination)
+      if (
+        existingParent &&
+        parent &&
+        !entries.some(entry => entry.folder && entry.path === parent)
+      ) {
+        throw new NoteConflictError()
+      }
       await this.files.path(destination, !folder)
       if (destination === path) {
         return { operationId: randomUUID(), complete: true }
@@ -792,6 +806,103 @@ export class NotesIdentityService {
         throw error
       }
       return { operationId: operation.id, complete }
+    })
+  }
+  deleteFolder(
+    path: string,
+    storageId: string,
+    confirmedRevision?: string
+  ): Promise<DeleteNoteFolderResult> {
+    return this.run(async () => {
+      this.assertStorage(storageId)
+      const source = await this.files.path(path, false)
+      if (path.split('/')[0] === 'assets') {
+        throw new BadRequestError('Cannot delete attachments.')
+      }
+      const entries = await this.synchronize()
+      const stat = await lstat(source).catch(error => {
+        if (isSystemError(error, 'ENOENT')) {
+          throw new NotFoundError('Folder not found.')
+        }
+        throw error
+      })
+      if (!stat.isDirectory()) throw new BadRequestError('Entry type changed.')
+      const fingerprint = stat.dev + ':' + stat.ino
+      const inside = (value: string) =>
+        value === path || value.startsWith(path + '/')
+      const overlap = (value: string) =>
+        inside(value) || path.startsWith(value + '/')
+      const records = this.catalog.all().filter(note => inside(note.path))
+      if (
+        this.catalog
+          .operations()
+          .some(
+            operation =>
+              overlap(operation.source) ||
+              overlap(operation.target) ||
+              operation.moves.some(
+                move => inside(move.from) || inside(move.to)
+              ) ||
+              operation.writes.some(write => !write.done && inside(write.path))
+          )
+      ) {
+        throw new NoteConflictError()
+      }
+      const revision = sha256Hex(
+        JSON.stringify([
+          fingerprint,
+          entries.filter(entry => inside(entry.path)),
+          records.map(note => [
+            note.id,
+            note.path,
+            note.version,
+            note.presence,
+            note.deletedAt
+          ])
+        ])
+      )
+      const presentPaths = new Set(
+        entries.filter(entry => !entry.folder).map(entry => entry.path)
+      )
+      const count = records.filter(
+        note =>
+          note.presence === 'present' &&
+          presentPaths.has(note.path) &&
+          !note.deletedAt &&
+          !note.redirectId
+      ).length
+      if (
+        confirmedRevision !== revision &&
+        (count > 0 || confirmedRevision !== undefined)
+      ) {
+        return { status: 'confirmation-required', count, revision }
+      }
+      await this.writer.acquire(true)
+      await this.writer.assertOwner()
+      const id = randomUUID()
+      const target = noteChildPath(
+        noteParentPath(path),
+        '.githuman-deleted-' + id
+      )
+      const operation: NoteOperation = {
+        id,
+        source: path,
+        target,
+        folder: true,
+        moved: false,
+        committed: false,
+        sourceFingerprint: fingerprint,
+        deletion: { deletedAt: new Date().toISOString() },
+        moves: records.map(note => ({
+          id: note.id,
+          from: note.path,
+          to: target + note.path.slice(path.length)
+        })),
+        writes: []
+      }
+      this.catalog.operation(operation)
+      await this.operations.execute(operation)
+      return { status: 'deleted', count, revision }
     })
   }
   deleteId(id: string, storageId: string) {

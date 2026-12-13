@@ -37,3 +37,7 @@ export type ExternalAssetInspection = Static<
 export type NotesWriterLock = Static<
   typeof import('./schemas.ts').NotesWriterLockSchema
 >
+
+export type DeleteNoteFolderResult = Static<
+  typeof import('./schemas.ts').DeleteNoteFolderResultSchema
+>

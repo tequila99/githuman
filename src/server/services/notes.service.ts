@@ -127,6 +127,19 @@ export class NotesService {
     this.bus.publish({ type: 'notes:changed' })
     return note
   }
+  async deleteFolder(
+    path: string,
+    storageId: string,
+    confirmedRevision?: string
+  ) {
+    const result = await this.identity.deleteFolder(
+      path,
+      storageId,
+      confirmedRevision
+    )
+    if (result.status === 'deleted') this.bus.publish({ type: 'notes:changed' })
+    return result
+  }
   async delete(id: string, storageId: string) {
     await this.identity.deleteId(id, storageId)
     this.bus.publish({ type: 'notes:changed' })
@@ -177,7 +190,8 @@ export class NotesService {
     folder: boolean,
     target?: string,
     id?: string,
-    revision?: string
+    revision?: string,
+    existingParent = false
   ) {
     const result = await this.identity.rename(
       path,
@@ -185,7 +199,8 @@ export class NotesService {
       folder,
       target,
       id,
-      revision
+      revision,
+      existingParent
     )
     this.bus.publish({ type: 'notes:changed' })
     return result

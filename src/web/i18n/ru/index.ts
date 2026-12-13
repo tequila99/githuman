@@ -261,6 +261,23 @@ export default {
   },
   notes: {
     ...enUS.notes,
+    move: 'Переместить',
+    rename: 'Переименовать',
+    delete: 'Удалить',
+    root: 'Корень',
+    newName: 'Новое имя',
+    destinationFolder: 'Целевая папка',
+    cancelRename: 'Отмена',
+    confirmDeletion: 'Подтверждение удаления',
+    chooseDestination: 'Выберите доступную целевую папку.',
+    entryUnavailable: 'Элемент больше недоступен.',
+    deleteFolderConfirm:
+      'Удалить папку {path}? Файлы сохранятся в скрытом архиве.',
+    deleteNonemptyFolderConfirm:
+      'Папка {path} не пуста: заметок — {count}. Удалить её вместе с содержимым?',
+    deleteFailed: 'Не удалось удалить элемент',
+    invalidName: 'Введите имя без слешей и точки в начале.',
+    deleteNoteConfirm: 'Удалить заметку {path}?',
     copyNoteName: 'Скопировать имя заметки',
     copyNoteTitle: 'Скопировать заголовок заметки',
     addToWiki: 'Добавить в вики'

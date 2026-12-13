@@ -450,7 +450,7 @@ export default {
       }
     },
     delete: 'Delete',
-    deleteFailed: 'Could not delete the note',
+    deleteFailed: 'Could not delete the entry',
     moveFailed: 'Could not move the note',
     parentFolder: 'Parent folder',
     noteNameHint:
@@ -473,8 +473,15 @@ export default {
     movedFile: 'Moved file',
     confirmDeletion: 'Confirm deletion',
     moreIssues: 'More issues',
-    moveFolder: 'Move to another folder',
-    destinationFolder: 'Destination folder (empty for root)',
+    move: 'Move',
+    chooseDestination: 'Choose an available destination folder.',
+    entryUnavailable: 'The entry is no longer available.',
+    deleteFolderConfirm:
+      'Delete folder {path}? Its files will be kept in a hidden archive.',
+    deleteNonemptyFolderConfirm:
+      'Folder {path} is not empty ({count} notes). Delete it and its contents?',
+    deleteNoteConfirm: 'Delete note {path}?',
+    destinationFolder: 'Destination folder',
     rename: 'Rename',
     cancelRename: 'Cancel',
     newName: 'New name',
