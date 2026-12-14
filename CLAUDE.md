@@ -7,6 +7,8 @@ branch/commits) с браузером файлов и подсветкой си�
 
 ## Структура
 
+- `packages/a2ui-quasar/` — независимый пакет рендера A2UI на Vue/Quasar; не импортирует приложение. Изолированные тесты в `packages/a2ui-quasar/tests/` — исключение из зеркалирования `src/`.
+
 - `src/server/` — Fastify-бэкенд, 3 слоя: `routes/` (HTTP; общие TypeBox-схемы — в `shared/<domain>/schemas.ts`) → `services/` (бизнес-логика, вызовы `git`) →
   `repositories/`+`db/` (прямой доступ к `node:sqlite`).
 - `src/cli/` — команды `serve`/`list`/`export`, парсинг аргументов

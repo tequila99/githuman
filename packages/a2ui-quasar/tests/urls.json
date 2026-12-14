@@ -1,0 +1,11 @@
+[
+  { "url": "https://example.org/a.png", "link": true, "image": "external" },
+  { "url": "http://example.org/a", "link": true, "image": "external" },
+  { "url": "data:image/png;base64,AAAA", "link": false, "image": "inline" },
+  { "url": "/api/git/info", "link": false, "image": null },
+  { "url": "//example.org/a", "link": false, "image": null },
+  { "url": "javascript:alert(1)", "link": false, "image": null },
+  { "url": "data:image/svg+xml,<svg/>", "link": false, "image": null },
+  { "url": "blob:https://example.org/id", "link": false, "image": null },
+  { "url": "file:///tmp/x", "link": false, "image": null }
+]

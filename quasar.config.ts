@@ -72,7 +72,8 @@ export default defineConfig(ctx => {
             './../tests/cli',
             './../tests/shared',
             './../tests/e2e',
-            './../reference'
+            './../reference',
+            './../packages'
           ]
         }
       },
