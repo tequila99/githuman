@@ -16,11 +16,16 @@ test('the subscription filter recognizes the name marker', () => {
     isSubscriptionModel({ name: 'OpenCode Go / Claude Sonnet 4.6' }),
     true
   )
+  assert.equal(isSubscriptionModel({ name: 'Ollama / Gemma 4' }), false)
+})
+
+test('the marker anywhere in the name makes a subscription model', () => {
+  // Issue #234 defines the subscription by the name substring, not by a
+  // name prefix. The marker in the middle of the name also counts.
   assert.equal(
     isSubscriptionModel({ name: 'OpenRouter / OpenCode Go Probe' }),
     true
   )
-  assert.equal(isSubscriptionModel({ name: 'Ollama / Gemma 4' }), false)
 })
 
 test('the value prefix does not decide the subscription filter', () => {
