@@ -1054,3 +1054,95 @@ test('a failed clear shows the reason on the chat', async () => {
   await assert.rejects(store.clearChat('s1'))
   assert.equal(store.chats.s1?.error, 'agent is answering')
 })
+
+test('UI send locks all forms until SSE acknowledges and leaves pending context intact', async () => {
+  const store = await storeWith(session('s1'), session('s2'))
+  store.addContext({ kind: 'file', path: 'draft.ts' }, 's1')
+  routes['POST /api/agent/sessions/s1/prompt'] = () => json(null, 204)
+  const first = store.send('action', [], 's1', { includePending: false })
+  assert.equal(store.canSendAction('s1'), false)
+  assert.equal(
+    await store.send('duplicate', [], 's1', { includePending: false }),
+    false
+  )
+  store.selectChat('s2')
+  await first
+  assert.equal(store.canSendAction('s1'), false)
+  assert.deepEqual(store.chats.s1?.pendingContext, [
+    { kind: 'file', path: 'draft.ts' }
+  ])
+  assert.deepEqual(requests.find(r => r.url.endsWith('/s1/prompt'))?.body, {
+    text: 'action',
+    context: []
+  })
+  agentStream().emit('s1', 1, { type: 'user', text: 'action', context: [] })
+  assert.equal(store.canSendAction('s1'), true)
+})
+
+test('UI send handles SSE before HTTP, rejection and reconnect without retry', async () => {
+  const store = await storeWith(session('s1'))
+  routes['POST /api/agent/sessions/s1/prompt'] = () => {
+    agentStream().emit('s1', 1, { type: 'user', text: 'action', context: [] })
+    return json(null, 204)
+  }
+  await store.send('action', [], 's1', { includePending: false })
+  assert.equal(store.canSendAction('s1'), true)
+  routes['POST /api/agent/sessions/s1/prompt'] = () =>
+    json({ message: 'stale' }, 409)
+  await assert.rejects(
+    store.send('action', [], 's1', { includePending: false })
+  )
+  assert.equal(store.canSendAction('s1'), true)
+  // The form shows the action error; the composer must not repeat it.
+  assert.equal(store.chats.s1?.error, null)
+  routes['POST /api/agent/sessions/s1/prompt'] = () => json(null, 204)
+  await store.send('action', [], 's1', { includePending: false })
+  agentStream().frame('state', stateOf('s1'))
+  assert.equal(store.canSendAction('s1'), true)
+  assert.equal(requests.filter(r => r.url.endsWith('/prompt')).length, 3)
+})
+
+test('UI state reconciliation stays between orphan replay and live events', async () => {
+  const store = await storeWith(session('s1'))
+  const snapshot = {
+    catalogId: 'basic',
+    sendDataModel: false,
+    components: [],
+    dataModel: {}
+  }
+  routes['GET /api/agent/sessions'] = () =>
+    json([session('s1'), session('late')])
+  const es = agentStream()
+  es.emit('late', 1, { type: 'ui', surfaceId: 'f', revision: 1, snapshot })
+  es.frame('state', stateOf('late', { uiSurfaces: [] }))
+  es.emit('late', 2, { type: 'ui', surfaceId: 'f', revision: 3, snapshot })
+  routes['GET /api/agent/sessions'] = () =>
+    json([session('s1'), session('late')])
+  await store.refreshSessions()
+  const item = store.chats.late?.chat.items.find(i => i.kind === 'ui')
+  assert.equal(item?.kind === 'ui' && item.revision, 3)
+  es.frame('gap', { sessionId: 'late' })
+  es.frame('state', stateOf('late'))
+  assert.equal(store.chats.late?.chat.items.length, 0)
+})
+
+test('UI action guards explain every unavailable chat state', async () => {
+  const store = await storeWith(session('s1'))
+  const entry = store.chats.s1!
+  assert.equal(store.actionDisabledReason('missing'), 'chatClosed')
+  entry.chat.status = 'busy'
+  assert.equal(store.actionDisabledReason('s1'), 'busy')
+  entry.chat.status = 'ready'
+  entry.info.blockedBySessionId = 'next'
+  assert.equal(store.actionDisabledReason('s1'), 'handoff')
+  delete entry.info.blockedBySessionId
+  entry.info.reserved = true
+  assert.equal(store.actionDisabledReason('s1'), 'reserved')
+  entry.info.reserved = false
+  entry.closing = true
+  assert.equal(store.canSendAction('s1'), false)
+  assert.equal(
+    await store.send('action', [], 's1', { includePending: false }),
+    false
+  )
+})

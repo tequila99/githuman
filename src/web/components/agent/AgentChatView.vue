@@ -196,7 +196,7 @@ async function resume() {
         <q-resize-observer :debounce="0" @resize="followOutput" />
         <AgentChatItem
           v-for="item in chat.items"
-          :key="item.id"
+          :key="`${chat.uiEpoch}:${item.id}`"
           :item="item"
           :chat-id="chatId"
           :can-continue="canContinue && item === lastItem"

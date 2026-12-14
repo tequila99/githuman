@@ -57,8 +57,9 @@ test('session emits UI, retains snapshots after eviction and validates actions',
       session.validateUiActions([{ ...action, dataModel: {} }])
     )
     assert.throws(() => session.validateUiActions([action, action]))
-    assert.throws(() =>
-      session.validateUiActions([{ ...action, revision: 999 }])
+    assert.throws(
+      () => session.validateUiActions([{ ...action, revision: 999 }]),
+      { code: 'GHT_AGENT_UI_STALE', statusCode: 409 }
     )
     session.setBusWakeState(true)
     assert.equal(
@@ -74,7 +75,9 @@ test('session emits UI, retains snapshots after eviction and validates actions',
       ).applied,
       true
     )
-    assert.throws(() => session.validateUiActions([action]))
+    assert.throws(() => session.validateUiActions([action]), {
+      code: 'GHT_AGENT_UI_STALE'
+    })
   } finally {
     session.close()
   }

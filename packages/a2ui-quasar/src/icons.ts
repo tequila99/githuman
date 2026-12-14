@@ -124,6 +124,6 @@ export const ICONS: Readonly<Record<string, string>> = {
 }
 export function iconPath(name: unknown): string {
   return typeof name === 'string' && Object.hasOwn(ICONS, name)
-    ? ICONS[name]
+    ? (ICONS[name] ?? mdiHelpCircleOutline)
     : mdiHelpCircleOutline
 }

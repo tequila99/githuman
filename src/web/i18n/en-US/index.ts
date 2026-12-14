@@ -1131,6 +1131,24 @@ export default {
       'This output was truncated before display. Missing data cannot be expanded.'
   },
   agent: {
+    ui: {
+      chatClosed: 'The chat is closed or closing.',
+      conflict: 'The chat is busy or unavailable. Wait until it is ready.',
+      busy: 'The agent is responding. Wait for the turn to finish.',
+      handoff: 'This chat was handed off to another agent.',
+      reserved: 'This chat is reserved for a handoff.',
+      sending: 'Sending. Wait for confirmation.',
+      heading: 'Interface from agent',
+      closed: 'Interface closed by agent',
+      action: 'Action: {name}',
+      unavailable: 'Actions require an idle open chat without a handoff lock.',
+      stale:
+        'The form is stale or deleted. Check its current version before sending.',
+      chip: 'Interface action: {id}',
+      openUrl: 'Open this address in a new tab?',
+      confirm: 'Open',
+      cancel: 'Cancel'
+    },
     bus: {
       waitingAsk: 'Waiting for ask reply',
       askState: {

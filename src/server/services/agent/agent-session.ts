@@ -34,6 +34,7 @@ import type {
 import {
   AgentSessionError,
   AgentSessionStateError,
+  AgentUiStaleError,
   AgentConfigError,
   AgentLaunchError,
   type AgentLaunchFailure
@@ -571,7 +572,7 @@ export class AgentSession {
     const item = items[0]
     const surface = this.#ui.get(item.surfaceId)
     if (!surface || surface.revision !== item.revision) {
-      throw new AgentSessionStateError('UI surface is missing or stale.')
+      throw new AgentUiStaleError('UI surface is missing or stale.')
     }
     if (
       Buffer.byteLength(JSON.stringify(item)) > MAX_UI_ACTION_BYTES ||
