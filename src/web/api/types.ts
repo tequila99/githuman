@@ -78,6 +78,7 @@ export type {
   AgentPermissionRequest,
   AgentStreamEnvelope,
   AgentSetAutoApproveRequest,
+  RenameAgentSessionRequest,
   AgentChainStopRequest,
   AgentFileSearchResponse,
   AgentPermissionAnswer,
@@ -93,8 +94,16 @@ export {
   ARTIFACT_TRANSITION_EVENT_TYPES,
   ARTIFACT_VALIDATION_EVENT_TYPES
 } from '../../shared/events/types'
-export { MAX_AGENT_SESSIONS } from '../../shared/agents/constants'
-export { uniqueChatName } from '../../shared/agents/chat-names'
+export {
+  CHAT_NAME_MAX_LENGTH,
+  MAX_AGENT_SESSIONS
+} from '../../shared/agents/constants'
+export {
+  isTaskChatName,
+  sameChatName,
+  taskChatName,
+  uniqueChatName
+} from '../../shared/agents/chat-names'
 export { addressUrl } from '../../shared/network/address-url'
 export {
   DEVICE_NAME_MAX_LENGTH,

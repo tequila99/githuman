@@ -295,7 +295,26 @@ export default {
     ...enUS.agent,
     chats: {
       ...enUS.agent.chats,
-      missing: 'Чат был закрыт, пока элемент добавлялся.'
+      missing: 'Чат был закрыт, пока элемент добавлялся.',
+      rename: 'Переименовать',
+      renameTitle: 'Переименовать чат',
+      renameSave: 'Сохранить',
+      renameUnique: 'Это имя уже занято. Чат будет называться «{name}».',
+      renameFailed: 'Не удалось переименовать чат',
+      clear: 'Очистить',
+      clearTitle: 'Очистить чат?',
+      clearMessage:
+        '«{name}» начнёт новый разговор с тем же агентом, моделью, уровнем рассуждения и задачей. Лента и контекст агента будут удалены.',
+      clearFailed: 'Не удалось очистить чат'
+    },
+    tasks: {
+      ...enUS.agent.tasks,
+      renameTitle: 'Изменить заголовок чата?',
+      renameMessage: 'Переименовать «{current}» в «{name}»?',
+      renameFirst: 'У чата несколько задач. Заголовок берётся из первой.',
+      renameYes: 'Переименовать',
+      renameNo: 'Оставить',
+      renameFailed: 'Не удалось переименовать чат'
     },
     config: {
       ...enUS.agent.config,

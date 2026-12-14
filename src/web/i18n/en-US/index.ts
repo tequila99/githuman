@@ -1167,7 +1167,14 @@ export default {
       retry: 'Retry',
       reload: 'Reload',
       changed:
-        'The assignment changed elsewhere. Load the latest selection before changing tasks.'
+        'The assignment changed elsewhere. Load the latest selection before changing tasks.',
+      renameTitle: 'Change the chat title?',
+      renameMessage: 'Rename "{current}" to "{name}"?',
+      renameFirst:
+        'The chat has several tasks. The title follows the first one.',
+      renameYes: 'Rename',
+      renameNo: 'Keep the title',
+      renameFailed: 'Could not rename the chat'
     },
     title: 'Agent',
     unavailable: 'not installed',
@@ -1337,6 +1344,17 @@ export default {
         '"{name}" is still working. Closing it stops the agent and discards the answer in progress.',
       keep: 'Keep open',
       closeFailed: 'Could not close the chat',
+      rename: 'Rename',
+      renameTitle: 'Rename chat',
+      renameSave: 'Save',
+      renameUnique:
+        'Another chat has this name. This chat will be called "{name}".',
+      renameFailed: 'Could not rename the chat',
+      clear: 'Clear',
+      clearTitle: 'Clear this chat?',
+      clearMessage:
+        '"{name}" starts a new conversation with the same agent, model, reasoning level and task. The transcript and the agent context are removed.',
+      clearFailed: 'Could not clear the chat',
       needsAnswer: 'waiting for your answer',
       missing: 'The chat was closed while the item was being added.'
     },

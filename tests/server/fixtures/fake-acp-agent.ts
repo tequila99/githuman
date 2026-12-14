@@ -4,6 +4,8 @@
 //   "crash"  → exits abruptly mid-turn
 //   "reconfig" → the agent adds a "turbo" setting on its own (config_option_update)
 //   "askfail" → asks permission, then fails the turn without waiting for the answer
+//   "mcp-key" → the artifact key from the MCP server environment of session/new
+//   "history" → how many prompts this process has handled, this one included
 //   "echo:*" → anything else replies with the concatenated text of all prompt blocks
 // Launch templates (ADR 0136):
 //   FAKE_LEVELS="low,high"      → a thought_level setting that the agent lists and accepts
@@ -11,12 +13,27 @@
 //   FAKE_IGNORE_MODEL=1         → the agent accepts a model change but keeps the old model
 //   FAKE_REFUSE_LEVEL=1         → the agent refuses to set the level
 //   FAKE_REFUSE_MODEL=m2        → the agent refuses to switch to this model
+// Chat clear (ADR 0163):
+//   FAKE_STARTS_FILE=path       → counts the processes started with this file
+//   FAKE_REFUSE_MODEL_LATER=1   → with FAKE_STARTS_FILE, later processes refuse a model change
+import { readFileSync, writeFileSync } from 'node:fs'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
 
 const embeddedContext = process.env.FAKE_EMBEDDED !== '0'
 const image = process.env.FAKE_IMAGE !== '0'
 const cancelled = new Set<string>()
+let prompts = 0
+const startsFile = process.env.FAKE_STARTS_FILE
+let starts = 1
+if (startsFile) {
+  try {
+    starts = Number(readFileSync(startsFile, 'utf-8')) + 1
+  } catch {
+    // The first process creates the file.
+  }
+  writeFileSync(startsFile, String(starts))
+}
 
 // Session settings (ACP configOptions): a grouped select and a boolean.
 const settings = { model: 'm1', fast: false, mode: 'agent', level: '' }
@@ -120,6 +137,7 @@ function configOptions(): acp.SessionConfigOption[] {
 
 // `ctx.request(...)` of the agent side reaches the client; see the SDK's agent example.
 let mcpServerNames: string[] = []
+let mcpKey = ''
 const app = acp
   .agent({ name: 'fake-agent' })
   .onRequest(acp.methods.agent.initialize, () => ({
@@ -128,6 +146,10 @@ const app = acp
   }))
   .onRequest(acp.methods.agent.session.new, ({ params }) => {
     mcpServerNames = params.mcpServers.map(server => server.name)
+    mcpKey =
+      params.mcpServers
+        .flatMap(server => ('env' in server ? server.env : []))
+        .find(entry => entry.name === 'GITHUMAN_AGENT_KEY')?.value ?? ''
     return { sessionId: 'fake-session', configOptions: configOptions() }
   })
   .onRequest(acp.methods.agent.session.setConfigOption, ctx => {
@@ -140,8 +162,18 @@ const app = acp
     ) {
       throw new acp.RequestError(-32602, 'model refused')
     }
+    if (
+      ctx.params.configId === 'model' &&
+      process.env.FAKE_REFUSE_MODEL_LATER === '1' &&
+      starts > 1
+    ) {
+      throw new acp.RequestError(-32602, 'model refused later')
+    }
     if (ctx.params.configId === 'model') {
-      if (process.env.FAKE_IGNORE_MODEL !== '1') {
+      if (
+        process.env.FAKE_IGNORE_MODEL !== '1' &&
+        !(starts > 1 && process.env.FAKE_IGNORE_MODEL_LATER === '1')
+      ) {
         settings.model = String(ctx.params.value)
       }
     } else if (ctx.params.configId === 'reasoning_effort') {
@@ -163,6 +195,7 @@ const app = acp
     cancelled.add(ctx.params.sessionId)
   })
   .onRequest(acp.methods.agent.session.prompt, async ctx => {
+    prompts++
     const { sessionId, prompt } = ctx.params
     const text = prompt
       .map(block =>
@@ -315,6 +348,14 @@ const app = acp
     }
     if (text.startsWith('settings')) {
       await say(`model:${settings.model} fast:${settings.fast}`)
+      return { stopReason: 'end_turn' }
+    }
+    if (text.startsWith('mcp-key')) {
+      await say(`mcp-key:${mcpKey}`)
+      return { stopReason: 'end_turn' }
+    }
+    if (text.startsWith('history')) {
+      await say(`history:${prompts}`)
       return { stopReason: 'end_turn' }
     }
     if (text.startsWith('pid')) {

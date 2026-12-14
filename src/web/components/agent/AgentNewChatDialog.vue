@@ -5,7 +5,7 @@ import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useAgentStore } from '@/stores/agent-store'
 import { useAgentTemplateStore } from '@/stores/agent-template-store'
-import { uniqueChatName } from '@/api/types'
+import { CHAT_NAME_MAX_LENGTH, uniqueChatName } from '@/api/types'
 import AgentContextChip from './AgentContextChip.vue'
 import AgentPresetSelect from './AgentPresetSelect.vue'
 import AgentTemplatePicker from './AgentTemplatePicker.vue'
@@ -107,7 +107,7 @@ async function create() {
             autofocus
             dense
             outlined
-            maxlength="60"
+            :maxlength="CHAT_NAME_MAX_LENGTH"
             :label="t('agent.newChat.name')"
             @update:model-value="nameEdited = true"
           />

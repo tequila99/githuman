@@ -990,3 +990,66 @@ test('a chat that leaves the list is asked about again when its events come back
     'removeChat dropped the mark, so the event asked again'
   )
 })
+
+test('renameChat sends the name and takes only the name that the server returns', async () => {
+  const store = await storeWith(session('s1'), session('s2'))
+  // The response is older than the session list for every field except the name.
+  routes['PATCH /api/agent/sessions/s1'] = () =>
+    json(session('s1', { name: 'Chat s2 (1)', taskIds: ['old'] }))
+  const before = store.chats.s1?.info.taskIds
+  await store.renameChat('s1', 'Chat s2')
+  assert.deepEqual(requests.at(-1), {
+    url: '/api/agent/sessions/s1',
+    method: 'PATCH',
+    body: { name: 'Chat s2' }
+  })
+  assert.equal(store.chats.s1?.info.name, 'Chat s2 (1)')
+  assert.deepEqual(store.chats.s1?.info.taskIds, before)
+
+  routes['PATCH /api/agent/sessions/s1'] = () =>
+    json({ message: 'blank name' }, 400)
+  await assert.rejects(store.renameChat('s1', ' '))
+  assert.equal(store.chats.s1?.error, 'blank name')
+})
+
+test('clearChat posts the clear; the clear event empties the transcript but keeps the chat', async () => {
+  const store = await storeWith(session('s1'))
+  routes['POST /api/agent/sessions/s1/clear'] = () => json(null, 204)
+  const stream = agentStream()
+  stream.emit('s1', 1, { type: 'auto-approve', enabled: true })
+  stream.emit('s1', 2, {
+    type: 'user',
+    text: 'see review',
+    context: [{ kind: 'review', reviewId: 'r1' }]
+  })
+  stream.emit('s1', 3, { type: 'message', role: 'agent', text: 'ok' })
+  stream.emit('s1', 4, { type: 'bus-inbox', pending: 2 })
+  store.markWorktreeChanged()
+  store.addContext({ kind: 'file', path: 'a.ts' }, 's1')
+  const entry = store.chats.s1
+  assert.ok(entry)
+  entry.error = 'old failure'
+  assert.equal(entry.reviewStale, true)
+
+  await store.clearChat('s1')
+  assert.deepEqual(requests.at(-1)?.method, 'POST')
+  assert.equal(requests.at(-1)?.url, '/api/agent/sessions/s1/clear')
+  stream.emit('s1', 5, { type: 'clear' })
+
+  assert.deepEqual(entry.chat.items, [])
+  assert.equal(entry.chat.status, 'starting')
+  assert.equal(entry.chat.autoApprove, true)
+  assert.equal(entry.chat.busPending, 2)
+  assert.equal(entry.reviewStale, false)
+  assert.equal(entry.error, null)
+  assert.deepEqual(entry.pendingContext, [{ kind: 'file', path: 'a.ts' }])
+  assert.deepEqual(store.order, ['s1'])
+})
+
+test('a failed clear shows the reason on the chat', async () => {
+  const store = await storeWith(session('s1'))
+  routes['POST /api/agent/sessions/s1/clear'] = () =>
+    json({ message: 'agent is answering' }, 409)
+  await assert.rejects(store.clearChat('s1'))
+  assert.equal(store.chats.s1?.error, 'agent is answering')
+})
