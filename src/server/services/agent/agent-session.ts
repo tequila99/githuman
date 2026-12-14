@@ -1,3 +1,12 @@
+import type { AgentContextItem } from '../../../shared/agents/types.ts'
+import { UiSurfaces } from './ui-surfaces.ts'
+import {
+  MAX_UI_BUFFER_BYTES,
+  MAX_UI_ACTION_BYTES
+} from '../../../shared/a2ui/constants.ts'
+import type { UiRenderInput } from '../../../shared/a2ui/types.ts'
+import { AgentContextError } from '../../errors/agents.ts'
+import { ForbiddenError } from '../../errors/http.ts'
 import {
   createOpencodeValidatorProfile,
   supportsOpencodeValidator,
@@ -503,8 +512,78 @@ export class AgentSession {
   }
 
   /** What the session is now; see `AgentSessionState`. */
+  #ui = new UiSurfaces()
+  #uiBytes = 0
+  get allowsUi() {
+    return this.kind === undefined && !this.#options.permissionPolicy
+  }
+  uiSurfaceTitle(id: string) {
+    return this.#ui.get(id)?.title
+  }
+  assertUi(writable = true) {
+    if (!this.allowsUi || this.#status === 'closed') {
+      throw new ForbiddenError('Only an ordinary live chat can use UI.')
+    }
+    if (writable) this.assertWritable()
+  }
+  async renderUi(input: UiRenderInput, reauthorize: () => void = () => {}) {
+    this.assertUi()
+    const generation = this.#generation
+    const result = await this.#ui.render(
+      input,
+      event => {
+        this.assertUi()
+        reauthorize()
+        if (generation !== this.#generation) {
+          throw new ForbiddenError('Chat context changed.')
+        }
+        const limit = this.#options.bufferLimit ?? MAX_BUFFERED_EVENTS
+        const dropped = this.#buffer.slice(
+          0,
+          Math.max(0, this.#buffer.length + 1 - limit)
+        )
+        const reclaimed = dropped.reduce(
+          (sum, e) =>
+            sum +
+            (e.event.type === 'ui'
+              ? Buffer.byteLength(JSON.stringify(e.event))
+              : 0),
+          0
+        )
+        if (
+          this.#uiBytes - reclaimed + Buffer.byteLength(JSON.stringify(event)) >
+          MAX_UI_BUFFER_BYTES
+        ) {
+          return false
+        }
+        return true
+      },
+      event => this.#emit(event)
+    )
+    return result
+  }
+  validateUiActions(context: AgentContextItem[] = []) {
+    const items = context.filter(item => item.kind === 'ui-action')
+    if (!items.length) return
+    if (!this.allowsUi || items.length !== 1) {
+      throw new AgentContextError('Expected one UI action in an ordinary chat.')
+    }
+    const item = items[0]
+    const surface = this.#ui.get(item.surfaceId)
+    if (!surface || surface.revision !== item.revision) {
+      throw new AgentSessionStateError('UI surface is missing or stale.')
+    }
+    if (
+      Buffer.byteLength(JSON.stringify(item)) > MAX_UI_ACTION_BYTES ||
+      !this.#ui.hasAction(item.surfaceId, item.sourceComponentId, item.name) ||
+      ('dataModel' in item && !surface.snapshot.sendDataModel)
+    ) {
+      throw new AgentContextError('Invalid UI action.')
+    }
+  }
   state(): AgentSessionState {
     return {
+      uiSurfaces: this.#ui.state(),
       busWaiting: this.#busWaiting,
       busPending: this.#busPending,
       busPaused: this.#busPaused,
@@ -1054,6 +1133,7 @@ export class AgentSession {
       onFailed: () => void
     }
   ): void {
+    this.validateUiActions(display.context)
     const { connection, sessionId } = this.#readyChannel()
     if (this.#initialContext && !this.#initialContext.valid()) {
       throw new AgentSessionStateError(
@@ -1074,6 +1154,8 @@ export class AgentSession {
     this.#journalContext = this.#captureJournalContext(display.text)
     this.#journalContext.references = (display.context ?? []).map(item => {
       switch (item.kind) {
+        case 'ui-action':
+          return `UI action ${item.name} (${item.surfaceId})`
         case 'attachment':
           return `${item.name} (${item.mimeType})`
         case 'file':
@@ -1557,10 +1639,18 @@ export class AgentSession {
       this.#captureJournalEvent(event, id)
     }
     const envelope: AgentChatEnvelope = { id, event }
+    if (event.type === 'ui') {
+      this.#uiBytes += Buffer.byteLength(JSON.stringify(event))
+    }
     this.#buffer.push(envelope)
     const limit = this.#options.bufferLimit ?? MAX_BUFFERED_EVENTS
     if (this.#buffer.length > limit) {
       const dropped = this.#buffer.splice(0, this.#buffer.length - limit)
+      for (const e of dropped) {
+        if (e.event.type === 'ui') {
+          this.#uiBytes -= Buffer.byteLength(JSON.stringify(e.event))
+        }
+      }
       this.#evictedId = dropped.at(-1)?.id ?? this.#evictedId
     }
     for (const listener of this.#listeners) {
@@ -1685,6 +1775,8 @@ export class AgentSession {
     this.busCause = undefined
     this.busChainId = randomUUID()
     // Ids stay monotonic: a client that missed the clear gets this event in the replay.
+    this.#ui.clear()
+    this.#uiBytes = 0
     this.#buffer = []
     this.#emit({ type: 'clear' })
     this.#setStatus('starting')
@@ -1738,6 +1830,7 @@ export class AgentSession {
    */
   close(options: { deleteSession?: boolean } = {}): void {
     if (this.#closing) return
+    this.#ui.clear()
     this.#closing = true
     this.#markClosed()
     if (

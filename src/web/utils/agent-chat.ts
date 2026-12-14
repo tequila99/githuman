@@ -209,6 +209,9 @@ export function applyEnvelope(
     case 'plan':
       // Not shown in the MVP.
       break
+    case 'ui':
+      // Rendered by the chat host in stage 0166.
+      break
     case 'clear':
       // A new agent context starts (ADR 0163). Auto-approve and the inbox stay.
       state.items = []

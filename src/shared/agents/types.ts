@@ -76,6 +76,7 @@ export interface AgentPermissionOption {
  * by `toolCallId` (only fields that changed are present on updates).
  */
 export type AgentChatEvent =
+  | import('../a2ui/types.ts').UiEvent
   | { type: 'bus-message'; message: BusPreview }
   | { type: 'bus-inbox'; pending: number; waiting?: number }
   | { type: 'bus-wake-state'; paused: boolean; stops: BusChainStop[] }
@@ -138,6 +139,7 @@ export type AgentPermissionRequest = Extract<
  * old ones. The stream sends this before it replays events (ADR 0031).
  */
 export interface AgentSessionState {
+  uiSurfaces: import('../a2ui/types.ts').UiSurfaceState[]
   busWaiting?: number
   busPending?: number
   busPaused?: boolean

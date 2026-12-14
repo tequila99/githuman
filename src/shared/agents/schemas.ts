@@ -1,3 +1,4 @@
+import { UiActionContextItem } from '../a2ui/schemas.ts'
 import { Type } from '@sinclair/typebox'
 import {
   CHAT_NAME_MAX_LENGTH,
@@ -76,6 +77,7 @@ export const FileSearchQuery = Type.Object({
 })
 export const ContextItem = Type.Union(
   [
+    UiActionContextItem,
     Type.Object(
       {
         kind: Type.Literal('artifact', {
@@ -344,7 +346,7 @@ export const AgentEventsHeaders = Type.Object({
 
 export const AgentStreamSchema = Type.String({
   description:
-    'Server-sent events: connected, then agent (AgentStreamEnvelope, SSE id = event id; a clear event empties the transcript), state (AgentSessionState), gap ({ sessionId }) and sessions (reread the list).'
+    'Server-sent events: connected, then agent (AgentStreamEnvelope, SSE id = event id; ui carries an agent surface snapshot and delta; a clear event empties the transcript), state (AgentSessionState), gap ({ sessionId }) and sessions (reread the list).'
 })
 
 export const ChainStopBody = Type.Object(

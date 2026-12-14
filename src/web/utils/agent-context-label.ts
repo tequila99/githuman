@@ -3,6 +3,7 @@ import type { AgentContextItem } from '@/api/types'
 type Translate = (key: string, named?: Record<string, unknown>) => string
 
 export function contextLabel(item: AgentContextItem, t: Translate): string {
+  if (item.kind === 'ui-action') return `UI: ${item.name}`
   if (item.kind === 'artifact') {
     return t('agent.context.artifact', { name: item.name })
   }

@@ -268,6 +268,7 @@ function stateOf(
 ): AgentSessionState {
   return {
     sessionId,
+    uiSurfaces: [],
     status: 'ready',
     autoApprove: false,
     config: [MODEL_OPTION],

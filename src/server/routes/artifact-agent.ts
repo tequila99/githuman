@@ -1,3 +1,4 @@
+import { A2UI_AGENT_INSTRUCTIONS } from '../../shared/a2ui/agent-instructions.ts'
 import { isRecord } from '../../shared/utils/guards.ts'
 import {
   BusMessageSchema,
@@ -83,6 +84,15 @@ export async function artifactAgentRoutes(
     string,
     (input: unknown, actor: ArtifactActor) => unknown
   >([
+    [
+      'ui.catalog',
+      checked(ArtifactToolSchemas['ui.catalog'], (_p, a) => {
+        const session = registry.get(a.id)
+        if (!session) throw new ForbiddenError('Session unavailable.')
+        session.assertUi(false)
+        return { instructions: A2UI_AGENT_INSTRUCTIONS }
+      })
+    ],
     [
       'bus.list',
       checked(ArtifactToolSchemas['bus.list'], (_p, a) => bus.list(a.id))
@@ -516,10 +526,26 @@ export async function artifactAgentRoutes(
         request.body
       )
       const operation = operations.get(request.params.operation)
-      if (!operation) {
+      if (!operation && request.params.operation !== 'ui.render') {
         throw new ArtifactInputError('Artifact operation is unavailable.')
       }
-      const result = await operation(request.body, {
+      if (request.params.operation === 'ui.render') {
+        if (!Value.Check(ArtifactToolSchemas['ui.render'], request.body)) {
+          throw new ArtifactInputError('Invalid UI parameters.')
+        }
+        const session = registry.get(sessionId)
+        if (!session) throw new ForbiddenError('Session unavailable.')
+        const result = await session.renderUi(request.body, () => {
+          if (
+            registry.authenticateArtifactKey(request.headers.authorization) !==
+            sessionId
+          ) {
+            throw new ForbiddenError('Session key revoked.')
+          }
+        })
+        return { ...result, busUnread: bus.count(sessionId) }
+      }
+      const result = await operation!(request.body, {
         kind: 'agent',
         id: sessionId
       })

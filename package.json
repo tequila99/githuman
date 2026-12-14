@@ -49,6 +49,7 @@
     "typecheck:a2ui-quasar": "pnpm --filter @tequila99/a2ui-quasar typecheck"
   },
   "dependencies": {
+    "@a2ui/web_core": "0.18.0",
     "@agentclientprotocol/sdk": "^1.5.1",
     "@fastify/cookie": "11.1.3",
     "@fastify/cors": "^10.0.0",
