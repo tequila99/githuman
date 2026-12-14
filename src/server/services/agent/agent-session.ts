@@ -189,12 +189,16 @@ export class AgentSession {
     | ReturnType<typeof createOpencodeValidatorProfile>
     | undefined
   readonly presetId: string
-  readonly name: string
   readonly reviewId: string | null
   readonly kind?: AgentSessionKind
 
+  #name: string
   #turnTaskContext: TurnTaskContext | undefined
   #status: AgentSessionStatus = 'starting'
+  /** Agent process number of this session; a chat clear starts a new one (ADR 0163). */
+  #generation = 0
+  /** Setting changes that wait for the agent; a chat clear must not overlap them. */
+  #configPending = 0
   /** Set when the user (or the server) ends the session: its exit is no failure. */
   #closing = false
   #error: string | null = null
@@ -242,13 +246,27 @@ export class AgentSession {
     this.#autoApprove =
       options.autoApprove === true && !options.permissionPolicy
     this.presetId = options.preset.id
-    this.name = options.name
+    this.#name = options.name
     this.reviewId = options.reviewId ?? null
     this.kind = options.kind
   }
 
   get status(): AgentSessionStatus {
     return this.#status
+  }
+
+  /** What the chat is called in the UI. The registry keeps it unique. */
+  get name(): string {
+    return this.#name
+  }
+
+  setName(name: string): void {
+    this.#name = name
+  }
+
+  /** True when the session closed or a chat clear replaced this agent process. */
+  #stale(generation: number): boolean {
+    return this.#closing || generation !== this.#generation
   }
 
   get canUseTools(): boolean {
@@ -505,12 +523,22 @@ export class AgentSession {
    * `error` event, so the UI can show it on the chat's tab.
    */
   async start(): Promise<void> {
-    if (this.#closing) return
+    await this.#launch(this.#generation, this.#options.launch)
+  }
+
+  async #launch(
+    generation: number,
+    launch: AgentModelLaunch | undefined,
+    restore?: AgentModelLaunch
+  ): Promise<void> {
+    if (this.#stale(generation)) return
     try {
-      await this.#start()
+      await this.#start(generation, launch, restore)
     } catch (error) {
+      // A chat clear or a close made this start obsolete.
+      if (this.#stale(generation)) return
       // An exit during the start already reported itself (`#onExit`).
-      if (this.#error === null && !this.#closing) {
+      if (this.#error === null) {
         const message = this.#redact(errorMessage(error))
         this.#error = message
         this.#emit({ type: 'error', message })
@@ -519,7 +547,11 @@ export class AgentSession {
     }
   }
 
-  async #start(): Promise<void> {
+  async #start(
+    generation: number,
+    launch: AgentModelLaunch | undefined,
+    restore: AgentModelLaunch | undefined
+  ): Promise<void> {
     const { preset, cwd } = this.#options
     const localPi = this.trustedLaunchKind === 'pi'
     if (
@@ -559,6 +591,7 @@ export class AgentSession {
     this.#exited = new Promise(resolve => child.once('exit', resolve))
     child.stderr.setEncoding('utf-8')
     child.stderr.on('data', (chunk: string) => {
+      if (generation !== this.#generation) return
       this.#stderrTail = this.#redact(this.#stderrTail + chunk).slice(
         -STDERR_TAIL_CHARS
       )
@@ -580,7 +613,8 @@ export class AgentSession {
     })
     died.catch(() => {})
     child.once('exit', (code, signal) => {
-      this.#onExit(code, signal)
+      // The exit of a process that a chat clear replaced is expected.
+      if (generation === this.#generation) this.#onExit(code, signal)
     })
 
     const timer = new AbortController()
@@ -594,14 +628,24 @@ export class AgentSession {
     timedOut.catch(() => {})
 
     try {
-      await Promise.race([this.#handshake(child, localPi), died, timedOut])
+      await Promise.race([
+        this.#handshake(child, localPi, generation, launch, restore),
+        died,
+        timedOut
+      ])
     } finally {
       timer.abort()
     }
-    if (!this.#closing) this.#setStatus('ready')
+    if (!this.#stale(generation)) this.#setStatus('ready')
   }
 
-  async #handshake(child: ChildProcess, localPi: boolean): Promise<void> {
+  async #handshake(
+    child: ChildProcess,
+    localPi: boolean,
+    generation: number,
+    launch: AgentModelLaunch | undefined,
+    restore: AgentModelLaunch | undefined
+  ): Promise<void> {
     if (child.stdin === null || child.stdout === null) {
       throw new AgentSessionError('Agent process has no stdio')
     }
@@ -614,22 +658,24 @@ export class AgentSession {
     const connection = acp
       .client({ name: 'githuman' })
       .onRequest(acp.methods.client.session.requestPermission, ctx =>
-        this.#requestPermission(ctx.params)
+        generation === this.#generation
+          ? this.#requestPermission(ctx.params)
+          : Promise.resolve({ outcome: { outcome: 'cancelled' as const } })
       )
       .onNotification(acp.methods.client.session.update, ctx => {
-        this.#onUpdate(ctx.params.update)
+        if (generation === this.#generation) this.#onUpdate(ctx.params.update)
       })
       .connect(stream)
     this.#connection = connection
     void connection.closed.finally(() => {
-      this.#onConnectionClosed()
+      if (generation === this.#generation) this.#onConnectionClosed(generation)
     })
 
     const init = await connection.agent.request(acp.methods.agent.initialize, {
       protocolVersion: acp.PROTOCOL_VERSION,
       clientCapabilities: {}
     })
-    if (this.#closing) return
+    if (this.#stale(generation)) return
     this.#supportsDelete = Boolean(
       init.agentCapabilities?.sessionCapabilities?.delete
     )
@@ -667,8 +713,8 @@ export class AgentSession {
         mcpServers
       }
     )
+    if (this.#stale(generation)) return
     this.#acpSessionId = created.sessionId
-    if (this.#closing) return
     if (localPi) {
       const ack = created['_meta']?.githumanBridge
       if (
@@ -683,10 +729,16 @@ export class AgentSession {
       }
     }
     this.#setConfig(mapConfigOptions(created.configOptions))
-    if (this.#closing) return
-    const { launch } = this.#options
+    if (this.#stale(generation)) return
     if (launch) {
-      await this.#applyLaunch(connection, created.sessionId, launch)
+      await this.#applyLaunch(connection, created.sessionId, launch, generation)
+    } else if (restore) {
+      await this.#restoreSettings(
+        connection,
+        created.sessionId,
+        restore,
+        generation
+      )
     }
   }
 
@@ -703,7 +755,8 @@ export class AgentSession {
   async #applyLaunch(
     connection: acp.ClientConnection,
     sessionId: string,
-    launch: AgentModelLaunch
+    launch: AgentModelLaunch,
+    generation: number
   ): Promise<void> {
     const model = this.#setting(AGENT_MODEL_CATEGORY)
     if (model?.type !== 'select') {
@@ -723,10 +776,11 @@ export class AgentSession {
         connection,
         sessionId,
         model.id,
-        launch.modelId
+        launch.modelId,
+        generation
       )
     }
-    if (this.#closing) return
+    if (this.#stale(generation)) return
     // The list of levels can depend on the model, so it is read again.
     const level = this.#setting(AGENT_LEVEL_CATEGORY)
     if (launch.level === null) {
@@ -760,10 +814,11 @@ export class AgentSession {
         connection,
         sessionId,
         level.id,
-        launch.level
+        launch.level,
+        generation
       )
     }
-    if (this.#closing) return
+    if (this.#stale(generation)) return
     if (
       this.#setting(AGENT_MODEL_CATEGORY)?.currentValue !== launch.modelId ||
       this.#setting(AGENT_LEVEL_CATEGORY)?.currentValue !== launch.level
@@ -779,21 +834,77 @@ export class AgentSession {
     connection: acp.ClientConnection,
     sessionId: string,
     configId: string,
-    value: string
+    value: string,
+    generation: number
   ): Promise<void> {
-    if (this.#closing) return
+    if (this.#stale(generation)) return
     try {
       const response = await connection.agent.request(
         acp.methods.agent.session.setConfigOption,
         { sessionId, configId, value }
       )
+      if (this.#stale(generation)) return
       this.#setConfig(mapConfigOptions(response.configOptions))
     } catch (error) {
+      if (this.#stale(generation)) return
       throw launchError(
         'check_failed',
         `the agent refused the setting "${configId}": ${this.#redact(errorMessage(error))}`,
         { cause: error }
       )
+    }
+  }
+
+  /**
+   * Sets the model and the level that the chat had before a clear. Unlike a
+   * template launch, a value that the agent does not offer is no failure: the
+   * chat stays open and shows why the value did not come back.
+   */
+  async #restoreSettings(
+    connection: acp.ClientConnection,
+    sessionId: string,
+    restore: AgentModelLaunch,
+    generation: number
+  ): Promise<void> {
+    const problems: string[] = []
+    // The model comes first, because the list of levels can depend on it.
+    const wanted: [string, string | null][] = [
+      [AGENT_MODEL_CATEGORY, restore.modelId],
+      [AGENT_LEVEL_CATEGORY, restore.level]
+    ]
+    for (const [category, value] of wanted) {
+      const option = this.#setting(category)
+      if (value === null || option?.currentValue === value) continue
+      if (
+        option?.type !== 'select' ||
+        !option.options?.some(choice => choice.value === value)
+      ) {
+        problems.push(`the agent does not offer "${value}"`)
+        continue
+      }
+      try {
+        const response = await connection.agent.request(
+          acp.methods.agent.session.setConfigOption,
+          { sessionId, configId: option.id, value }
+        )
+        if (this.#stale(generation)) return
+        this.#setConfig(mapConfigOptions(response.configOptions))
+      } catch (error) {
+        if (this.#stale(generation)) return
+        problems.push(this.#redact(errorMessage(error)))
+      }
+    }
+    for (const [category, value] of wanted) {
+      const actual = this.#setting(category)?.currentValue ?? null
+      if (actual !== value) {
+        problems.push(`the agent did not restore "${category}" to "${value}"`)
+      }
+    }
+    if (problems.length > 0) {
+      this.#emit({
+        type: 'error',
+        message: `Could not restore the model and the level after the clear: ${problems.join('; ')}`
+      })
     }
   }
 
@@ -845,6 +956,7 @@ export class AgentSession {
     ) {
       throw new AgentConfigError(`Invalid value for "${option.name}"`)
     }
+    this.#configPending++
     try {
       const response = await connection.agent.request(
         acp.methods.agent.session.setConfigOption,
@@ -860,6 +972,8 @@ export class AgentSession {
       throw new AgentSessionError(this.#redact(errorMessage(error)), {
         cause: error
       })
+    } finally {
+      this.#configPending--
     }
   }
 
@@ -876,7 +990,7 @@ export class AgentSession {
    * The connection often closes before the `exit` event, and only that event
    * has the exit code. Wait a short time for it before closing without a reason.
    */
-  #onConnectionClosed(): void {
+  #onConnectionClosed(generation: number): void {
     const child = this.#child
     if (
       this.#closing ||
@@ -887,11 +1001,13 @@ export class AgentSession {
       this.#markClosed()
       return
     }
-    void this.#closeAfterGrace()
+    void this.#closeAfterGrace(generation)
   }
 
-  async #closeAfterGrace(): Promise<void> {
+  async #closeAfterGrace(generation: number): Promise<void> {
     await delay(EXIT_GRACE_MS, undefined, { ref: false })
+    // A chat clear in the grace time started a new agent that is not closed.
+    if (generation !== this.#generation) return
     if (!this.#isClosed() && this.#error === null) {
       // A bridge can write its failure reason and exit after the grace time.
       this.#error = this.#withStderrTail('Agent closed the connection')
@@ -1479,9 +1595,8 @@ export class AgentSession {
     }
   }
 
-  #stopProcess(): void {
-    this.#connection?.close()
-    const child = this.#child
+  #stopProcess(child = this.#child, connection = this.#connection): void {
+    connection?.close()
     if (!child || child.exitCode !== null || child.signalCode !== null) return
     child.kill()
     const timer = setTimeout(() => {
@@ -1514,6 +1629,100 @@ export class AgentSession {
       timer.abort()
       this.#stopProcess()
     }
+  }
+
+  /**
+   * Clears the chat (ADR 0163): stops the agent process and starts a new one
+   * with a new ACP session in the same session object. The checks and the reset
+   * are synchronous; the returned start never rejects. The id, the name, the
+   * task assignment, auto-approve and the current model and level stay.
+   */
+  restart(): Promise<void> {
+    if (this.kind !== undefined || this.#options.permissionPolicy) {
+      throw new AgentSessionStateError('Only a normal chat can be cleared.')
+    }
+    this.assertWritable()
+    if (this.#status !== 'ready') {
+      throw new AgentSessionStateError(
+        this.#status === 'busy'
+          ? 'The chat cannot be cleared while the agent is answering.'
+          : `The session is ${this.#status}`
+      )
+    }
+    // The handoff snapshot exists only once; a clear must not drop it.
+    if (this.#initialContext) {
+      throw new AgentSessionStateError(
+        'The chat waits for its first handoff prompt and cannot be cleared.'
+      )
+    }
+    if (this.#userPromptPending > 0 || this.#configPending > 0) {
+      throw new AgentSessionStateError(
+        'The chat is processing a request. Try again later.'
+      )
+    }
+    const { launch, restore } = this.#restartLaunch()
+    const child = this.#child
+    const connection = this.#connection
+    const generation = ++this.#generation
+    this.#stopProcess(child, connection)
+    this.#child = undefined
+    this.#connection = undefined
+    this.#acpSessionId = undefined
+    this.#supportsDelete = false
+    this.#embeddedContext = false
+    this.#image = false
+    this.#config = []
+    this.#stderrTail = ''
+    this.#mcpSecrets = []
+    this.#hasArtifactMcp = false
+    this.#turnTaskContext = undefined
+    this.busCause = undefined
+    this.busChainId = randomUUID()
+    // Ids stay monotonic: a client that missed the clear gets this event in the replay.
+    this.#buffer = []
+    this.#emit({ type: 'clear' })
+    this.#setStatus('starting')
+    return this.#relaunch(generation, launch, restore)
+  }
+
+  async #relaunch(
+    generation: number,
+    launch: AgentModelLaunch | undefined,
+    restore: AgentModelLaunch | undefined
+  ): Promise<void> {
+    // Attachments of the old context must not reach the new agent.
+    await rm(this.attachmentDir, { recursive: true, force: true }).catch(
+      () => {}
+    )
+    await this.#launch(generation, launch, restore)
+  }
+
+  /**
+   * The launch of a cleared chat. A template launch stays strict while the
+   * chat still uses its model and level. Other values are restored with best
+   * effort, because a new agent process can list other models.
+   */
+  #restartLaunch(): {
+    launch?: AgentModelLaunch
+    restore?: AgentModelLaunch
+  } {
+    const model = this.#setting(AGENT_MODEL_CATEGORY)?.currentValue
+    if (typeof model !== 'string' || !model) return {}
+    const level = this.#setting(AGENT_LEVEL_CATEGORY)?.currentValue
+    const current: AgentModelLaunch = {
+      presetId: this.presetId,
+      modelId: model,
+      level: typeof level === 'string' && level ? level : null
+    }
+    const initial = this.#options.launch
+    if (
+      initial &&
+      initial.modelId === current.modelId &&
+      initial.level === current.level
+    ) {
+      return { launch: initial }
+    }
+    return { restore: current }
   }
 
   /**

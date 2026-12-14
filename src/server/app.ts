@@ -411,6 +411,14 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
         artifacts.journal.recordTurn(turn, outcome, context),
       onJournalError: error =>
         app.log.error({ err: error }, 'Could not save task journal'),
+      // The new agent context must not use what the old one requested (ADR 0163).
+      onSessionCleared: sessionId => {
+        try {
+          artifacts.lifecycle.authorization.revokeSession(sessionId)
+        } catch (error) {
+          app.log.error({ err: error }, 'Could not revoke artifact grants')
+        }
+      },
       taskIds: sessionId => artifacts.definitions.assignment(sessionId).taskIds,
       taskAssignment: sessionId => artifacts.definitions.assignment(sessionId)
     })

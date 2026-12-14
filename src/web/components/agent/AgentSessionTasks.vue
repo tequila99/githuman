@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useSessionTasks } from '@/composables/use-session-tasks'
+import { useChatTaskName } from '@/composables/use-chat-task-name'
 import { useWorkspaceNavigation } from '@/composables/use-workspace-navigation'
 import { describeSessionTask } from '@/utils/session-task-view'
 import { TOOLTIP_DELAY_MS } from '@/utils/tooltip'
@@ -25,6 +26,7 @@ const {
   save,
   reload
 } = useSessionTasks(props)
+useChatTaskName(props, storeId)
 const view = computed(() =>
   describeSessionTask(taskIds.value, id => labels.value?.get(id))
 )

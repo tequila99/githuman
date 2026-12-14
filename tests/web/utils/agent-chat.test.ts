@@ -2,11 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   applyEnvelope,
+  canClearChat,
   createChatState,
   hasReviewContext,
   parseEnvelope
 } from '@/utils/agent-chat'
 import type { AgentChatEvent } from '@/api/types'
+import type { AgentChatEntry } from '@/utils/agent-chat'
 
 test('parseEnvelope accepts a well-formed payload and rejects everything else', () => {
   const ok = { id: 1, event: { type: 'stop', stopReason: 'end_turn' } }
@@ -255,4 +257,98 @@ test('bus events keep the queue count and untrusted message separate from user p
     message: answered
   })
   assert.equal(chat.busWaiting, 0)
+})
+
+test('a clear event empties the transcript, requests, settings and usage only', () => {
+  const state = createChatState()
+  const events: AgentChatEvent[] = [
+    { type: 'status', status: 'ready' },
+    { type: 'auto-approve', enabled: true },
+    { type: 'bus-inbox', pending: 1, waiting: 1 },
+    { type: 'message', role: 'agent', text: 'hi' },
+    {
+      type: 'permission',
+      requestId: 'r',
+      toolCallId: 't',
+      title: 'Edit',
+      options: [],
+      diffs: []
+    },
+    { type: 'usage', used: 1, size: 2 },
+    { type: 'stop', stopReason: 'end_turn' },
+    {
+      type: 'config',
+      options: [
+        { id: 'fast', name: 'Fast', type: 'boolean', currentValue: true }
+      ]
+    },
+    { type: 'clear' }
+  ]
+  events.forEach((event, index) =>
+    applyEnvelope(state, { id: index + 1, event })
+  )
+  assert.deepEqual(state.items, [])
+  assert.deepEqual(state.permissions, [])
+  assert.deepEqual(state.config, [])
+  assert.equal(state.usage, null)
+  assert.equal(state.lastStopReason, null)
+  assert.equal(state.status, 'starting')
+  assert.equal(state.autoApprove, true)
+  assert.equal(state.busPending, 1)
+  assert.equal(state.busWaiting, 1)
+})
+
+function chatEntry(
+  info: Partial<AgentChatEntry['info']> = {},
+  chat: Partial<AgentChatEntry['chat']> = {},
+  closing = false
+): AgentChatEntry {
+  return {
+    info: {
+      id: 's',
+      presetId: 'p',
+      name: 'Chat',
+      status: 'ready',
+      reviewId: null,
+      autoApprove: false,
+      error: null,
+      ...info
+    },
+    chat: { ...createChatState(), status: 'ready', ...chat },
+    pendingContext: [],
+    error: null,
+    reviewStale: false,
+    closing,
+    seq: 1
+  }
+}
+
+test('only a ready normal chat without open requests or locks can be cleared', () => {
+  assert.equal(canClearChat(chatEntry()), true)
+  assert.equal(canClearChat(chatEntry({ kind: 'validation' })), false)
+  assert.equal(canClearChat(chatEntry({}, { status: 'busy' })), false)
+  assert.equal(canClearChat(chatEntry({}, { status: 'starting' })), false)
+  assert.equal(
+    canClearChat(
+      chatEntry(
+        {},
+        {
+          permissions: [
+            {
+              requestId: 'r',
+              toolCallId: 't',
+              title: 'x',
+              options: [],
+              diffs: []
+            }
+          ]
+        }
+      )
+    ),
+    false
+  )
+  assert.equal(canClearChat(chatEntry({ blockedBySessionId: 'x' })), false)
+  assert.equal(canClearChat(chatEntry({ reserved: true })), false)
+  assert.equal(canClearChat(chatEntry({ hasInitialContext: true })), false)
+  assert.equal(canClearChat(chatEntry({}, {}, true)), false)
 })

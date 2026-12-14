@@ -410,6 +410,16 @@ test('agent routes return whole bodies', async t => {
     broken
   ])
 
+  const renamed = await app.inject({
+    method: 'PATCH',
+    url: `/api/agent/sessions/${ready.id}`,
+    payload: { name: 'Broken' }
+  })
+  assert.equal(renamed.statusCode, 200)
+  // The name of the other session is taken, so it gets a suffix.
+  assert.deepEqual(renamed.json(), { ...ready, name: 'Broken (1)' })
+  ready.name = 'Broken (1)'
+
   const files = await app.inject('/api/agent/files?q=a')
   assert.deepEqual(files.json(), { paths: ['a.txt'] })
 

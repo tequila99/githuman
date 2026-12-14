@@ -11,6 +11,7 @@ import {
   PermissionParams,
   CreateSessionBody,
   AutoApproveBody,
+  RenameSessionBody,
   FileSearchQuery,
   PromptBody,
   PermissionBody,
@@ -208,6 +209,48 @@ export async function agentRoutes(
         throw new NotFoundError('Session not found')
       }
       return session.info()
+    }
+  )
+
+  typedApp.patch(
+    '/api/agent/sessions/:id',
+    {
+      schema: {
+        tags: TAGS,
+        summary: 'Rename a chat session',
+        description:
+          'A name that another session has gets a " (n)" suffix. Service sessions cannot be renamed.',
+        params: SessionParams,
+        body: RenameSessionBody,
+        response: { 200: AgentSessionInfoSchema, ...AGENT_ERROR_RESPONSES }
+      }
+    },
+    async request => {
+      const info = registry.rename(request.params.id, request.body.name)
+      if (!info) {
+        throw new NotFoundError('Session not found')
+      }
+      return info
+    }
+  )
+
+  typedApp.post(
+    '/api/agent/sessions/:id/clear',
+    {
+      schema: {
+        tags: TAGS,
+        summary: 'Clear a chat session',
+        description:
+          'Starts a new agent context in the same chat (ADR 0163). The transcript is emptied with a clear event. 409 when the agent answers, a request waits or the session is a service session.',
+        params: SessionParams,
+        response: { 204: NoContentSchema, ...AGENT_ERROR_RESPONSES }
+      }
+    },
+    async (request, reply) => {
+      if (!registry.clear(request.params.id)) {
+        throw new NotFoundError('Session not found')
+      }
+      return reply.code(204).send(null)
     }
   )
 

@@ -1,5 +1,9 @@
 import { Type } from '@sinclair/typebox'
-import { MAX_ATTACHMENT_BYTES, MAX_FILE_SEARCH_LIMIT } from './constants.ts'
+import {
+  CHAT_NAME_MAX_LENGTH,
+  MAX_ATTACHMENT_BYTES,
+  MAX_FILE_SEARCH_LIMIT
+} from './constants.ts'
 import { DiffSourceNameSchema } from '../diff/schemas.ts'
 import { Nullable } from '../utils/schemas.ts'
 import { templateChoiceFields } from '../agent-templates/schemas.ts'
@@ -23,7 +27,7 @@ export const CreateSessionBody = Type.Object(
     ...templateChoiceFields,
     name: Type.Optional(
       Type.String({
-        maxLength: 60,
+        maxLength: CHAT_NAME_MAX_LENGTH,
         description: 'Chat name. Omitted: the server makes a unique one.'
       })
     ),
@@ -35,6 +39,17 @@ export const CreateSessionBody = Type.Object(
     description:
       'A new chat session. Give a presetId, or a templateId with its templateRevision.'
   }
+)
+export const RenameSessionBody = Type.Object(
+  {
+    name: Type.String({
+      minLength: 1,
+      maxLength: CHAT_NAME_MAX_LENGTH,
+      description:
+        'New chat name. Must not be blank. A taken name gets a " (n)" suffix.'
+    })
+  },
+  { additionalProperties: false, description: 'A new name of a chat.' }
 )
 export const AutoApproveBody = Type.Object(
   {
@@ -329,7 +344,7 @@ export const AgentEventsHeaders = Type.Object({
 
 export const AgentStreamSchema = Type.String({
   description:
-    'Server-sent events: connected, then agent (AgentStreamEnvelope, SSE id = event id), state (AgentSessionState), gap ({ sessionId }) and sessions (reread the list).'
+    'Server-sent events: connected, then agent (AgentStreamEnvelope, SSE id = event id; a clear event empties the transcript), state (AgentSessionState), gap ({ sessionId }) and sessions (reread the list).'
 })
 
 export const ChainStopBody = Type.Object(

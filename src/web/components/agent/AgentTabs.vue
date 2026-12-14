@@ -7,6 +7,8 @@ import { useQuasar } from 'quasar'
 import { useAgentStore } from '@/stores/agent-store'
 import type { AgentChatEntry } from '@/utils/agent-chat'
 import AgentChatStatusDot from './AgentChatStatusDot.vue'
+import AgentRenameChatDialog from './AgentRenameChatDialog.vue'
+import AgentTabMenu from './AgentTabMenu.vue'
 import { useNotifyError } from '@/composables/use-notify-error'
 
 const { t } = useI18n()
@@ -32,6 +34,43 @@ function confirmClose(entry: AgentChatEntry) {
   }).onOk(() => {
     store.closeChat(entry.info.id).catch((err: unknown) => {
       notifyError(t('agent.chats.closeFailed'), err)
+    })
+  })
+}
+
+function rename(entry: AgentChatEntry) {
+  const { id, name } = entry.info
+  $q.dialog({
+    component: AgentRenameChatDialog,
+    componentProps: {
+      name,
+      taken: store.list
+        .filter(other => other.info.id !== id)
+        .map(other => other.info.name)
+    }
+  }).onOk((value: string) => {
+    if (value === name) return
+    store.renameChat(id, value).catch((err: unknown) => {
+      notifyError(t('agent.chats.renameFailed'), err)
+    })
+  })
+}
+
+function confirmClear(entry: AgentChatEntry) {
+  const { id, name } = entry.info
+  $q.dialog({
+    title: t('agent.chats.clearTitle'),
+    message: t('agent.chats.clearMessage', { name }),
+    ok: {
+      label: t('agent.chats.clear'),
+      color: 'negative',
+      flat: true,
+      noCaps: true
+    },
+    cancel: { label: t('common.cancel'), flat: true, noCaps: true }
+  }).onOk(() => {
+    store.clearChat(id).catch((err: unknown) => {
+      notifyError(t('agent.chats.clearFailed'), err)
     })
   })
 }
@@ -79,6 +118,14 @@ function confirmClose(entry: AgentChatEntry) {
           />
           <q-tooltip :delay="TOOLTIP_DELAY_MS">{{ entry.info.name }}</q-tooltip>
         </div>
+        <!-- Service chats (validator, wiki) have no actions of their own. -->
+        <AgentTabMenu
+          v-if="!entry.info.kind"
+          :entry="entry"
+          @rename="rename(entry)"
+          @clear="confirmClear(entry)"
+          @close="confirmClose(entry)"
+        />
       </q-tab>
     </q-tabs>
     <AddButton

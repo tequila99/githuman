@@ -2,7 +2,13 @@ import { useNotesStore } from '@/stores/notes-store'
 import { computed, onScopeDispose, ref } from 'vue'
 import { defineStore, acceptHMRUpdate } from 'pinia'
 import { debounce } from 'quasar'
-import { apiDelete, apiGet, apiPost, ApiRequestError } from '@/api/client'
+import {
+  apiDelete,
+  apiGet,
+  apiPatch,
+  apiPost,
+  ApiRequestError
+} from '@/api/client'
 import {
   MAX_AGENT_SESSIONS,
   type AgentChainStopRequest,
@@ -16,7 +22,8 @@ import {
   type AgentSetConfigRequest,
   type AgentStartChoice,
   type AgentStreamEnvelope,
-  type CreateAgentSessionRequest
+  type CreateAgentSessionRequest,
+  type RenameAgentSessionRequest
 } from '@/api/types'
 import { useServerEvents } from '@/composables/use-server-events'
 import {
@@ -225,7 +232,13 @@ export const useAgentStore = defineStore('agent', () => {
   function route(envelope: AgentStreamEnvelope): void {
     const entry = chats.value[envelope.sessionId]
     if (entry) {
+      const fresh = envelope.id > entry.chat.lastEventId
       applyEnvelope(entry.chat, envelope)
+      // The cleared transcript has no review and no failed request.
+      if (fresh && envelope.event.type === 'clear') {
+        entry.reviewStale = false
+        entry.error = null
+      }
       return
     }
     if (closedIds.has(envelope.sessionId)) return
@@ -415,6 +428,36 @@ export const useAgentStore = defineStore('agent', () => {
     removeChat(id)
   }
 
+  /** Gives the chat a new name; the server adds " (n)" when another chat has it. */
+  async function renameChat(id: string, name: string): Promise<void> {
+    const entry = chats.value[id]
+    if (!entry) return
+    const body: RenameAgentSessionRequest = { name }
+    try {
+      const info = await apiPatch<AgentSessionInfo>(
+        `/api/agent/sessions/${id}`,
+        body
+      )
+      // A chat closed during the request must not come back.
+      if (chats.value[id]) registerChat(info)
+    } catch (err) {
+      entry.error = errorMessage(err)
+      throw err
+    }
+  }
+
+  /** Starts a new agent context in the chat; the stream brings the `clear` event. */
+  async function clearChat(id: string): Promise<void> {
+    const entry = chats.value[id]
+    if (!entry) return
+    try {
+      await apiPost<void>(`/api/agent/sessions/${id}/clear`)
+    } catch (err) {
+      entry.error = errorMessage(err)
+      throw err
+    }
+  }
+
   /** Resolves to false when nothing was sent (no such chat, empty text, agent not ready). */
   async function send(
     text: string,
@@ -581,6 +624,8 @@ export const useAgentStore = defineStore('agent', () => {
     closeNewChatDialog,
     createChat,
     closeChat,
+    renameChat,
+    clearChat,
     selectChat,
     openChat,
     send,

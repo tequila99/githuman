@@ -209,6 +209,15 @@ export function applyEnvelope(
     case 'plan':
       // Not shown in the MVP.
       break
+    case 'clear':
+      // A new agent context starts (ADR 0163). Auto-approve and the inbox stay.
+      state.items = []
+      state.permissions = []
+      state.config = []
+      state.usage = null
+      state.lastStopReason = null
+      state.status = 'starting'
+      break
   }
 }
 
@@ -301,6 +310,20 @@ export interface AgentChatEntry {
   closing: boolean
   /** Registration order; lets a session-list snapshot tell stale from new. */
   seq: number
+}
+
+/** Whether the user can clear the chat now; the server checks the same (ADR 0163). */
+export function canClearChat(entry: AgentChatEntry): boolean {
+  const { info, chat } = entry
+  return (
+    info.kind === undefined &&
+    chat.status === 'ready' &&
+    chat.permissions.length === 0 &&
+    !info.blockedBySessionId &&
+    !info.reserved &&
+    !info.hasInitialContext &&
+    !entry.closing
+  )
 }
 
 /** True when the transcript contains a prompt that carried a review. */
