@@ -867,6 +867,8 @@ export class AgentSession {
     generation: number
   ): Promise<void> {
     const problems: string[] = []
+    // A category that already has a problem gets no second message below.
+    const failed = new Set<string>()
     // The model comes first, because the list of levels can depend on it.
     const wanted: [string, string | null][] = [
       [AGENT_MODEL_CATEGORY, restore.modelId],
@@ -880,6 +882,7 @@ export class AgentSession {
         !option.options?.some(choice => choice.value === value)
       ) {
         problems.push(`the agent does not offer "${value}"`)
+        failed.add(category)
         continue
       }
       try {
@@ -892,9 +895,12 @@ export class AgentSession {
       } catch (error) {
         if (this.#stale(generation)) return
         problems.push(this.#redact(errorMessage(error)))
+        failed.add(category)
       }
     }
     for (const [category, value] of wanted) {
+      // A null value was not sent, so any current value is correct.
+      if (value === null || failed.has(category)) continue
       const actual = this.#setting(category)?.currentValue ?? null
       if (actual !== value) {
         problems.push(`the agent did not restore "${category}" to "${value}"`)

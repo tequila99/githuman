@@ -991,10 +991,12 @@ test('a chat that leaves the list is asked about again when its events come back
   )
 })
 
-test('renameChat sends the name and takes the info that the server returns', async () => {
+test('renameChat sends the name and takes only the name that the server returns', async () => {
   const store = await storeWith(session('s1'), session('s2'))
+  // The response is older than the session list for every field except the name.
   routes['PATCH /api/agent/sessions/s1'] = () =>
-    json(session('s1', { name: 'Chat s2 (1)' }))
+    json(session('s1', { name: 'Chat s2 (1)', taskIds: ['old'] }))
+  const before = store.chats.s1?.info.taskIds
   await store.renameChat('s1', 'Chat s2')
   assert.deepEqual(requests.at(-1), {
     url: '/api/agent/sessions/s1',
@@ -1002,6 +1004,7 @@ test('renameChat sends the name and takes the info that the server returns', asy
     body: { name: 'Chat s2' }
   })
   assert.equal(store.chats.s1?.info.name, 'Chat s2 (1)')
+  assert.deepEqual(store.chats.s1?.info.taskIds, before)
 
   routes['PATCH /api/agent/sessions/s1'] = () =>
     json({ message: 'blank name' }, 400)

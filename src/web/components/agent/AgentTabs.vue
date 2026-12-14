@@ -15,6 +15,8 @@ const { t } = useI18n()
 const notifyError = useNotifyError()
 const $q = useQuasar()
 const store = useAgentStore()
+// Menus of the tabs by chat id; service chats have no menu.
+const menus = new Map<string, InstanceType<typeof AgentTabMenu>>()
 
 function confirmClose(entry: AgentChatEntry) {
   const name = entry.info.name
@@ -74,6 +76,24 @@ function confirmClear(entry: AgentChatEntry) {
     })
   })
 }
+
+function setMenu(id: string, menu: unknown) {
+  if (menu) {
+    menus.set(id, menu as InstanceType<typeof AgentTabMenu>)
+  } else {
+    menus.delete(id)
+  }
+}
+
+/** The context menu key and Shift+F10 open the tab menu from the keyboard. */
+function onTabKeydown(event: KeyboardEvent, id: string) {
+  const menuKey =
+    event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)
+  const menu = menus.get(id)
+  if (!menuKey || !menu) return
+  event.preventDefault()
+  menu.show()
+}
 </script>
 
 <template>
@@ -97,6 +117,7 @@ function confirmClear(entry: AgentChatEntry) {
         :name="entry.info.id"
         :ripple="false"
         class="agent-tab"
+        @keydown="onTabKeydown($event, entry.info.id)"
       >
         <div class="row items-center no-wrap agent-tab__body">
           <AgentChatStatusDot :entry="entry" class="q-mr-xs" />
@@ -121,6 +142,7 @@ function confirmClear(entry: AgentChatEntry) {
         <!-- Service chats (validator, wiki) have no actions of their own. -->
         <AgentTabMenu
           v-if="!entry.info.kind"
+          :ref="menu => setMenu(entry.info.id, menu)"
           :entry="entry"
           @rename="rename(entry)"
           @clear="confirmClear(entry)"

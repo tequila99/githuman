@@ -228,7 +228,25 @@ test('a model that the new process refuses gives an error, but the chat stays op
     )
   assert.equal(errors.length, 1)
   assert.match(errors[0] ?? '', /Could not restore/)
+  // The refused model has one reason only, not a second "did not restore".
+  assert.doesNotMatch(errors[0] ?? '', /did not restore/)
   assert.equal(await ask(session, 'history'), 'history:1')
+})
+
+test('a chat without a level gets no error when the new process shows an empty level', async t => {
+  // The level setting exists but has no value, so the chat has no level.
+  const registry = registryWith(t, {}, [
+    { ...preset, env: { FAKE_LEVELS: '' } }
+  ])
+  const session = registry.create('fake', null)
+  await untilReady(session)
+  assert.equal(session.modelLaunch()?.level, null)
+  registry.clear(session.id)
+  await untilReady(session)
+  assert.ok(
+    session.replay(0).envelopes.every(({ event }) => event.type !== 'error'),
+    'no error after the clear'
+  )
 })
 
 test('clear is refused while the agent answers or the chat is locked', async t => {

@@ -438,8 +438,10 @@ export const useAgentStore = defineStore('agent', () => {
         `/api/agent/sessions/${id}`,
         body
       )
+      // Only the name: a newer session list can already have other fields.
       // A chat closed during the request must not come back.
-      if (chats.value[id]) registerChat(info)
+      const current = chats.value[id]
+      if (current) current.info.name = info.name
     } catch (err) {
       entry.error = errorMessage(err)
       throw err

@@ -1355,7 +1355,6 @@ export default {
       clearMessage:
         '"{name}" starts a new conversation with the same agent, model, reasoning level and task. The transcript and the agent context are removed.',
       clearFailed: 'Could not clear the chat',
-      delete: 'Delete',
       needsAnswer: 'waiting for your answer',
       missing: 'The chat was closed while the item was being added.'
     },
