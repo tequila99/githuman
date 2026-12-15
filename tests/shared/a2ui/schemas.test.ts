@@ -34,6 +34,14 @@ test('generated instructions contain the exact upstream catalog and versions mat
       'utf8'
     )
   )
+  assert.match(
+    A2UI_AGENT_INSTRUCTIONS,
+    /formatDate displays the time as written/
+  )
+  assert.match(
+    A2UI_AGENT_INSTRUCTIONS,
+    /without an offset is interpreted as UTC/
+  )
   assert.ok(A2UI_AGENT_INSTRUCTIONS.endsWith(JSON.stringify(catalog)))
 })
 

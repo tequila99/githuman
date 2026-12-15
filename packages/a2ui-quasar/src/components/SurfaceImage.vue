@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue'
-import { QBtn, QImg } from 'quasar'
+import { computed } from 'vue'
+import { QImg } from 'quasar'
 import type { QImgProps } from 'quasar'
 import { classifyImage } from '../media-policy.ts'
+import { useMediaConsent } from '../composables/use-media-consent.ts'
+import MediaConsent from './MediaConsent.vue'
 const props = defineProps<{
+  compact?: boolean
   flat?: boolean
   dense?: boolean
   url: unknown
   description?: string
+  variant?: string
   fit?: string
   allowExternal?: boolean
   showLabel: string
@@ -25,43 +29,60 @@ const imageFit = computed<QImgProps['fit']>(() => {
       return 'fill'
   }
 })
-const consent = shallowRef(false)
-watch(
+const { shown, blockedDomain, allow } = useMediaConsent(
   () => props.url,
-  () => {
-    consent.value = false
-  },
-  { flush: 'sync' }
-)
-const image = computed(() => classifyImage(props.url))
-const visible = computed(
-  () =>
-    image.value &&
-    (image.value.kind === 'inline' || props.allowExternal || consent.value)
+  classifyImage,
+  () => props.allowExternal
 )
 </script>
 <template>
   <QImg
-    v-if="visible && image"
-    :key="image.url"
-    :src="image.url"
+    v-if="shown"
+    :key="shown.url"
+    :src="shown.url"
     :alt="description ?? ''"
     :fit="imageFit"
     loading="lazy"
     referrerpolicy="no-referrer"
     class="a2ui-image"
+    :data-variant="variant"
+    :ratio="
+      variant === 'header'
+        ? 3
+        : ['icon', 'avatar'].includes(variant ?? '')
+          ? 1
+          : undefined
+    "
   />
-  <div v-else-if="image"
-    >{{ image.domain }}
-    <QBtn
-      :outline="flat ?? false"
-      :dense="dense ?? false"
-      :label="showLabel"
-      @click="consent = true"
-  /></div>
+  <MediaConsent
+    v-else-if="blockedDomain"
+    :compact="compact"
+    :flat="flat"
+    :dense="dense"
+    :domain="blockedDomain"
+    :label="showLabel"
+    @allow="allow"
+  />
 </template>
 <style scoped>
 .a2ui-image {
+  width: var(--a2ui-image-medium);
   max-width: 100%;
+}
+.a2ui-image[data-variant='icon'] {
+  width: var(--a2ui-image-icon);
+}
+.a2ui-image[data-variant='avatar'] {
+  width: var(--a2ui-image-avatar);
+  border-radius: 50%;
+}
+.a2ui-image[data-variant='smallFeature'] {
+  width: var(--a2ui-image-small);
+}
+.a2ui-image[data-variant='largeFeature'] {
+  width: var(--a2ui-image-large);
+}
+.a2ui-image[data-variant='header'] {
+  width: 100%;
 }
 </style>

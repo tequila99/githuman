@@ -18,7 +18,7 @@ import {
   ChoicePickerApi,
   SliderApi,
   DateTimeInputApi,
-  BASIC_FUNCTIONS
+  createBasicCatalogFunctions
 } from '@a2ui/web_core/catalogs/basic/v1'
 import { safeHttpUrl } from './url-policy.ts'
 
@@ -37,9 +37,14 @@ const DOCUMENT_OPTIONS = {
   commonTypesUri: 'common_types.json'
 }
 export function createQuasarCatalog(
-  options: { openUrl?: (url: string) => void } = {}
+  options: {
+    openUrl?: (url: string) => void
+    formatLocale?: string | undefined
+  } = {}
 ) {
-  const functions = BASIC_FUNCTIONS.map(fn =>
+  const functions = createBasicCatalogFunctions({
+    locale: options.formatLocale ?? 'en-US'
+  }).map(fn =>
     fn.name === 'openUrl'
       ? createFunctionImplementation(fn, args => {
           const url = safeHttpUrl(args.url)

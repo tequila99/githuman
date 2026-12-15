@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { onBeforeUnmount, watch } from 'vue'
 import {
   A2uiSurface,
@@ -8,6 +9,9 @@ import {
 } from '@tequila99/a2ui-quasar'
 import { uiUpdatePlan, type UiChatItem } from '@/utils/agent-chat'
 import { isRecord } from '@/utils/guards'
+// Match the density and elevation of the surrounding chat.
+const CHAT_APPEARANCE = { size: 'sm', themed: true, flat: true } as const
+const { locale } = useI18n()
 const props = defineProps<{
   item: UiChatItem
   actionsEnabled: boolean
@@ -19,6 +23,9 @@ const props = defineProps<{
 }>()
 let shown: UiChatItem | undefined
 const controller = createA2uiSurfaceController({
+  ...CHAT_APPEARANCE,
+  locale: locale.value.startsWith('ru') ? 'ru' : 'en',
+  formatLocale: navigator.language,
   onAction: payload =>
     props.onAction(payload, shown?.revision ?? props.item.revision),
   onOpenUrl: url => props.onOpenUrl(url),

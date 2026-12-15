@@ -17,7 +17,10 @@ const tabs = computed(
 </script>
 <template>
   <div v-if="node.type === 'Tabs'">
-    <QTabs :dense="controller.options.dense ?? false" v-model="tab"
+    <QTabs
+      :no-caps="controller.options.size === 'sm'"
+      :dense="controller.dense"
+      v-model="tab"
       ><QTab
         v-for="(item, index) in tabs"
         :key="index"
@@ -28,7 +31,7 @@ const tabs = computed(
     /></QTabs>
     <QTabPanels v-model="tab"
       ><QTabPanel
-        style="padding: var(--a2ui-padding, 16px)"
+        style="padding: var(--a2ui-padding, var(--a2ui-panel-padding))"
         v-for="(item, index) in tabs"
         :key="index"
         :name="index"

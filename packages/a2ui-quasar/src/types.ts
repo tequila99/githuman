@@ -6,6 +6,9 @@ export type {
 export type A2uiActionPayload = ActionPayload & { dataModel?: unknown }
 export interface A2uiHostOptions {
   locale?: 'ru' | 'en'
+  size?: 'sm' | 'md'
+  themed?: boolean
+  formatLocale?: string
   dense?: boolean
   flat?: boolean
   onAction?: (payload: A2uiActionPayload) => void | Promise<void>

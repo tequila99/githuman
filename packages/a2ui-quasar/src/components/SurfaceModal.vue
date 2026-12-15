@@ -8,7 +8,12 @@ import {
 } from 'vue'
 import { QBtn, QCard, QCardActions, QCardSection } from 'quasar'
 import { trapModalFocus } from '../modal.ts'
-defineProps<{ closeLabel: string; flat?: boolean; dense?: boolean }>()
+defineProps<{
+  closeLabel: string
+  flat?: boolean
+  dense?: boolean
+  compact?: boolean
+}>()
 const open = shallowRef(false)
 // QDialog portals escape the surface; keep this modal and its focus scope local.
 const layer = useTemplateRef<HTMLElement>('layer')
@@ -41,6 +46,7 @@ onBeforeUnmount(() => release?.())
     <QCard class="a2ui-modal__card" :flat="flat ?? false" bordered>
       <QCardActions align="right" class="a2ui-modal__actions">
         <QBtn
+          :no-caps="compact ?? false"
           :outline="flat ?? false"
           :dense="dense ?? false"
           :label="closeLabel"
@@ -56,13 +62,15 @@ onBeforeUnmount(() => release?.())
   position: absolute;
   inset: 0;
   z-index: 1;
-  min-height: 120px;
   overflow: auto;
 }
 .a2ui-modal__card {
   min-height: 100%;
-  background: var(--a2ui-background, var(--q-dark-page, white));
+  background: var(--a2ui-background, white);
   border-color: var(--a2ui-border, #888);
+}
+.a2ui-modal__card:where(.q-dark) {
+  background: var(--a2ui-background, var(--q-dark));
 }
 .a2ui-modal__actions,
 .a2ui-modal__content {

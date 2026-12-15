@@ -240,6 +240,19 @@ test('chats keep updating while the panel is closed', async () => {
   assert.equal(store.chats.s1?.chat.items.length, 1)
 })
 
+test('chatsLoaded: false until the list is read and again after a reconnect until it is re-read', async () => {
+  routes['GET /api/agent/presets'] = () => json(presets)
+  routes['GET /api/agent/sessions'] = () => json([session('s1')])
+  const store = useAgentStore()
+  assert.equal(store.chatsLoaded, false)
+  await store.init()
+  assert.equal(store.chatsLoaded, true)
+  agentStream().frame('open')
+  assert.equal(store.chatsLoaded, false)
+  await store.refreshSessions()
+  assert.equal(store.chatsLoaded, true)
+})
+
 test('replays after a reconnect do not duplicate anything', async () => {
   const store = await storeWith(session('s1'))
   const es = agentStream()

@@ -2662,6 +2662,7 @@ export class WikiOperationsService {
       presetId: row.presetId,
       launch: launchOf(row) ?? null,
       sessionId: row.sessionId,
+      requesterSessionId: requesterSessionId(row.requester),
       routeProposal: isRecord(row.routeProposal)
         ? {
             wikiIds: Array.isArray(row.routeProposal.wikiIds)

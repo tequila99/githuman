@@ -715,6 +715,12 @@ export const WikiOperationSchema = Type.Object(
     sessionId: Nullable(
       Type.String({ description: 'Agent session of the librarian.' })
     ),
+    requesterSessionId: Nullable(
+      Type.String({
+        description:
+          'Chat session that started the operation. Null for a UI start.'
+      })
+    ),
     routeProposal: Nullable(
       Type.Object(
         {

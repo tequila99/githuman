@@ -1,6 +1,7 @@
 import { MessageProcessor, STRICT_VALIDATION } from '@a2ui/web_core/processing'
 import { NodeResolver } from '@a2ui/web_core/resolution'
-import { shallowRef } from 'vue'
+import type { ComponentNode } from '@a2ui/web_core/resolution'
+import { reactive, shallowRef } from 'vue'
 import { createQuasarCatalog } from './catalog.ts'
 import { safeHttpUrl } from './url-policy.ts'
 import type { ProcessableMessagePayload, A2uiHostOptions } from './types.ts'
@@ -9,6 +10,7 @@ export function createA2uiSurfaceController(options: A2uiHostOptions = {}) {
   const actionsEnabled = shallowRef(options.actionsEnabled ?? true)
   const actionsDisabledHint = shallowRef(options.actionsDisabledHint ?? '')
   const revision = shallowRef(0)
+  const touched = reactive(new Map<string, Set<string>>())
   let disposed = false
   let userActivation = false
   const resolvers = new Map<string, NodeResolver>()
@@ -21,7 +23,7 @@ export function createA2uiSurfaceController(options: A2uiHostOptions = {}) {
   }
   function makeProcessor(): MessageProcessor {
     const instance = new MessageProcessor(
-      [createQuasarCatalog({ openUrl })],
+      [createQuasarCatalog({ openUrl, formatLocale: options.formatLocale })],
       async action => {
         if (!actionsEnabled.value || disposed) return
         const surface = instance.model.getSurface(action.surfaceId)
@@ -36,6 +38,7 @@ export function createA2uiSurfaceController(options: A2uiHostOptions = {}) {
     )
     instance.model.onError.subscribe(e => options.onError?.(e))
     instance.model.onSurfaceDeleted.subscribe(id => {
+      touched.delete(id)
       resolvers.get(id)?.dispose()
       resolvers.delete(id)
     })
@@ -45,6 +48,7 @@ export function createA2uiSurfaceController(options: A2uiHostOptions = {}) {
   function clearResolvers() {
     for (const resolver of resolvers.values()) resolver.dispose()
     resolvers.clear()
+    touched.clear()
   }
   function applyMessages(messages: ProcessableMessagePayload) {
     if (disposed) return
@@ -76,11 +80,31 @@ export function createA2uiSurfaceController(options: A2uiHostOptions = {}) {
   }
   return {
     options,
+    dense: options.size === 'sm' || Boolean(options.dense),
     actionsEnabled,
     actionsDisabledHint,
     revision,
     get processor() {
       return processor
+    },
+    touch(node: ComponentNode) {
+      const surface = node.context?.dataContext.surface
+      if (
+        !surface ||
+        processor.model.getSurface(surface.id) !== surface ||
+        node.disposed
+      ) {
+        return
+      }
+      if (!touched.has(surface.id)) touched.set(surface.id, new Set())
+      touched.get(surface.id)!.add(node.instanceId)
+    },
+    wasTouched(node: ComponentNode, anyField = false) {
+      const surface = node.context?.dataContext.surface
+      const fields = surface && touched.get(surface.id)
+      return anyField
+        ? Boolean(fields?.size)
+        : Boolean(fields?.has(node.instanceId))
     },
     error,
     applyMessages,

@@ -11,6 +11,7 @@ import { useAppInfoStore } from '@/stores/app-info-store'
 import { useFileExplorerStore } from '@/stores/file-explorer-store'
 import type { WorkspacePane } from '@/utils/workspace-navigation'
 import { aggregateAgentStatus } from '@/utils/agent-chat-status'
+import { useChatsWithSystemRequests } from '@/composables/use-chat-system-requests'
 
 const { t } = useI18n()
 const emit = defineEmits<{ resize: [height: number] }>()
@@ -20,8 +21,15 @@ const gestures = useWorkspaceSwipe()
 const agent = useAgentStore()
 const explorer = useFileExplorerStore()
 const appInfo = useAppInfoStore()
+const waiting = useChatsWithSystemRequests()
 const status = computed(() =>
-  aggregateAgentStatus(agent.list.map(entry => entry.chat))
+  aggregateAgentStatus(
+    agent.list.map(entry => ({
+      permissions: entry.chat.permissions,
+      status: entry.chat.status,
+      hasSystemRequest: waiting.value.has(entry.info.id)
+    }))
+  )
 )
 const tabs = computed(() =>
   workspace.projection.value.panes.map(name => ({

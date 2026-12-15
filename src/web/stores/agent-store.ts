@@ -72,6 +72,8 @@ export const useAgentStore = defineStore('agent', () => {
   /** The server offers agents at all (it answers 404 when bound to a non-loopback host). */
   const enabled = ref(false)
   const initialized = ref(false)
+  /** The list of chats came from the server; false again until a reconnect reads it. */
+  const chatsLoaded = ref(false)
   const chats = ref<Record<string, AgentChatEntry>>({})
   /** Chat ids in creation order — the order of the tabs. */
   const order = ref<string[]>([])
@@ -215,6 +217,7 @@ export const useAgentStore = defineStore('agent', () => {
       return
     }
     const live = new Set(sessions.map(s => s.id))
+    chatsLoaded.value = true
     for (const info of sessions) {
       probed.delete(info.id)
       if (!closedIds.has(info.id)) registerChat(info)
@@ -364,6 +367,7 @@ export const useAgentStore = defineStore('agent', () => {
       if (stream !== es) return
       // A reconnect may bring sessions that the page could not see before.
       probed.clear()
+      chatsLoaded.value = false
       void refreshSessions()
       artifactActionsVersion.value++
     })
@@ -701,6 +705,7 @@ export const useAgentStore = defineStore('agent', () => {
     presets,
     enabled,
     initialized,
+    chatsLoaded,
     chats,
     order,
     list,

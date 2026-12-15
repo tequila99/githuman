@@ -1348,6 +1348,37 @@ export default {
       create: 'Create',
       cancel: 'Cancel'
     },
+    systemRequest: {
+      heading: 'Application request',
+      goToChat: 'Go to chat',
+      resolvedElsewhere: 'Already decided elsewhere, or the request changed.',
+      stale: 'The options changed. Choose again.',
+      failed: 'The answer was not sent.',
+      agent: 'Agent',
+      agentText: 'Text from the agent',
+      newWikiFromAgent: 'New wiki from the agent',
+      pickAgent: 'Choose an agent.',
+      pickWiki: 'Choose at least one wiki.',
+      reject: 'Reject',
+      cancel: 'Cancel',
+      validator: { start: 'Start' },
+      librarian: {
+        info: 'Choose a librarian for the operation.',
+        start: 'Start'
+      },
+      targets: {
+        title: 'The librarian proposed wikis',
+        wikis: 'Wikis',
+        confirm: 'Confirm',
+        openNewWiki: 'Create a new wiki…'
+      },
+      answer: {
+        title: 'Save the answer to wikis',
+        wikis: 'Wikis',
+        save: 'Save'
+      },
+      waitingToast: 'Chat "{name}" waits for your answer'
+    },
     chats: {
       title: 'Chats',
       add: 'New chat',

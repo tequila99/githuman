@@ -32,11 +32,19 @@ const layout = computed(() => ({
       : value('align') === 'end'
         ? 'flex-end'
         : value('align'),
-  gap: 'var(--a2ui-gap, 8px)'
+  gap: 'var(--a2ui-gap, var(--a2ui-default-gap))'
 }))
 </script>
 <template>
-  <div v-if="['Row', 'Column', 'List'].includes(node.type)" :style="layout">
+  <div
+    v-if="['Row', 'Column', 'List'].includes(node.type)"
+    :style="layout"
+    :class="{
+      'a2ui-row': node.type === 'Row',
+      'a2ui-list--horizontal':
+        node.type === 'List' && value('direction') === 'horizontal'
+    }"
+  >
     <SurfaceNode
       v-for="item in children"
       :key="item.id"
@@ -49,7 +57,7 @@ const layout = computed(() => ({
     :flat="controller.options.flat ?? false"
     :bordered="controller.options.flat ?? false"
     v-else-if="node.type === 'Card'"
-    style="padding: var(--a2ui-padding, 8px)"
+    style="padding: var(--a2ui-padding, var(--a2ui-default-padding))"
     ><SurfaceNode
       v-if="child('child')"
       :node="child('child')!"
@@ -57,3 +65,14 @@ const layout = computed(() => ({
       :allowed="allowed"
   /></QCard>
 </template>
+<style scoped>
+.a2ui-row {
+  flex-wrap: wrap;
+}
+.a2ui-list--horizontal {
+  overflow-x: auto;
+}
+.a2ui-list--horizontal > .a2ui-node {
+  flex-shrink: 0;
+}
+</style>

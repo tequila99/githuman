@@ -14,13 +14,18 @@
     <!--
       Shiki/Oniguruma compiles Wasm; wasm-unsafe-eval permits that without
       allowing JavaScript eval. Quasar and highlighting use inline styles;
-      data: images cover pasted attachments; blob: images cover local preview files. Other resources default
-      to this origin. Dev alone permits the localhost HMR WebSocket and blob
-      workers; those permissions are absent from the production build.
+      data: images cover pasted attachments; blob: images cover local preview
+      files; img-src and media-src also admit https: so agent surfaces can
+      display external images and play external audio and video, but only after
+      the user clicks the consent button with the visible domain — the
+      component does not set the source until then.
+      Other resources default to this origin. Dev alone permits the localhost
+      HMR WebSocket and blob workers; those permissions are absent from the
+      production build.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;<% if (ctx.dev) { %> connect-src 'self' ws://localhost:*; worker-src 'self' blob:;<% } %>"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:;<% if (ctx.dev) { %> connect-src 'self' ws://localhost:*; worker-src 'self' blob:;<% } %>"
     />
 
     <link

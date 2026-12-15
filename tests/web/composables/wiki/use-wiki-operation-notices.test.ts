@@ -5,6 +5,7 @@ import { createI18n } from 'vue-i18n'
 import { createPinia } from 'pinia'
 import type { QNotifyCreateOptions } from 'quasar'
 import en from '@/i18n/en-US/index'
+import { useAgentStore } from '@/stores/agent-store'
 import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
 import { useWikiOperationNotices } from '@/composables/wiki/use-wiki-operation-notices'
 import { wikiOperationsApi } from '@/api/wiki-operations'
@@ -39,7 +40,7 @@ function mount() {
   app.use(pinia)
   app.use(createI18n({ legacy: false, locale: 'en', messages: { en } }))
   app.mount({})
-  return { app, store, notices }
+  return { app, store, notices, agent: useAgentStore(pinia) }
 }
 
 test('catch-up load reports a missed completion once and opens the report', async t => {
@@ -165,4 +166,64 @@ test('a waiting step of an own operation is a toast while another dialog is open
   ]
   assert.equal(open.mock.callCount(), 0)
   assert.equal(notices.length, 1)
+})
+
+test('an operation of a shown chat gets a card, a hidden chat gets a go-to toast, a closed chat the old toast', t => {
+  const { app, store, notices, agent } = mount()
+  t.after(() => app.unmount())
+  agent.enabled = true
+  agent.chatsLoaded = true
+  agent.chats = {
+    c1: { info: { id: 'c1', name: 'Chat one' }, chat: {} },
+    c2: { info: { id: 'c2', name: 'Chat two' }, chat: {} }
+  } as never
+  agent.panelOpen = true
+  agent.activeId = 'c2'
+  const openChat = t.mock.method(agent, 'openChat', () => {})
+  store.operations = [
+    operation('hidden', { requesterSessionId: 'c1' }),
+    operation('shown', { requesterSessionId: 'c2' }),
+    operation('closed', { requesterSessionId: 'gone' }),
+    operation('ui')
+  ]
+  store.loaded = true
+  store.operations = store.operations.map(item => ({
+    ...item,
+    state: 'awaiting_choice'
+  }))
+  assert.deepEqual(
+    notices.map(item => item.message),
+    [
+      'Chat "Chat one" waits for your answer',
+      'Choose a librarian to continue',
+      'Choose a librarian to continue'
+    ]
+  )
+  notices[0]?.actions?.[0]?.handler?.()
+  assert.deepEqual(openChat.mock.calls[0]?.arguments, ['c1'])
+  // The result of a chat operation comes into the chat; no toast repeats it.
+  store.operations = store.operations.map(item => ({
+    ...item,
+    state: 'cancelled'
+  }))
+  assert.equal(notices.length, 5)
+})
+
+test('before the chat list loads a chat operation shows no toast', t => {
+  const { app, store, notices, agent } = mount()
+  t.after(() => app.unmount())
+  agent.enabled = true
+  agent.chatsLoaded = false
+  store.operations = [operation('o1', { requesterSessionId: 'c1' })]
+  store.loaded = true
+  store.operations = [
+    operation('o1', { requesterSessionId: 'c1', state: 'awaiting_choice' })
+  ]
+  assert.equal(notices.length, 0)
+  // The list loads and the chat is gone: the operation shows as before.
+  agent.chatsLoaded = true
+  assert.deepEqual(
+    notices.map(item => item.message),
+    ['Choose a librarian to continue']
+  )
 })

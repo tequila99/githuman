@@ -312,6 +312,37 @@ export default {
       confirm: 'Открыть',
       cancel: 'Отмена'
     },
+    systemRequest: {
+      heading: 'Запрос приложения',
+      goToChat: 'Перейти',
+      resolvedElsewhere: 'Уже решено в другом месте или запрос изменился.',
+      stale: 'Варианты изменились. Выберите заново.',
+      failed: 'Не удалось отправить ответ.',
+      agent: 'Агент',
+      agentText: 'Текст от агента',
+      newWikiFromAgent: 'Новая вики от агента',
+      pickAgent: 'Выберите агента.',
+      pickWiki: 'Выберите хотя бы одну вики.',
+      reject: 'Отклонить',
+      cancel: 'Отменить',
+      validator: { start: 'Запустить' },
+      librarian: {
+        info: 'Выберите библиотекаря для операции.',
+        start: 'Запустить'
+      },
+      targets: {
+        title: 'Библиотекарь предложил вики',
+        wikis: 'Вики',
+        confirm: 'Подтвердить',
+        openNewWiki: 'Создать новую вики…'
+      },
+      answer: {
+        title: 'Сохранить ответ в вики',
+        wikis: 'Вики',
+        save: 'Сохранить'
+      },
+      waitingToast: 'Чат «{name}» ждёт вашего ответа'
+    },
     chats: {
       ...enUS.agent.chats,
       missing: 'Чат был закрыт, пока элемент добавлялся.',

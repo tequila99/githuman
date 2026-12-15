@@ -1,73 +1,46 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-
+import { QInput } from 'quasar'
 import type { NodeRendererProps } from '../node-renderer.ts'
-import { QInput, QDate, QTime } from 'quasar'
-import { isDateInRange } from '../date-policy.ts'
+import {
+  dateFieldType,
+  isDateInRange,
+  normalizeDateValue
+} from '../date-policy.ts'
+import { visibleValidationMessages } from '../validation-message.ts'
+
 const props = defineProps<NodeRendererProps>()
 const { value } = props.bindings
-function write(v: unknown) {
-  if (props.node.type === 'DateTimeInput' && typeof v === 'string') {
-    const min = value('min')
-    const max = value('max')
-    if (!isDateInRange(v, min, max)) {
-      props.controller.error('DATE_RANGE', 'Date is outside the allowed range.')
-      return
-    }
-  }
-  props.bindings.write(v)
-}
-function writeDate(date: string | null) {
-  if (date === null) return
-  const old = String(value('value') ?? '')
-  write(
-    value('enableTime') ? date + 'T' + (old.split('T')[1] ?? '00:00') : date
-  )
-}
-function writeTime(time: string | null) {
-  if (time === null) return
-  const old = String(value('value') ?? '')
-  write(
-    value('enableDate')
-      ? (old.split('T')[0] || new Date().toISOString().slice(0, 10)) +
-          'T' +
-          time
-      : time
-  )
-}
-const errors = computed(() =>
-  ((value('validationErrors') as string[]) ?? []).join('\n')
+const type = computed(() =>
+  dateFieldType(value('enableDate'), value('enableTime'))
 )
+const min = computed(() => normalizeDateValue(value('min'), type.value, 'min'))
+const max = computed(() => normalizeDateValue(value('max'), type.value, 'max'))
+const errors = computed(() => visibleValidationMessages(props).join('\n'))
+
+function write(raw: string | number | null) {
+  props.controller.touch(props.node)
+  const next = normalizeDateValue(String(raw ?? ''), type.value)
+  if (!isDateInRange(next, min.value, max.value)) {
+    props.controller.error('DATE_RANGE', 'Date is outside the allowed range.')
+    return
+  }
+  props.bindings.write(next)
+}
 </script>
 <template>
-  <div v-if="node.type === 'DateTimeInput'">
-    <QInput
-      :dense="controller.options.dense ?? false"
-      :model-value="value('value')"
-      :label="value('label')"
-      :error="Boolean(errors)"
-      :error-message="errors"
-      @update:model-value="write"
-    />
-    <QDate
-      :flat="controller.options.flat ?? false"
-      :bordered="controller.options.flat ?? false"
-      v-if="value('enableDate')"
-      :model-value="String(value('value') ?? '').slice(0, 10)"
-      mask="YYYY-MM-DD"
-      @update:model-value="writeDate"
-    />
-    <QTime
-      :flat="controller.options.flat ?? false"
-      :bordered="controller.options.flat ?? false"
-      v-if="value('enableTime')"
-      :model-value="
-        String(value('value') ?? '')
-          .split('T')
-          .at(-1)
-      "
-      mask="HH:mm"
-      @update:model-value="writeTime"
-    />
-  </div>
+  <QInput
+    hide-bottom-space
+    stack-label
+    :dense="controller.dense"
+    :type="type"
+    :model-value="normalizeDateValue(value('value'), type)"
+    :min="min || undefined"
+    :max="max || undefined"
+    :label="value('label')"
+    :error="Boolean(errors)"
+    :error-message="errors"
+    @focusout="controller.touch(node)"
+    @update:model-value="write"
+  />
 </template>

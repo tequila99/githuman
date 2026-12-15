@@ -38,6 +38,11 @@ const renderer = computed(
 <template>
   <div
     v-if="allowed.has(node.id) && !node.isPlaceholder"
+    class="a2ui-node"
+    :class="{
+      'a2ui-node--divider':
+        node.type === 'Divider' && bindings.value('axis') === 'vertical'
+    }"
     :style="{ flexGrow: Number(bindings.value('weight') ?? 0) }"
   >
     <component
@@ -50,3 +55,12 @@ const renderer = computed(
     />
   </div>
 </template>
+<style scoped>
+.a2ui-node {
+  min-width: 0;
+}
+.a2ui-node--divider {
+  display: flex;
+  align-self: stretch;
+}
+</style>

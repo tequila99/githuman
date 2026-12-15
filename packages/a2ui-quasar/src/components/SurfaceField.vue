@@ -1,24 +1,28 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { ResolvedBinding } from '@a2ui/web_core/resolution'
 import type { NodeRendererProps } from '../node-renderer.ts'
+import { visibleValidationMessages } from '../validation-message.ts'
 import { QInput, QCheckbox, QOptionGroup, QSlider } from 'quasar'
 const props = defineProps<NodeRendererProps>()
 const { value } = props.bindings
-const { write } = props.bindings
+const errorId = useId()
+function write(next: unknown) {
+  props.controller.touch(props.node)
+  props.bindings.write(next)
+}
 const choiceOptions = computed(() =>
   (value('options') ?? []).map((o: any) => ({
     label: o.label instanceof ResolvedBinding ? o.label.value : o.label,
     value: o.value
   }))
 )
-const errors = computed(() =>
-  ((value('validationErrors') as string[]) ?? []).join('\n')
-)
+const errors = computed(() => visibleValidationMessages(props).join('\n'))
 </script>
 <template>
   <QInput
-    :dense="controller.options.dense ?? false"
+    hide-bottom-space
+    :dense="controller.dense"
     v-if="node.type === 'TextField'"
     :model-value="value('value')"
     :label="value('label')"
@@ -32,12 +36,14 @@ const errors = computed(() =>
             ? 'number'
             : 'text'
     "
+    @focusout="controller.touch(node)"
     :error="Boolean(errors)"
     :error-message="errors"
     @update:model-value="write(String($event ?? ''))"
   />
   <QCheckbox
-    :dense="controller.options.dense ?? false"
+    :aria-describedby="errors ? errorId : undefined"
+    :dense="controller.dense"
     v-else-if="node.type === 'CheckBox'"
     :model-value="value('value')"
     :label="value('label')"
@@ -46,7 +52,8 @@ const errors = computed(() =>
   <div v-else-if="node.type === 'ChoicePicker'">
     <div>{{ value('label') }}</div>
     <QOptionGroup
-      :dense="controller.options.dense ?? false"
+      :aria-describedby="errors ? errorId : undefined"
+      :dense="controller.dense"
       :model-value="
         value('variant') === 'multipleSelection'
           ? value('value')
@@ -56,10 +63,10 @@ const errors = computed(() =>
       :type="value('variant') === 'multipleSelection' ? 'checkbox' : 'radio'"
       @update:model-value="write(Array.isArray($event) ? $event : [$event])"
     />
-    <div v-if="errors" role="alert">{{ errors }}</div>
   </div>
   <QSlider
-    :dense="controller.options.dense ?? false"
+    :aria-describedby="errors ? errorId : undefined"
+    :dense="controller.dense"
     v-else-if="node.type === 'Slider'"
     :model-value="value('value')"
     :min="value('min') ?? 0"
@@ -71,7 +78,9 @@ const errors = computed(() =>
     @update:model-value="write"
   />
   <div
-    v-if="errors && ['CheckBox', 'Slider'].includes(node.type)"
+    v-if="errors && node.type !== 'TextField'"
+    :id="errorId"
+    class="a2ui-error"
     role="alert"
     >{{ errors }}</div
   >

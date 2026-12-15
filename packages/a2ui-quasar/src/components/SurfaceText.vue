@@ -20,10 +20,42 @@ function link(event: MouseEvent | KeyboardEvent) {
 <template>
   <div
     v-if="node.type === 'Text'"
-    :class="value('variant') === 'caption' ? 'text-caption' : 'text-body1'"
+    class="a2ui-text"
+    :class="{ 'a2ui-text--caption': value('variant') === 'caption' }"
     @click="link"
     @keydown.enter="link"
     @keydown.space.prevent="link"
     v-html="html"
   />
 </template>
+<style scoped>
+.a2ui-text {
+  font-size: var(--a2ui-body-size);
+  line-height: var(--a2ui-body-line);
+  letter-spacing: 0.03125em;
+  overflow-wrap: anywhere;
+}
+.a2ui-text--caption {
+  font-size: var(--a2ui-caption-size);
+  line-height: var(--a2ui-caption-line);
+  letter-spacing: 0.03333em;
+}
+.a2ui-text :deep(:first-child) {
+  margin-block-start: 0;
+}
+.a2ui-text :deep(:last-child) {
+  margin-block-end: 0;
+}
+.a2ui-text :deep(a[data-a2ui-href]) {
+  color: var(--q-primary);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.a2ui-text :deep(a[data-a2ui-href]:hover) {
+  text-decoration-thickness: 2px;
+}
+.a2ui-text :deep(a[data-a2ui-href]:focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+</style>
