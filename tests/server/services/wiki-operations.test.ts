@@ -770,6 +770,20 @@ test('a crash after the bus send does not duplicate the message', async t => {
   assert.equal(state.sends, 0)
 })
 
+test('the view names the requester chat and hides the device', async t => {
+  const harness = await queryHarness(t)
+  const chat = harness.registry.create({} as never, {} as never)
+  const fromChat = await runningQuery(harness, 'q-chat', {
+    sessionId: chat.id,
+    deviceId: 'device'
+  })
+  const fromUi = await runningQuery(harness, 'q-ui')
+  const view = await harness.service.get(fromChat.id)
+  assert.equal(view.requesterSessionId, chat.id)
+  assert.equal(JSON.stringify(view).includes('device'), false)
+  assert.equal((await harness.service.get(fromUi.id)).requesterSessionId, null)
+})
+
 test('a restart interrupts a running query and tells the requester once', async t => {
   const { bus, messages } = fakeBus()
   const harness = await queryHarness(t, bus)

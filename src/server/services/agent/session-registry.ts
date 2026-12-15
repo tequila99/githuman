@@ -232,7 +232,8 @@ export function createSessionRegistry(options: {
             new URL(`../../../cli/index.${extension}`, import.meta.url)
           ),
           'mcp',
-          '--stdio'
+          '--stdio',
+          ...(sessions.get(id)?.allowsUi ? ['--enable-ui'] : [])
         ],
         env: [
           { name: ARTIFACT_AGENT_URL_ENV, value: url },

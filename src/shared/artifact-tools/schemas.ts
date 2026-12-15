@@ -1,3 +1,4 @@
+import { UiRenderBody, UiCatalogBody } from '../a2ui/schemas.ts'
 import {
   BusAskSchema,
   BusReplySchema,
@@ -64,6 +65,8 @@ import {
 
 // Keep HTTP and MCP input contracts identical, including rejection of actor overrides.
 export const ArtifactToolSchemas = {
+  'ui.render': UiRenderBody,
+  'ui.catalog': UiCatalogBody,
   'bus.list': BusEmptySchema,
   'bus.send': BusSendSchema,
   'bus.ask': BusAskSchema,

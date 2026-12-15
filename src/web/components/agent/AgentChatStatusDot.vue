@@ -4,12 +4,16 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AgentChatEntry } from '@/utils/agent-chat'
 import { agentChatStatus } from '@/utils/agent-chat-status'
+import { useChatsWithSystemRequests } from '@/composables/use-chat-system-requests'
 
 const props = defineProps<{ entry: AgentChatEntry }>()
+const waiting = useChatsWithSystemRequests()
 const { t } = useI18n()
 
 /** What the chat wants from the user, most pressing first. */
-const state = computed(() => agentChatStatus(props.entry.chat))
+const state = computed(() =>
+  agentChatStatus(props.entry.chat, waiting.value.has(props.entry.info.id))
+)
 
 const label = computed(() =>
   state.value === 'attention'

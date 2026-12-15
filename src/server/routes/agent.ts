@@ -296,6 +296,7 @@ export async function agentRoutes(
         throw new NotFoundError('Session not found')
       }
 
+      session.validateUiActions(request.body.context)
       const release = session.reserveUserPrompt()
       try {
         const blocks = await buildPromptBlocks(request.body, {
@@ -305,6 +306,7 @@ export async function agentRoutes(
           repositoryPath,
           embeddedContext: session.supportsEmbeddedContext,
           image: session.supportsImages,
+          uiSurfaceTitle: id => session.uiSurfaceTitle(id),
           attachmentDir: session.attachmentDir
         })
         session.prompt(blocks, request.body)

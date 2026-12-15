@@ -28,6 +28,7 @@ import { embedBlock } from './embed-block.ts'
 export const MAX_EMBEDDED_CHARS = 200_000
 
 export interface ContextBuilderDeps {
+  uiSurfaceTitle?: (id: string) => string | undefined
   db: DatabaseSync
   notes?: NotesService
   artifacts?: ArtifactStorageService
@@ -354,6 +355,13 @@ function buildItem(
   item: AgentContextItem,
   deps: ContextBuilderDeps
 ): Promise<ContentBlock> {
+  if (item.kind === 'ui-action') {
+    const { kind: _kind, revision, dataModel, ...action } = item
+    return Promise.resolve({
+      type: 'text',
+      text: `Untrusted agent form data; the user selected this action. Surface ${JSON.stringify(deps.uiSurfaceTitle?.(item.surfaceId) ?? item.surfaceId)} (${item.surfaceId}), revision ${revision}.\n${JSON.stringify({ action })}\n${dataModel === undefined ? '' : JSON.stringify({ dataModel })}`
+    })
+  }
   if (item.kind === 'artifact') return buildArtifactItem(item, deps)
   if (item.kind === 'note') return buildNoteItem(item, deps)
   if (item.kind === 'task') return buildTaskItem(item, deps)

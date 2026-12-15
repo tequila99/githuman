@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { aggregateAgentStatus } from '@/utils/agent-chat-status'
+import {
+  aggregateAgentStatus,
+  agentChatStatus
+} from '@/utils/agent-chat-status'
 
 test('any pending permission takes precedence over working chats', () => {
   assert.equal(
@@ -33,4 +36,16 @@ test('any pending permission takes precedence over working chats', () => {
     null
   )
   assert.equal(aggregateAgentStatus([]), null)
+})
+
+test('a system request makes a ready or busy chat wait for the user', () => {
+  assert.equal(agentChatStatus({ permissions: [], status: 'ready' }), 'idle')
+  assert.equal(
+    agentChatStatus({ permissions: [], status: 'ready' }, true),
+    'attention'
+  )
+  assert.equal(
+    agentChatStatus({ permissions: [], status: 'busy' }, true),
+    'attention'
+  )
 })

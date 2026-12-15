@@ -104,6 +104,32 @@ export default defineConfig({
 
   overrides: [
     {
+      files: ['packages/a2ui-quasar/src/**'],
+      rules: {
+        'no-restricted-imports': [
+          'error',
+          {
+            paths: ['@a2ui/web_core', '@a2ui/web_core/v1_0'],
+            patterns: [
+              {
+                group: ['@/*', 'src/*', '@a2ui/web_core/universal*'],
+                message: 'Keep the renderer independent of application and Lit.'
+              },
+              {
+                group: ['@a2ui/web_core/catalogs/basic/v1'],
+                importNames: [
+                  'basicCatalog',
+                  'markdown',
+                  'injectBasicCatalogStyles'
+                ],
+                message: 'Import only headless catalog APIs and functions.'
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       // The web bundle must not get TypeBox (#55). Web and shared code import
       // schemas only as types; only `schemas.ts` files may load TypeBox.
       files: ['src/web/**', 'src/shared/**'],
@@ -138,7 +164,11 @@ export default defineConfig({
       // awaits internally via the test runner — not awaiting/void-ing it at
       // the call site is the standard, correct usage, not a bug. Casts on
       // `unknown`-typed Fastify/DB return values are also normal in tests.
-      files: ['tests/**/*.test.ts', 'tests/e2e/**'],
+      files: [
+        'tests/**/*.test.ts',
+        'tests/e2e/**',
+        'packages/**/tests/**/*.test.ts'
+      ],
       rules: {
         'typescript/no-floating-promises': 'off',
         'typescript/unbound-method': 'off',

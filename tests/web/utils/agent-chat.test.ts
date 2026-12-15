@@ -352,3 +352,89 @@ test('only a ready normal chat without open requests or locks can be cleared', (
   assert.equal(canClearChat(chatEntry({ hasInitialContext: true })), false)
   assert.equal(canClearChat(chatEntry({}, {}, true)), false)
 })
+
+test('UI revisions keep their transcript position and deletion drops all form data', () => {
+  const state = createChatState()
+  const snapshot = {
+    catalogId: 'basic',
+    sendDataModel: false,
+    components: [],
+    dataModel: {}
+  }
+  applyEnvelope(state, {
+    id: 1,
+    event: { type: 'ui', surfaceId: 'f', revision: 1, snapshot }
+  })
+  applyEnvelope(state, {
+    id: 2,
+    event: { type: 'message', role: 'agent', text: 'after' }
+  })
+  applyEnvelope(state, {
+    id: 3,
+    event: { type: 'ui', surfaceId: 'f', revision: 2, snapshot }
+  })
+  assert.equal(state.items[0]?.kind, 'ui')
+  const current = state.items[0]
+  applyEnvelope(state, {
+    id: 4,
+    event: { type: 'ui', surfaceId: 'f', revision: 1, snapshot }
+  })
+  assert.equal(state.items[0], current)
+  applyEnvelope(state, {
+    id: 5,
+    event: { type: 'ui', surfaceId: 'f', revision: 3, deleted: true }
+  })
+  assert.deepEqual(state.items[0], {
+    kind: 'ui',
+    id: 'ui:f',
+    surfaceId: 'f',
+    revision: 3,
+    deleted: true
+  })
+  applyEnvelope(state, { id: 6, event: { type: 'clear' } })
+  assert.equal(state.items.length, 0)
+})
+
+test('UI update planning resets on create, missing revision and deleted forms', async () => {
+  const { uiUpdatePlan, reconcileUiSurfaces } =
+    await import('@/utils/agent-chat')
+  const snapshot = {
+    catalogId: 'basic',
+    sendDataModel: false,
+    components: [],
+    dataModel: {}
+  }
+  const first = {
+    kind: 'ui' as const,
+    id: 'ui:f',
+    surfaceId: 'f',
+    revision: 1,
+    snapshot
+  }
+  const next = {
+    ...first,
+    revision: 2,
+    messages: [{ updateDataModel: { surfaceId: 'f', path: '/x', value: 1 } }]
+  }
+  assert.equal(uiUpdatePlan(first, next), 'delta')
+  assert.equal(uiUpdatePlan(first, { ...next, revision: 3 }), 'snapshot')
+  assert.equal(uiUpdatePlan(undefined, next), 'snapshot')
+  assert.equal(uiUpdatePlan({ ...first, deleted: true }, next), 'snapshot')
+  assert.equal(
+    uiUpdatePlan(first, { ...next, messages: [{ createSurface: {} }] }),
+    'snapshot'
+  )
+  assert.equal(uiUpdatePlan(first, first), 'ignore')
+  const state = createChatState()
+  state.items.push(first)
+  reconcileUiSurfaces(state, [{ surfaceId: 'f', revision: 1, snapshot }])
+  assert.equal(state.items[0], first)
+  reconcileUiSurfaces(state, [])
+  assert.equal(state.items.length, 0)
+  reconcileUiSurfaces(state, [{ surfaceId: 'f', revision: 2, snapshot }])
+  assert.equal(state.items[0]?.kind, 'ui')
+  const newer = state.items[0]
+  reconcileUiSurfaces(state, [{ surfaceId: 'f', revision: 1, snapshot }])
+  assert.equal(state.items[0], newer)
+  assert.equal('type' in newer, false)
+})

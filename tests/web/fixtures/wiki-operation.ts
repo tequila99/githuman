@@ -18,6 +18,7 @@ export function operation(
     presetId: null,
     launch: null,
     sessionId: null,
+    requesterSessionId: null,
     routeProposal: null,
     targets: [],
     report: null,

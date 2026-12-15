@@ -2,7 +2,13 @@ import { watch } from 'vue'
 import { Notify, type QNotifyCreateOptions } from 'quasar'
 import { useI18n } from 'vue-i18n'
 import type { WikiOperation } from '@/api/types'
+import { useAgentStore } from '@/stores/agent-store'
 import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
+import {
+  useChatRequestToast,
+  type Notifier
+} from '@/composables/use-chat-request-toast'
+import { requestPlacement } from '@/utils/request-placement'
 import {
   isTerminalOperationState,
   needsDecision
@@ -10,8 +16,6 @@ import {
 
 // Give people time to follow the report action.
 const NOTICE_TIMEOUT_MS = 10000
-
-type Notifier = (options: QNotifyCreateOptions) => unknown
 
 // Translation group of the terminal toasts of each operation kind.
 const NOTICE_GROUPS: Record<WikiOperation['kind'], string> = {
@@ -76,8 +80,10 @@ export function useWikiStartNotice(notify: Notifier = Notify.create) {
  */
 export function useWikiOperationNotices(notify: Notifier = Notify.create) {
   const store = useWikiOperationsStore()
+  const agent = useAgentStore()
   const { t } = useI18n()
   const toast = useWikiOperationToast(notify)
+  const waitingInChat = useChatRequestToast(notify)
   const previous = new Map<string, string>()
   const shown = new Set<string>()
   let initialized = false
@@ -128,24 +134,43 @@ export function useWikiOperationNotices(notify: Notifier = Notify.create) {
   }
 
   return watch(
-    () => [store.loaded, store.operations] as const,
+    () =>
+      [
+        store.loaded,
+        store.operations,
+        agent.chatsLoaded,
+        agent.enabled
+      ] as const,
     ([loaded, operations]) => {
       if (!loaded) return
       for (const operation of operations) {
         const before = previous.get(operation.id)
         const step = waitingStep(operation)
         const key = `${operation.id}:${step ?? operation.state}`
+        // A chat that started the operation shows its steps and its result.
+        const placement = requestPlacement(
+          agent,
+          operation.requesterSessionId,
+          'global'
+        )
+        // The list of chats is not loaded: keep the change for the next run.
+        if (initialized && placement === 'hold') continue
         previous.set(operation.id, key)
         if (!initialized || before === key || shown.has(key)) continue
         if (step) {
           shown.add(key)
-          waiting(operation, step)
+          if (placement === 'global') {
+            waiting(operation, step)
+          } else if (placement === 'chat' && operation.requesterSessionId) {
+            waitingInChat(operation.requesterSessionId)
+          }
         } else if (
           isTerminalOperationState(operation.state) &&
           before !== undefined
         ) {
           shown.add(key)
-          finished(operation)
+          // The outbox puts the result into the chat (ADR 0157).
+          if (placement === 'global') finished(operation)
         }
       }
       initialized = true

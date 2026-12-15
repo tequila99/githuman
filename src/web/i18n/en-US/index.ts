@@ -1131,6 +1131,24 @@ export default {
       'This output was truncated before display. Missing data cannot be expanded.'
   },
   agent: {
+    ui: {
+      chatClosed: 'The chat is closed or closing.',
+      conflict: 'The chat is busy or unavailable. Wait until it is ready.',
+      busy: 'The agent is responding. Wait for the turn to finish.',
+      handoff: 'This chat was handed off to another agent.',
+      reserved: 'This chat is reserved for a handoff.',
+      sending: 'Sending. Wait for confirmation.',
+      heading: 'Interface from agent',
+      closed: 'Interface closed by agent',
+      action: 'Action: {name}',
+      unavailable: 'Actions require an idle open chat without a handoff lock.',
+      stale:
+        'The form is stale or deleted. Check its current version before sending.',
+      chip: 'Interface action: {id}',
+      openUrl: 'Open this address in a new tab?',
+      confirm: 'Open',
+      cancel: 'Cancel'
+    },
     bus: {
       waitingAsk: 'Waiting for ask reply',
       askState: {
@@ -1329,6 +1347,37 @@ export default {
       context: 'Will be attached to the first message',
       create: 'Create',
       cancel: 'Cancel'
+    },
+    systemRequest: {
+      heading: 'Application request',
+      goToChat: 'Go to chat',
+      resolvedElsewhere: 'Already decided elsewhere, or the request changed.',
+      stale: 'The options changed. Choose again.',
+      failed: 'The answer was not sent.',
+      agent: 'Agent',
+      agentText: 'Text from the agent',
+      newWikiFromAgent: 'New wiki from the agent',
+      pickAgent: 'Choose an agent.',
+      pickWiki: 'Choose at least one wiki.',
+      reject: 'Reject',
+      cancel: 'Cancel',
+      validator: { start: 'Start' },
+      librarian: {
+        info: 'Choose a librarian for the operation.',
+        start: 'Start'
+      },
+      targets: {
+        title: 'The librarian proposed wikis',
+        wikis: 'Wikis',
+        confirm: 'Confirm',
+        openNewWiki: 'Create a new wiki…'
+      },
+      answer: {
+        title: 'Save the answer to wikis',
+        wikis: 'Wikis',
+        save: 'Save'
+      },
+      waitingToast: 'Chat "{name}" waits for your answer'
     },
     chats: {
       title: 'Chats',

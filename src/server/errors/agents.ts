@@ -17,6 +17,18 @@ export const AgentSessionStateError = createError<
 )
 export type AgentSessionStateError = InstanceType<typeof AgentSessionStateError>
 
+// A separate code lets the client tell a stale form from a busy chat.
+export const AgentUiStaleError = createError<
+  [message?: string, options?: ErrorOptions]
+>(
+  'GHT_AGENT_UI_STALE',
+  '%s',
+  409,
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- same Base.prototype contract as AgentSessionStateError
+  AgentSessionError as unknown as ErrorConstructor
+)
+export type AgentUiStaleError = InstanceType<typeof AgentUiStaleError>
+
 export const AgentConfigError = createError<
   [message?: string, options?: ErrorOptions]
 >(

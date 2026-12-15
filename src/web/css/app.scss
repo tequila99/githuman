@@ -529,3 +529,42 @@ body.body--dark {
   --app-graph-halo: rgba(18, 18, 18, 0.85);
   --app-graph-dim: #303842;
 }
+
+.agent-ui-surface,
+.agent-system-request {
+  --a2ui-background: var(--diff-header-bg);
+  --a2ui-color: #202734;
+  --a2ui-raised: color-mix(
+    in srgb,
+    var(--a2ui-color) 6%,
+    var(--a2ui-background)
+  );
+  --a2ui-muted: #526174;
+  --a2ui-border: var(--app-divider);
+  --a2ui-error: #a32135;
+  --a2ui-link: #15569a;
+}
+.agent-ui-surface {
+  border: 1px solid var(--app-divider);
+  border-radius: 8px;
+  background: var(--diff-header-bg);
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+}
+body.body--dark .agent-ui-surface,
+body.body--dark .agent-system-request {
+  --a2ui-color: #e6edf6;
+  --a2ui-muted: #b7c3d4;
+  --a2ui-error: #ff98a6;
+  --a2ui-link: #8bc6ff;
+}
+.agent-ui-surface__header {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--app-divider);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.agent-ui-surface__url {
+  overflow-wrap: anywhere;
+}

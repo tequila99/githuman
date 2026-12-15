@@ -233,3 +233,39 @@ test('MCP initialize instructions and tool descriptions explain task activation 
     await import('../../../src/shared/tasks/schemas.ts')
   assert.equal(TaskCreateBody.description, 'Create a task.')
 })
+
+test('UI tools require the explicit enable-ui flag for listing and calls', async t => {
+  for (const enabled of [false, true]) {
+    const client = new Client({ name: 'ui-probe', version: '1.0.0' })
+    t.after(() => client.close())
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [ENTRY, 'mcp', '--stdio', ...(enabled ? ['--enable-ui'] : [])],
+        env: {
+          GITHUMAN_AGENT_URL: 'http://127.0.0.1:1/',
+          GITHUMAN_AGENT_KEY: 'b'.repeat(64)
+        },
+        stderr: 'pipe'
+      })
+    )
+    const list = await client.listTools()
+    assert.equal(
+      list.tools.some(tool => tool.name === 'ui_render'),
+      enabled
+    )
+    assert.equal(
+      list.tools.some(tool => tool.name === 'ui_catalog'),
+      enabled
+    )
+    if (!enabled) {
+      const result = await client.callTool({
+        name: 'ui_catalog',
+        arguments: {}
+      })
+      assert.equal(result.isError, true)
+      assert.match(JSON.stringify(result), /Unknown artifact tool/)
+    }
+    await client.close()
+  }
+})
