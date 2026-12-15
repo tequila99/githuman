@@ -1306,3 +1306,49 @@ test('the client stream carries no frame of a librarian session, a chat still ge
     [chat]
   )
 })
+
+test('PATCH renames a chat; a blank, long or unknown name is refused', async t => {
+  const { app, createSession } = await setup(t)
+  const id = await createSession('fake', 'First')
+  const patch = (target: string, payload: { name: string }) =>
+    app.inject({
+      method: 'PATCH',
+      url: `/api/agent/sessions/${target}`,
+      payload
+    })
+
+  const renamed = await patch(id, { name: '  Second  ' })
+  assert.equal(renamed.statusCode, 200)
+  assert.equal(renamed.json<AgentSessionInfo>().name, 'Second')
+  assert.equal((await patch(id, { name: '   ' })).statusCode, 400)
+  assert.equal((await patch(id, { name: '' })).statusCode, 400)
+  assert.equal((await patch(id, { name: 'x'.repeat(61) })).statusCode, 400)
+  assert.equal((await patch('missing', { name: 'X' })).statusCode, 404)
+})
+
+test('POST clear starts a new agent context; a busy or unknown chat is refused', async t => {
+  const { app, post, createSession, sessionInfo } = await setup(t)
+  const id = await createSession()
+  const clear = (target: string) =>
+    app.inject({ method: 'POST', url: `/api/agent/sessions/${target}/clear` })
+
+  assert.equal((await clear('missing')).statusCode, 404)
+  const res = await post(`/api/agent/sessions/${id}/prompt`, { text: 'slow' })
+  assert.equal(res.status, 202)
+  const busy = await clear(id)
+  assert.equal(busy.statusCode, 409)
+  assert.equal(busy.json<{ code: string }>().code, 'GHT_AGENT_STATE')
+  await post(`/api/agent/sessions/${id}/cancel`)
+  const deadline = Date.now() + 10_000
+  while ((await sessionInfo(id)).status !== 'ready') {
+    assert.ok(Date.now() < deadline, 'the turn did not end')
+    await sleep(20)
+  }
+
+  const cleared = await clear(id)
+  assert.equal(cleared.statusCode, 204)
+  while ((await sessionInfo(id)).status !== 'ready') {
+    assert.ok(Date.now() < deadline, 'the cleared chat did not start')
+    await sleep(20)
+  }
+})

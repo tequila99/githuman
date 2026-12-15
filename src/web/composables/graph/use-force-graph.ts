@@ -3,6 +3,8 @@ import ForceGraph, { type LinkObject } from 'force-graph'
 import {
   GRAPH_ALPHA_DECAY,
   GRAPH_ALPHA_MIN,
+  GRAPH_CAPTION_FONT,
+  GRAPH_CAPTION_FONT_SAMPLE,
   GRAPH_FIT_MS,
   GRAPH_FIT_PADDING_PX,
   GRAPH_UPDATE_ALPHA_DECAY
@@ -194,6 +196,19 @@ export function useForceGraph(
           graph.zoom(restore.k).centerAt(restore.x, restore.y)
         }
       })
+    // The first frames measure caption widths with the fallback font.
+    // Remeasure after the real faces load, or the captions stay off center.
+    if (typeof document !== 'undefined' && document.fonts) {
+      void document.fonts
+        .load(GRAPH_CAPTION_FONT, GRAPH_CAPTION_FONT_SAMPLE)
+        .then(() => {
+          if (disposed || !graph) return undefined
+          widths.clear()
+          graph.nodeCanvasObject(paintNode)
+          return undefined
+        })
+        .catch(() => undefined)
+    }
     updateData()
   }
   function resize(size: { width: number; height: number }) {

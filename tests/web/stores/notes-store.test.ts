@@ -580,3 +580,139 @@ test('keep ignores a draft without unsaved changes', async () => {
   store.keep()
   assert.equal(store.current?.kept, undefined)
 })
+
+test('folder deletion preserves drafts until server success and only clears the deleted subtree', async () => {
+  const storageId = 'storage'
+  const index = {
+    storage: '',
+    storageId,
+    warning: null,
+    entries: [
+      { path: 'a', folder: true, tags: [], error: null },
+      {
+        path: 'a/n.md',
+        folder: false,
+        tags: [],
+        error: null,
+        id: 'one',
+        presence: 'present' as const
+      },
+      {
+        path: 'ab/n.md',
+        folder: false,
+        tags: [],
+        error: null,
+        id: 'two',
+        presence: 'present' as const
+      }
+    ]
+  }
+  mock.method(notesApi, 'index', async () => index)
+  mock.method(notesApi, 'read', async (path: string) => ({
+    path,
+    text: 'saved',
+    version: 'v1',
+    id: path.startsWith('a/') ? 'one' : 'two',
+    storageId
+  }))
+  const store = useNotesStore()
+  await store.refresh()
+  await store.select('a/n.md')
+  await store.select('ab/n.md')
+  mock.method(notesApi, 'readId', async (id: string) => ({
+    id,
+    storageId,
+    path: id === 'one' ? 'a/n.md' : 'ab/n.md',
+    text: 'saved',
+    version: 'v1'
+  }))
+  let confirmed = false
+  const deletion = mock.method(
+    notesApi,
+    'deleteFolder',
+    async (_path: string, _storage: string, revision?: string) => {
+      if (!confirmed) {
+        return {
+          status: 'confirmation-required' as const,
+          count: 1,
+          revision: 'snapshot'
+        }
+      }
+      assert.equal(revision, 'snapshot')
+      index.entries = index.entries.filter(
+        entry => !entry.path.startsWith('a/')
+      )
+      return { status: 'deleted' as const, count: 1, revision: 'snapshot' }
+    }
+  )
+  const first = await store.removeFolder('a')
+  assert.equal(first?.status, 'confirmation-required')
+  assert.ok(store.drafts.one)
+  assert.ok(store.drafts.two)
+  confirmed = true
+  assert.equal(
+    (await store.removeFolder('a', first.revision))?.status,
+    'deleted'
+  )
+  assert.equal(store.drafts.one, undefined)
+  assert.ok(store.drafts.two)
+  assert.equal(store.selected, 'ab/n.md')
+  assert.equal(deletion.mock.callCount(), 2)
+})
+
+test('folder deletion stops on a failed draft save and preserves the draft on API errors', async () => {
+  mock.method(notesApi, 'read', async () => ({
+    path: 'a/n.md',
+    text: 'saved',
+    version: 'v1'
+  }))
+  const store = useNotesStore()
+  store.index = {
+    storage: '',
+    storageId: 'storage',
+    warning: null,
+    entries: []
+  }
+  await store.select('a/n.md')
+  store.edit('a/n.md', 'changed')
+  mock.method(notesApi, 'save', async () => {
+    throw new Error('Save refused')
+  })
+  const deletion = mock.method(notesApi, 'deleteFolder', async () => {
+    throw new Error('Delete refused')
+  })
+  assert.equal(await store.removeFolder('a'), null)
+  assert.equal(deletion.mock.callCount(), 0)
+  assert.equal(store.current?.text, 'changed')
+  store.discard('a/n.md')
+  assert.equal(await store.removeFolder('a'), null)
+  assert.equal(deletion.mock.callCount(), 1)
+  assert.equal(store.current?.text, 'saved')
+  assert.match(store.error, /Delete refused/)
+})
+
+test('note deletion refuses a path reused by a different identity or storage during confirmation', async () => {
+  const store = useNotesStore()
+  store.index = {
+    storage: '',
+    storageId: 'storage',
+    warning: null,
+    entries: [
+      {
+        path: 'a.md',
+        folder: false,
+        tags: [],
+        error: null,
+        id: 'replacement',
+        presence: 'present'
+      }
+    ]
+  }
+  const deletion = mock.method(notesApi, 'delete', async () => {})
+  assert.equal(await store.remove('a.md', 'original', 'storage'), false)
+  assert.equal(
+    await store.remove('a.md', 'replacement', 'another-storage'),
+    false
+  )
+  assert.equal(deletion.mock.callCount(), 0)
+})

@@ -1,3 +1,4 @@
+import type { UiEvent, UiSurfaceState } from '../../shared/a2ui/types.ts'
 import type {
   BusPreview,
   AgentChatEnvelope,
@@ -14,7 +15,10 @@ import type {
 import { equalArrays } from '@/utils/equal-arrays'
 import { isRecord } from '@/utils/guards'
 
+export type UiChatItem = Omit<UiEvent, 'type'> & { kind: 'ui'; id: string }
+
 export type ChatItem =
+  | UiChatItem
   | { kind: 'bus-turn'; id: string; senders: string[] }
   | { kind: 'bus'; id: string; message: BusPreview }
   | { kind: 'user'; id: string; text: string; context: AgentContextItem[] }
@@ -42,6 +46,7 @@ export interface PendingPermission {
 }
 
 export interface ChatState {
+  uiEpoch: number
   busWaiting: number
   busPending: number
   busPaused: boolean
@@ -65,6 +70,7 @@ function toolItemId(toolCallId: string): string {
 
 export function createChatState(): ChatState {
   return {
+    uiEpoch: 0,
     busWaiting: 0,
     busPending: 0,
     busPaused: false,
@@ -209,6 +215,39 @@ export function applyEnvelope(
     case 'plan':
       // Not shown in the MVP.
       break
+    case 'ui': {
+      const index = state.items.findIndex(
+        item => item.kind === 'ui' && item.surfaceId === event.surfaceId
+      )
+      const existing = state.items[index]
+      if (existing?.kind === 'ui' && existing.revision >= event.revision) break
+      const { type: _type, ...surface } = event
+      const item: UiChatItem = event.deleted
+        ? {
+            kind: 'ui',
+            id: `ui:${event.surfaceId}`,
+            surfaceId: event.surfaceId,
+            revision: event.revision,
+            deleted: true
+          }
+        : { ...surface, kind: 'ui', id: `ui:${event.surfaceId}` }
+      if (existing) {
+        state.items.splice(index, 1, item)
+      } else {
+        state.items.push(item)
+      }
+      break
+    }
+    case 'clear':
+      // A new agent context starts (ADR 0163). Auto-approve and the inbox stay.
+      state.uiEpoch++
+      state.items = []
+      state.permissions = []
+      state.config = []
+      state.usage = null
+      state.lastStopReason = null
+      state.status = 'starting'
+      break
   }
 }
 
@@ -236,6 +275,56 @@ export function applySessionState(
       diffs
     })
   )
+}
+
+export function reconcileUiSurfaces(
+  state: ChatState,
+  surfaces: UiSurfaceState[]
+): void {
+  const live = new Set(surfaces.map(surface => surface.surfaceId))
+  state.items = state.items.filter(
+    item => item.kind !== 'ui' || item.deleted || live.has(item.surfaceId)
+  )
+  for (const surface of surfaces) {
+    const index = state.items.findIndex(
+      item => item.kind === 'ui' && item.surfaceId === surface.surfaceId
+    )
+    const current = state.items[index]
+    // A live event can be newer than this snapshot. Never roll back to an older revision.
+    if (
+      current?.kind === 'ui' &&
+      (current.revision > surface.revision ||
+        (!current.deleted && current.revision === surface.revision))
+    ) {
+      continue
+    }
+    const item: UiChatItem = {
+      ...surface,
+      kind: 'ui',
+      id: `ui:${surface.surfaceId}`
+    }
+    if (index < 0) {
+      state.items.push(item)
+    } else {
+      state.items.splice(index, 1, item)
+    }
+  }
+}
+
+export function uiUpdatePlan(
+  previous: UiChatItem | undefined,
+  next: UiChatItem
+): 'ignore' | 'delta' | 'snapshot' {
+  if (previous && previous.revision >= next.revision) return 'ignore'
+  return previous &&
+    !previous.deleted &&
+    next.revision === previous.revision + 1 &&
+    next.messages?.length &&
+    !next.messages.some(
+      message => isRecord(message) && 'createSurface' in message
+    )
+    ? 'delta'
+    : 'snapshot'
 }
 
 /** Parses the `data` of the shared stream's `state` event; null for anything else. */
@@ -301,6 +390,20 @@ export interface AgentChatEntry {
   closing: boolean
   /** Registration order; lets a session-list snapshot tell stale from new. */
   seq: number
+}
+
+/** Whether the user can clear the chat now; the server checks the same (ADR 0163). */
+export function canClearChat(entry: AgentChatEntry): boolean {
+  const { info, chat } = entry
+  return (
+    info.kind === undefined &&
+    chat.status === 'ready' &&
+    chat.permissions.length === 0 &&
+    !info.blockedBySessionId &&
+    !info.reserved &&
+    !info.hasInitialContext &&
+    !entry.closing
+  )
 }
 
 /** True when the transcript contains a prompt that carried a review. */

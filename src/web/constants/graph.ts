@@ -16,8 +16,15 @@ export const GRAPH_CAPTION_OFFSET_PX = 3
 export const GRAPH_CAPTION_MAX_COUNT = 120
 // Outline width that separates caption text from links and nodes.
 export const GRAPH_CAPTION_HALO_PX = 3
-// Keep captions readable independently of camera zoom.
-export const GRAPH_CAPTION_FONT = '12px "Golos Text", sans-serif'
+// Keep captions readable independently of camera zoom. The digits face keeps
+// numbers at the size of the rest of the interface.
+export const GRAPH_CAPTION_FONT =
+  '12px "Golos Text Digits", "Golos Text Variable", sans-serif'
+// The sample text covers letters and digits, so both faces load.
+export const GRAPH_CAPTION_FONT_SAMPLE = 'Aa 0-'
+// Golos Text has no width axis, so tight tracking makes captions denser.
+// A larger value makes the letters touch at 12 px.
+export const GRAPH_CAPTION_LETTER_SPACING = '-0.3px'
 // Animate fitting without changing the layout.
 export const GRAPH_FIT_MS = 250
 // Keep graph nodes away from container edges.

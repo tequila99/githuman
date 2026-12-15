@@ -97,7 +97,6 @@ defineExpose({
   min-width: 0;
 }
 .agent-editor {
-  font-family: var(--font-agent);
   min-height: 24px;
   max-height: 160px;
   padding: 5px 4px;

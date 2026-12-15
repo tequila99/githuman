@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useAgentStore } from '@/stores/agent-store'
+import { buildUiAction } from '@/utils/ui-action'
+import type { A2uiActionPayload } from '@tequila99/a2ui-quasar'
+import { ApiRequestError } from '@/api/client'
+import AgentUiSurface from './AgentUiSurface.vue'
 import { useI18n } from 'vue-i18n'
 import type { ChatItem } from '@/utils/agent-chat'
 import AgentBusMessage from './AgentBusMessage.vue'
@@ -9,19 +15,57 @@ import AgentThoughtMessage from './AgentThoughtMessage.vue'
 import AgentAutoApprovedMessage from './AgentAutoApprovedMessage.vue'
 import AgentErrorMessage from './AgentErrorMessage.vue'
 
-defineProps<{
+const props = defineProps<{
   item: ChatItem
   chatId: string
   /** Offer to continue only after the error that ended the turn. */
   canContinue?: boolean
 }>()
 const { t } = useI18n()
+const store = useAgentStore()
+const actionsEnabled = computed(() => store.canSendAction(props.chatId))
+const actionsDisabledHint = computed(() =>
+  t(`agent.ui.${store.actionDisabledReason(props.chatId) ?? 'unavailable'}`)
+)
+async function sendAction(payload: A2uiActionPayload, revision: number) {
+  if (props.item.kind !== 'ui') return
+  const action = buildUiAction(
+    payload,
+    revision,
+    props.item.snapshot?.sendDataModel ?? false,
+    name => t('agent.ui.action', { name })
+  )
+  try {
+    const sent = await store.send(action.text, [action.context], props.chatId, {
+      includePending: false
+    })
+    if (!sent) throw new Error(actionsDisabledHint.value)
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.status === 409) {
+      const key = error.code === 'GHT_AGENT_UI_STALE' ? 'stale' : 'conflict'
+      throw new Error(t(`agent.ui.${key}`), { cause: error })
+    }
+    throw error
+  }
+}
 const emit = defineEmits<{ (e: 'continue'): void }>()
 </script>
 
 <template>
+  <template v-if="item.kind === 'ui'">
+    <p v-if="item.deleted" class="q-ma-sm text-caption">{{
+      t('agent.ui.closed')
+    }}</p>
+    <AgentUiSurface
+      v-else
+      :item="item"
+      :actions-enabled="actionsEnabled"
+      :actions-disabled-hint="actionsDisabledHint"
+      :on-action="sendAction"
+    />
+  </template>
   <AgentBusMessage
-    v-if="item.kind === 'bus'"
+    v-else-if="item.kind === 'bus'"
     :message="item.message"
     :chat-id="chatId"
   />

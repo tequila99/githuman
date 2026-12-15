@@ -138,3 +138,11 @@ incomplete and is not atomic. The snapshot marks its content as data, not
 instructions. The complete block is bounded at 64 KiB UTF-8; each section shows
 how many entries or artifacts it omits. Read the full current task, journal and
 artifacts through their MCP tools. See [Task journal and handoff](task-journal.md).
+
+## UI action
+
+`kind: ui-action` — недоверенные данные формы агента, действие выбрал пользователь.
+Поля: `surfaceId`, `revision`, `name`, `sourceComponentId`, `timestamp`, `context`;
+необязательные `userMessage`, `metadata`, `dataModel`. Модель разрешена только
+при `sendDataModel` поверхности. В ACP передаётся текстовым блоком, без загрузки
+файлов или вызова API. Ревизия проверяется повторно перед запуском хода.

@@ -11,6 +11,7 @@ import { sha256Hex } from '../../utils/hash.ts'
 import { ForbiddenError } from '../../errors/http.ts'
 import type { DeviceConnections } from '../device-connections.ts'
 import {
+  AgentConfigError,
   AgentSessionError,
   AgentSessionStateError,
   UnknownAgentPresetError,
@@ -95,6 +96,16 @@ export interface AgentSessionRegistry {
   list: () => AgentSessionInfo[]
   close: (id: string) => boolean
   /**
+   * Gives a normal chat a new name, made unique among the other sessions.
+   * Undefined when there is no such session.
+   */
+  rename: (id: string, name: string) => AgentSessionInfo | undefined
+  /**
+   * Clears a normal chat (ADR 0163): revokes its artifact key and starts a new
+   * agent process. False when there is no such session.
+   */
+  clear: (id: string) => boolean
+  /**
    * Marks a finished session that stays open for inspection and revokes its
    * artifact key. A new session takes its slot: the registry closes the oldest
    * retired session first.
@@ -160,6 +171,8 @@ export function createSessionRegistry(options: {
   onJournalError?: (error: unknown) => void
   /** Called with the settings of every session of a preset, when they change. Must not throw. */
   onConfig?: (presetId: string, options: AgentConfigOption[]) => void
+  /** Called after a chat clear; revokes what the old agent context requested. */
+  onSessionCleared?: (sessionId: string) => void
 }): AgentSessionRegistry {
   const sessions = new Map<string, AgentSession>()
   // Probe sessions are outside `sessions`, so shutdown closes them from here.
@@ -174,14 +187,26 @@ export function createSessionRegistry(options: {
   const requests = new Map<string, Set<() => void>>()
   let lastEventId = 0
 
-  function revoke(id: string): void {
+  // A chat clear revokes the key, but the device binding stays.
+  function revokeKey(id: string): void {
     const key = sessionKeys.get(id)
     if (key) keys.delete(key)
     sessionKeys.delete(id)
-    deviceReleases.get(id)?.()
-    deviceReleases.delete(id)
     for (const close of requests.get(id) ?? []) close()
     requests.delete(id)
+  }
+
+  function revoke(id: string): void {
+    revokeKey(id)
+    deviceReleases.get(id)?.()
+    deviceReleases.delete(id)
+  }
+
+  function listedInfo(session: AgentSession): AgentSessionInfo {
+    return {
+      ...session.info(),
+      ...(retired.has(session.id) ? { retired: true } : {})
+    }
   }
 
   function mcpServers(id: string) {
@@ -207,7 +232,8 @@ export function createSessionRegistry(options: {
             new URL(`../../../cli/index.${extension}`, import.meta.url)
           ),
           'mcp',
-          '--stdio'
+          '--stdio',
+          ...(sessions.get(id)?.allowsUi ? ['--enable-ui'] : [])
         ],
         env: [
           { name: ARTIFACT_AGENT_URL_ENV, value: url },
@@ -457,11 +483,40 @@ export function createSessionRegistry(options: {
       [...sessions.values()]
         // Librarians belong to operations, not to the chat list (ADR 0151).
         .filter(session => isListedKind(session.kind))
-        .map(session => ({
-          ...session.info(),
-          ...(retired.has(session.id) ? { retired: true } : {})
-        })),
+        .map(listedInfo),
     close: closeSession,
+    rename(id, name) {
+      const session = sessions.get(id)
+      if (!session) return undefined
+      if (session.kind !== undefined) {
+        throw new AgentSessionStateError('Only a normal chat can be renamed.')
+      }
+      const wanted = name.trim()
+      if (wanted === '') {
+        throw new AgentConfigError('The chat name must not be blank.')
+      }
+      const unique = uniqueChatName(
+        wanted,
+        [...sessions.values()].filter(s => s.id !== id).map(s => s.name)
+      )
+      if (unique !== session.name) {
+        session.setName(unique)
+        broadcastSessions(session.kind)
+      }
+      return listedInfo(session)
+    },
+    clear(id) {
+      const session = sessions.get(id)
+      if (!session) return false
+      // `restart` checks the state before it changes anything.
+      const started = session.restart()
+      // The new agent gets a new key in its handshake.
+      revokeKey(id)
+      options.onSessionCleared?.(id)
+      broadcastSessions(session.kind)
+      void started
+      return true
+    },
     retire(id) {
       if (sessions.has(id)) {
         retired.add(id)

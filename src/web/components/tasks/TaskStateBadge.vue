@@ -19,6 +19,5 @@ const background = computed(() => `var(--task-state-${props.state})`)
 <style scoped>
 .task-state-badge {
   flex: 0 0 auto;
-  font-family: var(--font-agent);
 }
 </style>

@@ -1543,3 +1543,69 @@ test(
     )
   }
 )
+
+test(
+  'UI bridge returns catalog, atomic receipts and prompt rejects stale actions',
+  { timeout: 30000 },
+  async t => {
+    const { app } = setup(t)
+    const { authorization, sessionId } = await startSession(app)
+    const call = (operation: string, payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/agent/artifacts/${operation}`,
+        headers: { authorization },
+        payload
+      })
+    const catalog = await call('ui.catalog', {})
+    assert.equal(catalog.statusCode, 200, catalog.body)
+    assert.match(catalog.json().instructions, /A2UI v1.0/)
+    const created = await call('ui.render', {
+      title: 'Form',
+      messages: [
+        {
+          version: '1.0',
+          createSurface: {
+            surfaceId: 's',
+            catalogId:
+              'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json',
+            components: [{ id: 'root', component: 'Text', text: 'Hi' }]
+          }
+        }
+      ]
+    })
+    assert.equal(created.statusCode, 200, created.body)
+    assert.equal(created.json().applied, true)
+    const rejected = await call('ui.render', {
+      messages: [
+        {
+          version: '1.0',
+          updateComponents: {
+            surfaceId: 's',
+            components: [{ id: 'root', component: 'Bad' }]
+          }
+        }
+      ]
+    })
+    assert.equal(rejected.json().applied, false)
+    const prompt = await app.inject({
+      method: 'POST',
+      url: `/api/agent/sessions/${sessionId}/prompt`,
+      payload: {
+        text: 'Action',
+        context: [
+          {
+            kind: 'ui-action',
+            surfaceId: 's',
+            revision: 999,
+            name: 'go',
+            sourceComponentId: 'root',
+            timestamp: new Date().toISOString(),
+            context: {}
+          }
+        ]
+      }
+    })
+    assert.equal(prompt.statusCode, 409, prompt.body)
+  }
+)

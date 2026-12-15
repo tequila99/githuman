@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { shallowRef, useTemplateRef } from 'vue'
-import { useKeyboardShortcut } from 'quasar'
+import { useTemplateRef } from 'vue'
 import AppPage from '@/components/AppPage.vue'
 import NotesIssues from '@/components/notes/NotesIssues.vue'
 import NoteRenameDialog from '@/components/notes/NoteRenameDialog.vue'
@@ -10,8 +9,8 @@ import { useNotesStore } from '@/stores/notes-store'
 import { useNotesRouting } from '@/composables/notes/use-notes-routing'
 import { useNotesDialogs } from '@/composables/notes/use-notes-dialogs'
 import { useNotesPageLifecycle } from '@/composables/notes/use-notes-page-lifecycle'
+import { useNotesEntryWorkflow } from '@/composables/notes/use-notes-entry-workflow'
 import { notesWriterRecovery } from '@/utils/notes/writer-lock-recovery'
-const renameTarget = shallowRef<{ path: string; folder: boolean } | null>(null)
 const store = useNotesStore()
 const panel = useTemplateRef<HTMLElement>('panel')
 const flush = useNotesPageLifecycle(store)
@@ -32,63 +31,18 @@ const { create, reload } = useNotesDialogs(store, {
   selectFolder,
   showNote
 })
-useKeyboardShortcut(
-  'F2',
-  event => {
-    if (
-      event.defaultPrevented ||
-      store.loading ||
-      renameTarget.value ||
-      activeFolder.value !== null ||
-      // QDialog with a backdrop sets aria-modal. Check this when Quasar is updated.
-      document.querySelector('[role="dialog"][aria-modal="true"]')
-    ) {
-      return
-    }
-    const target = event.target
-    // Focus moves to the body after a dialog closes, so F2 also works from the body.
-    if (
-      target instanceof Node &&
-      target !== document.body &&
-      !panel.value?.contains(target)
-    ) {
-      return
-    }
-    if (
-      target instanceof HTMLElement &&
-      (target.isContentEditable || target.closest('input, textarea, select'))
-    ) {
-      return
-    }
-    const note = store.index.entries.find(
-      entry =>
-        entry.path === store.selected &&
-        !entry.folder &&
-        entry.presence === 'present'
-    )
-    if (!note) return
-    event.preventDefault()
-    event.stopPropagation()
-    renameTarget.value = { path: note.path, folder: false }
-  },
-  { preventDefault: false }
+const { renameTarget, deleting, closeRename, renamed } = useNotesEntryWorkflow(
+  store,
+  { panel, activeFolder, selectFolder }
 )
 function retry() {
   notesWriterRecovery.allowConfirmation()
   void store.refresh()
 }
-function renamed(path: string, target: string) {
-  if (
-    activeFolder.value === path ||
-    activeFolder.value?.startsWith(path + '/')
-  ) {
-    void selectFolder(target + activeFolder.value.slice(path.length))
-  }
-}
 </script>
 <template>
   <AppPage>
-    <div ref="panel" class="notes-page column no-wrap fit">
+    <div ref="panel" tabindex="-1" class="notes-page column no-wrap fit">
       <NotesStorageBanners
         :error="store.error"
         :warning="store.index.warning"
@@ -100,10 +54,13 @@ function renamed(path: string, target: string) {
         :key="renameTarget.path"
         :path="renameTarget.path"
         :folder="renameTarget.folder"
-        @close="renameTarget = null"
+        :move="renameTarget.move"
+        @close="closeRename"
         @renamed="renamed"
       />
       <NotesWorkspace
+        :inert="deleting"
+        :aria-busy="deleting"
         :entries="store.index.entries"
         :selected="store.selected"
         :active-folder="activeFolder"
@@ -116,8 +73,8 @@ function renamed(path: string, target: string) {
         @ready="restoreView"
         @select="select"
         @folder="selectFolder"
+        @moved="renamed"
         @create="create"
-        @rename="(path, folder) => (renameTarget = { path, folder })"
         @change="text => store.edit(store.selected, text)"
         @save="store.save()"
         @reload="reload"

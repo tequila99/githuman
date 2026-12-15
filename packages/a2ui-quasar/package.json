@@ -1,0 +1,38 @@
+{
+  "name": "@tequila99/a2ui-quasar",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "**/*.css",
+    "**/*.vue"
+  ],
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "node --test 'tests/**/*.test.ts'",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@a2ui/web_core": "0.18.0",
+    "@mdi/js": "^7.4.47",
+    "dompurify": "^3.4.16",
+    "markdown-it": "^15.0.2"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^27.0.0",
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^22.19.11",
+    "jsdom": "^27.0.0",
+    "typescript": "^6.0.0",
+    "vue-tsc": "^3.3.3"
+  },
+  "peerDependencies": {
+    "quasar": "^2.34.0",
+    "vue": "^3.5.22"
+  }
+}

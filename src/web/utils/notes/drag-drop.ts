@@ -4,10 +4,9 @@ import type { NoteEntry } from '../../../shared/notes/types.ts'
 // A private type prevents file uploads and text drags from moving notes.
 export const NOTE_DRAG_TYPE = 'application/x-githuman-note'
 
-export interface NoteDragPayload {
-  noteId: string
-  storageId: string
-}
+export type NoteDragPayload =
+  | { kind: 'note'; id: string; storageId: string }
+  | { kind: 'folder'; path: string; storageId: string }
 
 export function parseNoteDrag(value: string): NoteDragPayload | null {
   try {
@@ -15,20 +14,30 @@ export function parseNoteDrag(value: string): NoteDragPayload | null {
     if (
       !data ||
       typeof data !== 'object' ||
-      !('noteId' in data) ||
-      !('storageId' in data)
-    ) {
-      return null
-    }
-    if (
-      typeof data.noteId !== 'string' ||
-      !data.noteId ||
+      !('kind' in data) ||
+      !('storageId' in data) ||
       typeof data.storageId !== 'string' ||
       !data.storageId
     ) {
       return null
     }
-    return { noteId: data.noteId, storageId: data.storageId }
+    if (
+      data.kind === 'note' &&
+      'id' in data &&
+      typeof data.id === 'string' &&
+      data.id
+    ) {
+      return { kind: 'note', id: data.id, storageId: data.storageId }
+    }
+    if (
+      data.kind === 'folder' &&
+      'path' in data &&
+      typeof data.path === 'string' &&
+      data.path
+    ) {
+      return { kind: 'folder', path: data.path, storageId: data.storageId }
+    }
+    return null
   } catch {
     return null
   }
@@ -44,11 +53,18 @@ export function noteDropTarget(
   if (folder && !entries.some(entry => entry.folder && entry.path === folder)) {
     return null
   }
-  const note = entries.find(
-    entry => !entry.folder && entry.id === payload.noteId
+  const source = entries.find(entry =>
+    payload.kind === 'note'
+      ? !entry.folder && entry.id === payload.id
+      : entry.folder && entry.path === payload.path
   )
-  if (!note) return null
-  const name = noteBasename(note.path)
-  const target = noteChildPath(folder, name)
-  return target === note.path ? null : { path: note.path, target }
+  if (!source) return null
+  if (
+    source.folder &&
+    (folder === source.path || folder.startsWith(source.path + '/'))
+  ) {
+    return null
+  }
+  const target = noteChildPath(folder, noteBasename(source.path))
+  return target === source.path ? null : { path: source.path, target }
 }

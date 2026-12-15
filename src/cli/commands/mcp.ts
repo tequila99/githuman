@@ -37,9 +37,20 @@ function toolError(text: string) {
 }
 
 export async function runMcp(argv: string[]): Promise<void> {
-  if (argv.length !== 1 || argv[0] !== '--stdio') {
-    throw new Error('Usage: githuman mcp --stdio')
+  const enableUi = argv.includes('--enable-ui')
+  const cliArgs = argv.filter(arg => arg !== '--enable-ui')
+  if (
+    cliArgs.length !== 1 ||
+    cliArgs[0] !== '--stdio' ||
+    argv.length !== (enableUi ? 2 : 1)
+  ) {
+    throw new Error('Usage: githuman mcp --stdio [--enable-ui]')
   }
+  const tools = new Map(
+    [...TOOLS].filter(
+      ([, tool]) => enableUi || !tool.operation.startsWith('ui.')
+    )
+  )
   const endpoint = process.env[ARTIFACT_AGENT_URL_ENV]
   const key = process.env[ARTIFACT_AGENT_KEY_ENV]
   if (!endpoint || !key || !ARTIFACT_AGENT_KEY_PATTERN.test(key)) {
@@ -62,14 +73,14 @@ export async function runMcp(argv: string[]): Promise<void> {
   )
   const active = new AbortController()
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: [...TOOLS].map(([name, { schema, description }]) => ({
+    tools: [...tools].map(([name, { schema, description }]) => ({
       name,
       description,
       inputSchema: { ...schema, type: 'object' as const }
     }))
   }))
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const tool = TOOLS.get(request.params.name)
+    const tool = tools.get(request.params.name)
     if (!tool) {
       return toolError(`Unknown artifact tool "${request.params.name}".`)
     }

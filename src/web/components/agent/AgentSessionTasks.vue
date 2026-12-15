@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useSessionTasks } from '@/composables/use-session-tasks'
+import { useChatTaskName } from '@/composables/use-chat-task-name'
 import { useWorkspaceNavigation } from '@/composables/use-workspace-navigation'
 import { describeSessionTask } from '@/utils/session-task-view'
 import { TOOLTIP_DELAY_MS } from '@/utils/tooltip'
@@ -25,6 +26,7 @@ const {
   save,
   reload
 } = useSessionTasks(props)
+useChatTaskName(props, storeId)
 const view = computed(() =>
   describeSessionTask(taskIds.value, id => labels.value?.get(id))
 )
@@ -136,7 +138,6 @@ const canRetry = computed(
   min-width: 0;
   min-height: 32px;
   padding: 0 8px;
-  font-family: var(--font-agent);
   font-size: 12px;
   line-height: 1.4;
 }
@@ -163,7 +164,6 @@ const canRetry = computed(
 }
 .agent-session-tasks__error {
   padding: 0 8px 4px;
-  font-family: var(--font-agent);
   font-size: 12px;
 }
 </style>

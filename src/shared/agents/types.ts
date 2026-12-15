@@ -5,6 +5,7 @@ import type {
   ContextItem,
   PromptBody,
   AutoApproveBody,
+  RenameSessionBody,
   ChainStopBody,
   ConfigBody,
   PermissionBody,
@@ -75,6 +76,7 @@ export interface AgentPermissionOption {
  * by `toolCallId` (only fields that changed are present on updates).
  */
 export type AgentChatEvent =
+  | import('../a2ui/types.ts').UiEvent
   | { type: 'bus-message'; message: BusPreview }
   | { type: 'bus-inbox'; pending: number; waiting?: number }
   | { type: 'bus-wake-state'; paused: boolean; stops: BusChainStop[] }
@@ -112,6 +114,8 @@ export type AgentChatEvent =
   | { type: 'usage'; used: number; size: number; cost?: number }
   | { type: 'stop'; stopReason: string; usage?: AgentTurnUsage }
   | { type: 'error'; message: string }
+  /** The chat was cleared: drop the transcript, a new agent context starts (ADR 0163). */
+  | { type: 'clear' }
 
 /** Billing counters reported by the adapter, distinct from context occupancy. */
 export interface AgentTurnUsage {
@@ -135,6 +139,7 @@ export type AgentPermissionRequest = Extract<
  * old ones. The stream sends this before it replays events (ADR 0031).
  */
 export interface AgentSessionState {
+  uiSurfaces: import('../a2ui/types.ts').UiSurfaceState[]
   busWaiting?: number
   busPending?: number
   busPaused?: boolean
@@ -163,6 +168,7 @@ export interface AgentStreamEnvelope extends AgentChatEnvelope {
 }
 
 export type AgentSetAutoApproveRequest = Static<typeof AutoApproveBody>
+export type RenameAgentSessionRequest = Static<typeof RenameSessionBody>
 export type AgentChainStopRequest = Static<typeof ChainStopBody>
 
 export type AgentFileSearchResponse = Static<

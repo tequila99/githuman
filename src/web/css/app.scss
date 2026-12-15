@@ -1,15 +1,10 @@
 // app global css
 
-// Self-hosted fonts (via @fontsource) so the app works fully offline,
-// matching the githuman reference's font choices (see githuman/src/web/styles/globals.css)
-@import '@fontsource/golos-text/400.css';
-@import '@fontsource/golos-text/500.css';
-@import '@fontsource/golos-text/700.css';
-@import '@fontsource/syne/400.css';
-@import '@fontsource/syne/500.css';
-@import '@fontsource/syne/600.css';
-@import '@fontsource/syne/700.css';
-@import '@fontsource/syne/800.css';
+// Self-hosted fonts (via @fontsource) so the app works fully offline.
+// Variable fonts give all weights from one file per subset. The unicode-range
+// rules make the browser load only the subsets that a page uses.
+@import '@fontsource-variable/golos-text/wght.css';
+@import '@fontsource-variable/onest/wght.css';
 @import '@fontsource/jetbrains-mono/400.css';
 @import '@fontsource/jetbrains-mono/500.css';
 @import '@fontsource/jetbrains-mono/600.css';
@@ -22,6 +17,23 @@
 @import 'artifact-summary';
 @import 'artifact-status';
 @import 'main-menu';
+
+// Golos digits are taller than the old Syne digits. This face covers digits
+// and the counter signs, so size-adjust shrinks numbers and keeps the
+// "+12 -3" counters symmetric. The value 86% was chosen by comparing
+// renders with Syne at 14 px.
+@font-face {
+  font-family: 'Golos Text Digits';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  size-adjust: 86%;
+  // A bare specifier keeps the path valid when this file or node_modules
+  // moves; the version below is pinned because the file layout is internal.
+  src: url('@fontsource-variable/golos-text/files/golos-text-latin-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range: U+0030-0039, U+002B, U+002D, U+2212;
+}
 
 :root {
   --app-graph-entity: #1976d2;
@@ -39,7 +51,15 @@
   --app-icon-success: #168330;
   --app-icon-warning: #936400;
   --app-icon-on-accent: #fff;
-  --font-agent: 'Golos Text', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-agent:
+    'Golos Text Digits', 'Golos Text Variable', 'Helvetica Neue', Helvetica,
+    Arial, sans-serif;
+  // Headings use a second font family, so they differ from body text by shape
+  // as well as by weight. Golos Text is the fallback for missing glyphs.
+  --font-heading:
+    'Golos Text Digits', 'Onest Variable', 'Golos Text Variable',
+    'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-heading-weight: 650;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --code-font-size: 14px;
   --control-size-compact: 9px;
@@ -58,6 +78,18 @@ html[data-code-font='fira'] {
 
 .text-mono {
   font-family: var(--font-mono);
+}
+
+// Quasar heading classes set size and weight but no font family.
+// Quasar CSS loads before this file, so this rule wins at equal specificity.
+.text-h1,
+.text-h2,
+.text-h3,
+.text-h4,
+.text-h5,
+.text-h6 {
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
 }
 
 // Explicit roles keep neutral icons independent of label and status colors.
@@ -496,4 +528,43 @@ body.body--dark {
   --app-graph-caption: #eceff1;
   --app-graph-halo: rgba(18, 18, 18, 0.85);
   --app-graph-dim: #303842;
+}
+
+.agent-ui-surface,
+.agent-system-request {
+  --a2ui-background: var(--diff-header-bg);
+  --a2ui-color: #202734;
+  --a2ui-raised: color-mix(
+    in srgb,
+    var(--a2ui-color) 6%,
+    var(--a2ui-background)
+  );
+  --a2ui-muted: #526174;
+  --a2ui-border: var(--app-divider);
+  --a2ui-error: #a32135;
+  --a2ui-link: #15569a;
+}
+.agent-ui-surface {
+  border: 1px solid var(--app-divider);
+  border-radius: 8px;
+  background: var(--diff-header-bg);
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+}
+body.body--dark .agent-ui-surface,
+body.body--dark .agent-system-request {
+  --a2ui-color: #e6edf6;
+  --a2ui-muted: #b7c3d4;
+  --a2ui-error: #ff98a6;
+  --a2ui-link: #8bc6ff;
+}
+.agent-ui-surface__header {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--app-divider);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.agent-ui-surface__url {
+  overflow-wrap: anywhere;
 }

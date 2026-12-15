@@ -1,6 +1,6 @@
 {
   "name": "@tequila99/githuman",
-  "version": "0.23.3",
+  "version": "0.28.0",
   "description": "Review AI agent code changes before commit — Vue edition",
   "homepage": "https://github.com/tequila99/githuman#readme",
   "bugs": {
@@ -30,13 +30,13 @@
     "build:server": "tsc -p tsconfig.build.json && node scripts/copy-pi-assets.mjs && chmod +x dist/cli/index.js",
     "build:web": "quasar build",
     "start": "node dist/cli/index.js serve",
-    "test": "pnpm run test:server && pnpm run test:cli && pnpm run test:shared && pnpm run test:web && pnpm run test:lint-rules",
+    "test": "pnpm run test:server && pnpm run test:cli && pnpm run test:shared && pnpm run test:web && pnpm run test:lint-rules && pnpm run test:a2ui-quasar",
     "test:server": "node --test 'tests/server/**/*.test.ts'",
     "test:cli": "node --test 'tests/cli/**/*.test.ts'",
     "test:web": "node --import ./tests/web/register-web-alias-loader.mjs --test 'tests/web/**/*.test.ts'",
     "test:lint-rules": "node --test 'tests/lint-rules/**/*.test.ts'",
     "test:e2e": "playwright test",
-    "typecheck": "pnpm run typecheck:server && pnpm run typecheck:web",
+    "typecheck": "pnpm run typecheck:server && pnpm run typecheck:web && pnpm run typecheck:a2ui-quasar",
     "typecheck:server": "tsc --noEmit -p tsconfig.server.json",
     "typecheck:web": "vue-tsc --noEmit",
     "lint": "oxfmt && oxlint --fix && oxfmt",
@@ -44,9 +44,12 @@
     "postinstall": "node -e \"require('node:fs').existsSync('quasar.config.ts')&&require('node:child_process').execSync('quasar prepare --silent',{stdio:'inherit'})\"",
     "prepublishOnly": "pnpm run build && pnpm run typecheck && pnpm test",
     "test:shared": "node --test 'tests/shared/**/*.test.ts'",
-    "test:pi-matrix": "node scripts/test-pi-matrix.mjs"
+    "test:pi-matrix": "node scripts/test-pi-matrix.mjs",
+    "test:a2ui-quasar": "pnpm --filter @tequila99/a2ui-quasar test",
+    "typecheck:a2ui-quasar": "pnpm --filter @tequila99/a2ui-quasar typecheck"
   },
   "dependencies": {
+    "@a2ui/web_core": "0.18.0",
     "@agentclientprotocol/sdk": "^1.5.1",
     "@fastify/cookie": "11.1.3",
     "@fastify/cors": "^10.0.0",
@@ -76,10 +79,10 @@
     "yaml": "2.8.1"
   },
   "devDependencies": {
+    "@fontsource-variable/golos-text": "5.3.1",
+    "@fontsource-variable/onest": "^5.3.2",
     "@fontsource/fira-code": "^5.3.0",
-    "@fontsource/golos-text": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
-    "@fontsource/syne": "^5.3.0",
     "@intlify/unplugin-vue-i18n": "^11.0.0",
     "@mdi/js": "^7.4.47",
     "@milkdown/crepe": "7.22.3",
@@ -87,6 +90,7 @@
     "@playwright/test": "^1.57.0",
     "@quasar/app-vite": "^3.8.1",
     "@quasar/extras": "^2.0.4",
+    "@tequila99/a2ui-quasar": "workspace:^",
     "@types/diff": "^5.2.0",
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^22.19.11",

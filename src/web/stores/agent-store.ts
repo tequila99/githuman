@@ -2,7 +2,13 @@ import { useNotesStore } from '@/stores/notes-store'
 import { computed, onScopeDispose, ref } from 'vue'
 import { defineStore, acceptHMRUpdate } from 'pinia'
 import { debounce } from 'quasar'
-import { apiDelete, apiGet, apiPost, ApiRequestError } from '@/api/client'
+import {
+  apiDelete,
+  apiGet,
+  apiPatch,
+  apiPost,
+  ApiRequestError
+} from '@/api/client'
 import {
   MAX_AGENT_SESSIONS,
   type AgentChainStopRequest,
@@ -16,12 +22,14 @@ import {
   type AgentSetConfigRequest,
   type AgentStartChoice,
   type AgentStreamEnvelope,
-  type CreateAgentSessionRequest
+  type CreateAgentSessionRequest,
+  type RenameAgentSessionRequest
 } from '@/api/types'
 import { useServerEvents } from '@/composables/use-server-events'
 import {
   applyEnvelope,
   applySessionState,
+  reconcileUiSurfaces,
   contextKey,
   createChatState,
   hasReviewContext,
@@ -64,6 +72,8 @@ export const useAgentStore = defineStore('agent', () => {
   /** The server offers agents at all (it answers 404 when bound to a non-loopback host). */
   const enabled = ref(false)
   const initialized = ref(false)
+  /** The list of chats came from the server; false again until a reconnect reads it. */
+  const chatsLoaded = ref(false)
   const chats = ref<Record<string, AgentChatEntry>>({})
   /** Chat ids in creation order — the order of the tabs. */
   const order = ref<string[]>([])
@@ -73,6 +83,13 @@ export const useAgentStore = defineStore('agent', () => {
   /** Problems that belong to no chat: loading agents, creating a chat. */
   const error = ref<string | null>(null)
   const artifactActionsVersion = ref(0)
+  const promptSending = ref<Record<string, boolean>>({})
+  const actionSending = ref<
+    Record<
+      string,
+      { request: symbol; httpDone: boolean; acknowledged: boolean }
+    >
+  >({})
   /** The new-chat dialog; `context` waits for the chat it creates. */
   const newChatDialog = ref<{ open: boolean; context: AgentContextItem[] }>({
     open: false,
@@ -92,7 +109,7 @@ export const useAgentStore = defineStore('agent', () => {
   /** Chats closed on this page — a session list fetched before that must not bring them back. */
   const closedIds = new Set<string>()
   /** Events that came before the session itself was known (its POST has not answered yet). */
-  const orphans = new Map<string, AgentStreamEnvelope[]>()
+  const orphans = new Map<string, (AgentStreamEnvelope | AgentSessionState)[]>()
   /** The state of a session the page has not heard of yet (see `orphans`). */
   const states = new Map<string, AgentSessionState>()
   /**
@@ -147,7 +164,11 @@ export const useAgentStore = defineStore('agent', () => {
     if (state) applySessionState(entry.chat, state)
     states.delete(info.id)
     for (const envelope of orphans.get(info.id) ?? []) {
-      applyEnvelope(entry.chat, envelope)
+      if ('event' in envelope) {
+        applyEnvelope(entry.chat, envelope)
+      } else {
+        reconcileUiSurfaces(entry.chat, envelope.uiSurfaces ?? [])
+      }
     }
     orphans.delete(info.id)
     return entry
@@ -158,6 +179,7 @@ export const useAgentStore = defineStore('agent', () => {
     if (index === -1) return
     order.value.splice(index, 1)
     delete chats.value[id]
+    delete actionSending.value[id]
     orphans.delete(id)
     states.delete(id)
     probed.delete(id)
@@ -195,6 +217,7 @@ export const useAgentStore = defineStore('agent', () => {
       return
     }
     const live = new Set(sessions.map(s => s.id))
+    chatsLoaded.value = true
     for (const info of sessions) {
       probed.delete(info.id)
       if (!closedIds.has(info.id)) registerChat(info)
@@ -225,7 +248,27 @@ export const useAgentStore = defineStore('agent', () => {
   function route(envelope: AgentStreamEnvelope): void {
     const entry = chats.value[envelope.sessionId]
     if (entry) {
+      const fresh = envelope.id > entry.chat.lastEventId
       applyEnvelope(entry.chat, envelope)
+      if (fresh) {
+        const sending = actionSending.value[envelope.sessionId]
+        if (envelope.event.type === 'clear') {
+          delete actionSending.value[envelope.sessionId]
+        } else if (
+          sending &&
+          (envelope.event.type === 'user' ||
+            (envelope.event.type === 'status' &&
+              envelope.event.status !== 'ready'))
+        ) {
+          sending.acknowledged = true
+          if (sending.httpDone) delete actionSending.value[envelope.sessionId]
+        }
+      }
+      // The cleared transcript has no review and no failed request.
+      if (fresh && envelope.event.type === 'clear') {
+        entry.reviewStale = false
+        entry.error = null
+      }
       return
     }
     if (closedIds.has(envelope.sessionId)) return
@@ -282,8 +325,11 @@ export const useAgentStore = defineStore('agent', () => {
         const entry = sessionId === null ? undefined : chats.value[sessionId]
         // A `state` event follows and sets what the buffer no longer tells.
         if (entry) {
-          Object.assign(entry.chat, createChatState())
+          Object.assign(entry.chat, createChatState(), {
+            uiEpoch: entry.chat.uiEpoch + 1
+          })
         } else if (sessionId !== null) {
+          states.delete(sessionId)
           orphans.delete(sessionId)
           probed.delete(sessionId)
         }
@@ -300,8 +346,13 @@ export const useAgentStore = defineStore('agent', () => {
       const entry = chats.value[state.sessionId]
       if (entry) {
         applySessionState(entry.chat, state)
+        reconcileUiSurfaces(entry.chat, state.uiSurfaces ?? [])
+        delete actionSending.value[state.sessionId]
       } else if (!closedIds.has(state.sessionId)) {
         states.set(state.sessionId, state)
+        const queued = orphans.get(state.sessionId) ?? []
+        queued.push(state)
+        orphans.set(state.sessionId, queued)
       }
     })
     es.addEventListener('artifact-actions', () => {
@@ -316,6 +367,7 @@ export const useAgentStore = defineStore('agent', () => {
       if (stream !== es) return
       // A reconnect may bring sessions that the page could not see before.
       probed.clear()
+      chatsLoaded.value = false
       void refreshSessions()
       artifactActionsVersion.value++
     })
@@ -415,11 +467,44 @@ export const useAgentStore = defineStore('agent', () => {
     removeChat(id)
   }
 
+  /** Gives the chat a new name; the server adds " (n)" when another chat has it. */
+  async function renameChat(id: string, name: string): Promise<void> {
+    const entry = chats.value[id]
+    if (!entry) return
+    const body: RenameAgentSessionRequest = { name }
+    try {
+      const info = await apiPatch<AgentSessionInfo>(
+        `/api/agent/sessions/${id}`,
+        body
+      )
+      // Only the name: a newer session list can already have other fields.
+      // A chat closed during the request must not come back.
+      const current = chats.value[id]
+      if (current) current.info.name = info.name
+    } catch (err) {
+      entry.error = errorMessage(err)
+      throw err
+    }
+  }
+
+  /** Starts a new agent context in the chat; the stream brings the `clear` event. */
+  async function clearChat(id: string): Promise<void> {
+    const entry = chats.value[id]
+    if (!entry) return
+    try {
+      await apiPost<void>(`/api/agent/sessions/${id}/clear`)
+    } catch (err) {
+      entry.error = errorMessage(err)
+      throw err
+    }
+  }
+
   /** Resolves to false when nothing was sent (no such chat, empty text, agent not ready). */
   async function send(
     text: string,
     extraContext: AgentContextItem[] = [],
-    id: string | null = activeId.value
+    id: string | null = activeId.value,
+    options: { includePending?: boolean } = {}
   ): Promise<boolean> {
     const entry = id === null ? undefined : chats.value[id]
     const trimmed = text.trim()
@@ -428,13 +513,25 @@ export const useAgentStore = defineStore('agent', () => {
       trimmed === '' ||
       entry.chat.status !== 'ready' ||
       entry.info.blockedBySessionId ||
-      entry.info.reserved
+      entry.info.reserved ||
+      entry.closing ||
+      actionSending.value[entry.info.id] ||
+      promptSending.value[entry.info.id]
     ) {
       return false
     }
-    entry.error = null
-    const context = mergeContext(entry.pendingContext, extraContext)
+    const action = options.includePending === false
+    if (action && entry.info.kind !== undefined) return false
+    // The form shows its own action error, so the composer keeps its state.
+    if (!action) entry.error = null
+    const sending = { request: Symbol(), httpDone: false, acknowledged: false }
+    if (action) actionSending.value[entry.info.id] = sending
+    const context =
+      options.includePending === false
+        ? extraContext
+        : mergeContext(entry.pendingContext, extraContext)
     const body: AgentPromptRequest = { text: trimmed, context }
+    promptSending.value[entry.info.id] = true
     try {
       const notes = useNotesStore()
       for (const item of context) {
@@ -449,16 +546,57 @@ export const useAgentStore = defineStore('agent', () => {
         }
       }
       await apiPost<void>(`/api/agent/sessions/${entry.info.id}/prompt`, body)
+      if (
+        action &&
+        actionSending.value[entry.info.id]?.request === sending.request
+      ) {
+        actionSending.value[entry.info.id]!.httpDone = true
+        if (actionSending.value[entry.info.id]!.acknowledged) {
+          delete actionSending.value[entry.info.id]
+        }
+      }
       // Context added while the request was running belongs to the next message.
       const sent = new Set(context.map(contextKey))
-      entry.pendingContext = entry.pendingContext.filter(
-        item => !sent.has(contextKey(item))
-      )
+      if (options.includePending !== false) {
+        entry.pendingContext = entry.pendingContext.filter(
+          item => !sent.has(contextKey(item))
+        )
+      }
       return true
     } catch (err) {
-      entry.error = errorMessage(err)
+      if (
+        action &&
+        actionSending.value[entry.info.id]?.request === sending.request
+      ) {
+        delete actionSending.value[entry.info.id]
+      }
+      if (!action) entry.error = errorMessage(err)
       throw err
+    } finally {
+      delete promptSending.value[entry.info.id]
     }
+  }
+
+  function actionDisabledReason(
+    id: string
+  ): 'chatClosed' | 'handoff' | 'reserved' | 'sending' | 'busy' | null {
+    const entry = chats.value[id]
+    if (
+      !entry ||
+      entry.closing ||
+      entry.info.kind !== undefined ||
+      entry.chat.status === 'closed'
+    ) {
+      return 'chatClosed'
+    }
+    if (entry.info.blockedBySessionId) return 'handoff'
+    if (entry.info.reserved) return 'reserved'
+    if (actionSending.value[id] || promptSending.value[id]) return 'sending'
+    return entry.chat.status === 'ready' ? null : 'busy'
+  }
+
+  function canSendAction(id: string): boolean {
+    return actionDisabledReason(id) === null
   }
 
   async function cancel(id: string | null = activeId.value) {
@@ -562,9 +700,12 @@ export const useAgentStore = defineStore('agent', () => {
 
   return {
     artifactActionsVersion,
+    canSendAction,
+    actionDisabledReason,
     presets,
     enabled,
     initialized,
+    chatsLoaded,
     chats,
     order,
     list,
@@ -581,6 +722,8 @@ export const useAgentStore = defineStore('agent', () => {
     closeNewChatDialog,
     createChat,
     closeChat,
+    renameChat,
+    clearChat,
     selectChat,
     openChat,
     send,

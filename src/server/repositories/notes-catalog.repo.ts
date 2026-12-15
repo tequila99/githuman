@@ -25,6 +25,7 @@ export interface NoteOperation {
   committed: boolean
   temporary?: string
   sourceFingerprint?: string
+  deletion?: { deletedAt: string }
   restore?: {
     previousId: string
     candidateId: string

@@ -27,7 +27,6 @@ body.body--dark {
 // place keeps its own margins.
 .note-pane .note-visual .milkdown .ProseMirror,
 .md-content.md-document {
-  font-family: var(--font-agent);
   font-size: 16px;
   line-height: 24px;
   color: var(--doc-text);
@@ -41,11 +40,18 @@ body.body--dark {
   h4,
   h5,
   h6 {
-    font-family: var(--font-agent);
     font-weight: 400;
     letter-spacing: normal;
     padding: 2px 0;
     margin-bottom: 0;
+  }
+  // Only the top three levels use the heading font. Lower levels keep the
+  // body font, so h6 stays a bold body-size heading.
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading);
+    font-weight: var(--font-heading-weight);
   }
   h1 {
     font-size: 2.625em;

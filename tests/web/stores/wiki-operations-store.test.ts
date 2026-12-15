@@ -187,3 +187,61 @@ test('a batch of wiki:operation events reads the list once and the shown operati
   assert.equal(list.mock.callCount(), 2)
   assert.equal(get.mock.callCount(), 1)
 })
+
+test('steps by id leave the dialog, the selection and the own starts alone', async t => {
+  setActivePinia(createPinia())
+  const store = useWikiOperationsStore()
+  store.operations = [
+    operation('shown'),
+    operation('other', { state: 'awaiting_choice' })
+  ]
+  store.selectedId = 'shown'
+  store.dialog = true
+  t.mock.method(wikiOperationsApi, 'choose', async (id: string) =>
+    operation(id, { state: 'queued' })
+  )
+  t.mock.method(wikiOperationsApi, 'targets', async (id: string) =>
+    operation(id, { state: 'running' })
+  )
+  await store.chooseFor('other', { presetId: 'pi' })
+  assert.equal(
+    store.operations.find(item => item.id === 'other')?.state,
+    'queued'
+  )
+  await store.confirmTargetsFor('other', { wikiIds: ['w'] })
+  assert.equal(
+    store.operations.find(item => item.id === 'other')?.state,
+    'running'
+  )
+  assert.equal(store.selectedId, 'shown')
+  assert.equal(store.dialog, true)
+  assert.equal(store.ownStarts.size, 0)
+  assert.equal(store.error, null)
+})
+
+test('a refused step by id is thrown, shows no dialog error and forgets the cancellation', async t => {
+  setActivePinia(createPinia())
+  const store = useWikiOperationsStore()
+  store.operations = [operation('o1', { state: 'awaiting_choice' })]
+  t.mock.method(wikiOperationsApi, 'cancel', async () => {
+    throw new Error('Conflict')
+  })
+  await assert.rejects(store.cancelFor('o1'), /Conflict/)
+  assert.equal(store.error, null)
+  assert.equal(store.ownCancellations.has('o1'), false)
+  assert.equal(await store.cancel('o1'), false)
+  assert.equal(store.error, 'Conflict')
+})
+
+test('a saved answer is remembered without selecting the new operation', async t => {
+  setActivePinia(createPinia())
+  const store = useWikiOperationsStore()
+  store.operations = [operation('q1', { kind: 'query', state: 'completed' })]
+  t.mock.method(wikiOperationsApi, 'saveAnswer', async () =>
+    operation('s1', { kind: 'save_answer' })
+  )
+  await store.saveAnswerFor('q1', ['w1'])
+  assert.equal(store.savedAnswers.has('q1'), true)
+  assert.equal(store.selectedId, null)
+  assert.equal(store.ownStarts.size, 0)
+})

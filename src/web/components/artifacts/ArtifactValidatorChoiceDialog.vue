@@ -1,22 +1,27 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { presetOptions as buildPresetOptions } from '@/utils/agent-preset-options'
 import { useI18n } from 'vue-i18n'
-import { useEventListener } from 'quasar'
-import { apiGet, apiPost } from '@/api/client'
 import { useAgentStore } from '@/stores/agent-store'
 import { useAgentTemplateStore } from '@/stores/agent-template-store'
 import { errorMessage } from '@/utils/error-message'
-import { singleFlight } from '@/utils/single-flight'
+import { requestPlacement } from '@/utils/request-placement'
+import { useValidatorChoiceStore } from '@/stores/validator-choice-store'
+import { useChatRequestToast } from '@/composables/use-chat-request-toast'
 import AgentPresetSelect from '@/components/agent/AgentPresetSelect.vue'
 import AgentTemplatePicker from '@/components/agent/AgentTemplatePicker.vue'
-import type { AgentStartChoice, PendingValidatorChoice } from '@/api/types'
+import type { AgentStartChoice } from '@/api/types'
 
 const { t } = useI18n()
 const agent = useAgentStore()
 const templates = useAgentTemplateStore()
-const requests = shallowRef<PendingValidatorChoice[]>([])
-const request = computed(() => requests.value[0])
+const choices = useValidatorChoiceStore()
+// A request of a shown chat is answered in that chat; one of a closed chat is dead.
+const request = computed(() =>
+  choices.requests.find(
+    item => requestPlacement(agent, item.sessionId, 'hold') === 'global'
+  )
+)
 const requester = computed(() => {
   const id = request.value?.sessionId
   return id ? (agent.chats[id]?.info.name ?? id) : ''
@@ -48,24 +53,23 @@ const selection = computed<AgentStartChoice | null>(() => {
     ? { presetId: presetId.value }
     : null
 })
-const refresh = singleFlight(async () => {
-  try {
-    requests.value = await apiGet<PendingValidatorChoice[]>(
-      '/api/artifact-validator-choices'
-    )
-  } catch (cause) {
-    error.value = errorMessage(cause)
-  }
-})
-
+// Requests that already told a hidden chat about them; one toast per request.
+const announced = new Set<string>()
+const toChat = useChatRequestToast()
 watch(
-  () => agent.artifactActionsVersion,
-  () => void refresh(),
+  () =>
+    choices.requests.filter(
+      item => requestPlacement(agent, item.sessionId, 'hold') === 'chat'
+    ),
+  inChat => {
+    for (const item of inChat) {
+      if (announced.has(item.id)) continue
+      announced.add(item.id)
+      toChat(item.sessionId)
+    }
+  },
   { immediate: true }
 )
-useEventListener(document, 'visibilitychange', () => {
-  if (document.visibilityState === 'visible') void refresh()
-})
 watch(
   () => request.value?.id,
   () => {
@@ -82,12 +86,11 @@ async function decide(choice: AgentStartChoice | null) {
   busy.value = true
   error.value = ''
   try {
-    await apiPost(`/api/artifact-validator-choices/${current.id}`, { choice })
+    await choices.decide(current.id, choice)
   } catch (cause) {
     if (request.value?.id === current.id) error.value = errorMessage(cause)
     if (choice && 'templateId' in choice) void templates.load()
   } finally {
-    await refresh()
     busy.value = false
   }
 }
@@ -126,7 +129,12 @@ async function decide(choice: AgentStartChoice | null) {
             :disable="busy || template !== null"
             @update:model-value="presetId = $event"
           />
-          <div v-if="error" role="alert" class="text-negative">{{ error }}</div>
+          <div
+            v-if="error || choices.error"
+            role="alert"
+            class="text-negative"
+            >{{ error || choices.error }}</div
+          >
         </q-card-section>
         <q-card-actions align="right">
           <q-btn

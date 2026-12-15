@@ -5,6 +5,9 @@ import {
   mkdir,
   writeFile,
   readFile,
+  readdir,
+  lstat,
+  symlink,
   rename,
   rm
 } from 'node:fs/promises'
@@ -428,4 +431,239 @@ test('deleting a missing note releases its path for a new note', async t => {
   const created = await service.save('a.md', '# New')
   assert.notEqual(created.id, note.id)
   assert.equal((await service.read('a.md')).text.includes('# New'), true)
+})
+
+test('folder deletion confirms current contents, archives all files and releases old paths', async t => {
+  const { service, root } = await setup(t)
+  const note = await service.save('a/n.md', '# Note')
+  const old = await service.save('a/old.md', '# Deleted before folder')
+  const index = await service.index()
+  await service.delete(old.id!, index.storageId!)
+  await mkdir(join(root, 'a/empty'))
+  await writeFile(join(root, 'a/.hidden'), 'hidden')
+  await writeFile(join(root, 'a/data.bin'), 'data')
+  const first = await service.deleteFolder('a', index.storageId!)
+  assert.equal(first.status, 'confirmation-required')
+  assert.equal(first.count, 1)
+  assert.ok((await lstat(join(root, 'a'))).isDirectory())
+  const done = await service.deleteFolder('a', index.storageId!, first.revision)
+  assert.equal(done.status, 'deleted')
+  const archive = (await readdir(root)).find(name =>
+    name.startsWith('.githuman-deleted-')
+  )!
+  assert.ok(archive)
+  assert.equal(await readFile(join(root, archive, '.hidden'), 'utf8'), 'hidden')
+  assert.equal(await readFile(join(root, archive, 'data.bin'), 'utf8'), 'data')
+  assert.ok((await lstat(join(root, archive, 'empty'))).isDirectory())
+  assert.ok(
+    (await readFile(join(root, archive, 'n.md'), 'utf8')).includes('# Note')
+  )
+  assert.equal(
+    (await service.index()).entries.some(
+      entry => entry.path === 'a' || entry.path.includes(archive)
+    ),
+    false
+  )
+  assert.equal(
+    (await service.identity.descriptor(note.id!, index.storageId!)).note
+      .presence,
+    'deleted'
+  )
+  const replacement = await service.save('a/n.md', '# Replacement')
+  assert.notEqual(replacement.id, note.id)
+  await service.save('a/old.md', '# New')
+  await assert.rejects(service.read(archive + '/n.md'), { statusCode: 404 })
+})
+
+test('folder deletion rechecks versions and folder identity even when note count is unchanged', async t => {
+  const { service, root } = await setup(t)
+  const note = await service.save('a/n.md', '# One')
+  const { storageId } = await service.index()
+  const first = await service.deleteFolder('a', storageId!)
+  await service.save('a/n.md', '# Changed', note.version)
+  const changed = await service.deleteFolder('a', storageId!, first.revision)
+  assert.equal(changed.status, 'confirmation-required')
+  assert.equal(changed.count, 1)
+  assert.notEqual(changed.revision, first.revision)
+  await rename(join(root, 'a'), join(root, 'previous'))
+  await mkdir(join(root, 'a'))
+  const empty = await service.deleteFolder('a', storageId!, changed.revision)
+  assert.equal(empty.status, 'confirmation-required')
+  assert.equal(empty.count, 0)
+  assert.equal(
+    (await service.deleteFolder('a', storageId!, empty.revision)).status,
+    'deleted'
+  )
+})
+
+test('empty folders archive after one confirmation and preserve nested symlinks without following them', async t => {
+  const { service, root } = await setup(t)
+  await mkdir(join(root, 'empty'))
+  await writeFile(join(root, 'outside.txt'), 'outside')
+  await symlink(join(root, 'outside.txt'), join(root, 'empty/link'))
+  const { storageId } = await service.index()
+  assert.equal(
+    (await service.deleteFolder('empty', storageId!)).status,
+    'deleted'
+  )
+  assert.equal(await readFile(join(root, 'outside.txt'), 'utf8'), 'outside')
+  const archive = (await readdir(root)).find(name =>
+    name.startsWith('.githuman-deleted-')
+  )!
+  assert.ok((await lstat(join(root, archive, 'link'))).isSymbolicLink())
+})
+
+test('folder archive rejects root, reserved assets, traversal, symlink targets and wrong storage', async t => {
+  const { service, root } = await setup(t)
+  await mkdir(join(root, 'a'))
+  await mkdir(join(root, 'assets'))
+  await symlink(join(root, 'a'), join(root, 'alias'))
+  const { storageId } = await service.index()
+  for (const path of ['', '.', '../a', 'assets', 'assets/child', 'alias']) {
+    await assert.rejects(service.deleteFolder(path, storageId!), {
+      statusCode: 400
+    })
+  }
+  await assert.rejects(service.deleteFolder('a', 'another-storage'), {
+    statusCode: 400
+  })
+})
+
+test('folder archive recovers after disk move before catalog commit and leaves a new source untouched', async t => {
+  const { service, root } = await setup(t)
+  const note = await service.save('a/n.md', '# Original')
+  const { storageId } = await service.index()
+  const first = await service.deleteFolder('a', storageId!)
+  const put = mock.method(service.identity.catalog, 'put', () => {
+    throw new Error('Simulated catalog failure')
+  })
+  await assert.rejects(
+    service.deleteFolder('a', storageId!, first.revision),
+    /Simulated/
+  )
+  put.mock.restore()
+  assert.equal(service.identity.catalog.operations().length, 1)
+  await mkdir(join(root, 'a'))
+  await writeFile(join(root, 'a/new.md'), '# New source')
+  await service.index()
+  assert.equal(service.identity.catalog.operations().length, 0)
+  assert.equal(
+    (await service.identity.descriptor(note.id!, storageId!)).note.presence,
+    'deleted'
+  )
+  assert.equal(await readFile(join(root, 'a/new.md'), 'utf8'), '# New source')
+  await service.identity.operations.recover()
+  assert.equal(await readFile(join(root, 'a/new.md'), 'utf8'), '# New source')
+})
+
+test('folder archive blocks unfinished rewrites that still need the subtree', async t => {
+  const { service } = await setup(t)
+  const note = await service.save('a/n.md', '# N')
+  const { storageId } = await service.index()
+  const operation = {
+    id: '00000000-0000-4000-8000-000000000221',
+    source: '',
+    target: '',
+    folder: false,
+    moved: true,
+    committed: true,
+    moves: [],
+    writes: [
+      {
+        id: note.id!,
+        path: 'a/n.md',
+        before: 'different',
+        after: 'other',
+        done: false
+      }
+    ]
+  }
+  service.identity.catalog.operation(operation)
+  await assert.rejects(service.deleteFolder('a', storageId!), {
+    statusCode: 409
+  })
+})
+
+test('unrecoverable deletion blocks synchronization before a reused path can change the old identity', async t => {
+  const { service, root } = await setup(t)
+  const note = await service.save('a/n.md', '# Original')
+  const { storageId } = await service.index()
+  const first = await service.deleteFolder('a', storageId!)
+  const put = mock.method(service.identity.catalog, 'put', () => {
+    throw new Error('Simulated commit failure')
+  })
+  await assert.rejects(
+    service.deleteFolder('a', storageId!, first.revision),
+    /Simulated/
+  )
+  put.mock.restore()
+  const previous = service.identity.catalog.get(note.id!)
+  const archive = (await readdir(root)).find(name =>
+    name.startsWith('.githuman-deleted-')
+  )!
+  await rename(join(root, archive), join(root, '.saved-archive'))
+  await mkdir(join(root, archive))
+  await mkdir(join(root, 'a'))
+  await writeFile(join(root, 'a/n.md'), '# New occupant')
+  await assert.rejects(service.index(), { statusCode: 409 })
+  assert.deepEqual(service.identity.catalog.get(note.id!), previous)
+  await rm(join(root, archive), { recursive: true })
+  await rename(join(root, '.saved-archive'), join(root, archive))
+  await service.index()
+  const fresh = await service.read('a/n.md')
+  assert.notEqual(fresh.id, note.id)
+  assert.equal(
+    (await service.identity.descriptor(note.id!, storageId!)).note.presence,
+    'deleted'
+  )
+})
+
+test('folder deletion observes writer ownership and survives service restart with its pending intent', async t => {
+  const { service, root, db } = await setup(t)
+  await service.save('a/n.md', '# Original')
+  const { storageId } = await service.index()
+  const first = await service.deleteFolder('a', storageId!)
+  const owner = mock.method(
+    service.identity.writer,
+    'assertOwner',
+    async () => {
+      throw new Error('Lost writer')
+    }
+  )
+  await assert.rejects(
+    service.deleteFolder('a', storageId!, first.revision),
+    /Lost writer/
+  )
+  owner.mock.restore()
+  assert.ok((await lstat(join(root, 'a'))).isDirectory())
+  const put = mock.method(service.identity.catalog, 'put', () => {
+    throw new Error('Simulated commit failure')
+  })
+  await assert.rejects(
+    service.deleteFolder('a', storageId!, first.revision),
+    /Simulated/
+  )
+  put.mock.restore()
+  await service.identity.close()
+  const restarted = new NotesService(root, root, false, createEventBus(), db)
+  try {
+    assert.deepEqual((await restarted.index()).entries, [])
+    assert.equal(restarted.identity.catalog.operations().length, 0)
+  } finally {
+    await restarted.identity.close()
+  }
+})
+
+test('rename from a folder chooser rejects a disappeared parent without creating it', async t => {
+  const { service } = await setup(t)
+  const note = await service.save('n.md', '# N')
+  const { revision } = await service.index()
+  await assert.rejects(
+    service.rename('n.md', 'n.md', false, 'gone/n.md', note.id, revision, true),
+    { statusCode: 409 }
+  )
+  assert.equal((await service.read('n.md')).id, note.id)
+  assert.ok(
+    !(await service.index()).entries.some(entry => entry.path === 'gone')
+  )
 })

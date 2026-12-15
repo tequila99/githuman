@@ -4,7 +4,10 @@ import {
 } from '../../shared/wiki/operation-state'
 import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
-import { wikiOperationsApi } from '@/api/wiki-operations'
+import {
+  wikiOperationsApi,
+  type WikiOperationTargetsInput
+} from '@/api/wiki-operations'
 import type { AgentStartChoice, WikiOperation } from '@/api/types'
 import { errorMessage } from '@/utils/error-message'
 import { singleFlight } from '@/utils/single-flight'
@@ -40,6 +43,8 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
   )
   const loaded = ref(false)
   const ownCancellations = new Set<string>()
+  // Queries whose answer this tab saved from a chat card: the card is done.
+  const savedAnswers = shallowRef<ReadonlySet<string>>(new Set())
   // Operations that this tab started: their next step opens a dialog here.
   const ownStarts = new Set<string>()
   let selectionVersion = 0
@@ -228,12 +233,26 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
     return next
   }
 
+  /**
+   * Runs a step of the operation with this id. It touches no dialog state, so
+   * a chat card can answer while the dialog shows another operation. A refusal
+   * is thrown for the caller to show.
+   */
+  async function stepFor(
+    id: string,
+    request: (id: string) => Promise<WikiOperation>
+  ) {
+    const version = ++requestVersion
+    const next = await request(id)
+    upsert(next, version)
+    return next
+  }
+
   /** Runs a step of the selected operation; true when the server accepted it. */
   async function step(request: (id: string) => Promise<WikiOperation>) {
     if (!operation.value) return false
-    const version = ++requestVersion
     try {
-      upsert(await request(operation.value.id), version)
+      await stepFor(operation.value.id, request)
       return true
     } catch (cause) {
       error.value = errorMessage(cause)
@@ -241,15 +260,27 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
     }
   }
 
-  function confirmTargets(input: {
-    wikiIds: string[]
-    newWiki?: {
-      requestId: string
-      name: string
-      description?: string
-      language: 'en' | 'ru'
-    }
-  }) {
+  function chooseFor(id: string, choice: AgentStartChoice | null) {
+    return stepFor(id, next => wikiOperationsApi.choose(next, choice))
+  }
+
+  function confirmTargetsFor(id: string, input: WikiOperationTargetsInput) {
+    return stepFor(id, next => wikiOperationsApi.targets(next, input))
+  }
+
+  /** Saves the answer of a query from a chat card; the dialog stays as it is. */
+  async function saveAnswerFor(id: string, wikiIds: string[]) {
+    const next = await stepFor(id, query =>
+      wikiOperationsApi.saveAnswer(query, {
+        requestId: crypto.randomUUID(),
+        wikiIds
+      })
+    )
+    savedAnswers.value = new Set([...savedAnswers.value, id])
+    return next
+  }
+
+  function confirmTargets(input: WikiOperationTargetsInput) {
     return step(id => wikiOperationsApi.targets(id, input))
   }
 
@@ -257,15 +288,23 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
     return step(id => wikiOperationsApi.choose(id, choice))
   }
 
-  async function cancel(id = selectedId.value) {
-    if (!id) return false
+  /** Cancels an operation; the toast of this tab stays silent. A refusal is thrown. */
+  async function cancelFor(id: string) {
     ownCancellations.add(id)
-    const request = ++requestVersion
     try {
-      upsert(await wikiOperationsApi.cancel(id), request)
-      return true
+      return await stepFor(id, next => wikiOperationsApi.cancel(next))
     } catch (cause) {
       ownCancellations.delete(id)
+      throw cause
+    }
+  }
+
+  async function cancel(id = selectedId.value) {
+    if (!id) return false
+    try {
+      await cancelFor(id)
+      return true
+    } catch (cause) {
       error.value = errorMessage(cause)
       return false
     }
@@ -288,6 +327,7 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
     loaded,
     ownCancellations,
     ownStarts,
+    savedAnswers,
     operation,
     note,
     dialog,
@@ -305,7 +345,11 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
     ask,
     saveAnswer,
     confirmTargets,
+    confirmTargetsFor,
     choose,
+    chooseFor,
+    saveAnswerFor,
+    cancelFor,
     cancel,
     changed
   }

@@ -404,7 +404,15 @@ export default {
     }
   },
   notes: {
+    confirmMove: 'Confirm move',
+    moveNoteToRoot:
+      'Do you really want to move the note “{path}” to the notes root folder?',
+    moveFolderToRoot:
+      'Do you really want to move the folder “{path}” to the notes root folder?',
+    moveYes: 'Yes',
+    moveNo: 'No',
     copyNoteName: 'Copy note name',
+    copyNoteTitle: 'Copy note title',
     writerLockTitle: 'Recover notes storage?',
     writerLockWarning:
       'The notes lock file is empty, so its owner cannot be identified. Remove it only if no other instance is writing to this notes storage. Your pending operation will be retried.',
@@ -449,8 +457,9 @@ export default {
       }
     },
     delete: 'Delete',
-    deleteFailed: 'Could not delete the note',
-    moveFailed: 'Could not move the note',
+    deleteFailed: 'Could not delete the entry',
+    moveFailed: 'Could not move the entry',
+    noteMoved: 'The note moved or changed. Try again.',
     parentFolder: 'Parent folder',
     noteNameHint:
       'Create in {folder}. Enter a file name; .md is added automatically.',
@@ -472,8 +481,15 @@ export default {
     movedFile: 'Moved file',
     confirmDeletion: 'Confirm deletion',
     moreIssues: 'More issues',
-    moveFolder: 'Move to another folder',
-    destinationFolder: 'Destination folder (empty for root)',
+    move: 'Move',
+    chooseDestination: 'Choose an available destination folder.',
+    entryUnavailable: 'The entry is no longer available.',
+    deleteFolderConfirm:
+      'Delete folder {path}? Its files will be kept in a hidden archive.',
+    deleteNonemptyFolderConfirm:
+      'Folder {path} is not empty (one note). Delete it and its contents? | Folder {path} is not empty ({count} notes). Delete it and its contents?',
+    deleteNoteConfirm: 'Delete note {path}?',
+    destinationFolder: 'Destination folder',
     rename: 'Rename',
     cancelRename: 'Cancel',
     newName: 'New name',
@@ -1115,6 +1131,24 @@ export default {
       'This output was truncated before display. Missing data cannot be expanded.'
   },
   agent: {
+    ui: {
+      chatClosed: 'The chat is closed or closing.',
+      conflict: 'The chat is busy or unavailable. Wait until it is ready.',
+      busy: 'The agent is responding. Wait for the turn to finish.',
+      handoff: 'This chat was handed off to another agent.',
+      reserved: 'This chat is reserved for a handoff.',
+      sending: 'Sending. Wait for confirmation.',
+      heading: 'Interface from agent',
+      closed: 'Interface closed by agent',
+      action: 'Action: {name}',
+      unavailable: 'Actions require an idle open chat without a handoff lock.',
+      stale:
+        'The form is stale or deleted. Check its current version before sending.',
+      chip: 'Interface action: {id}',
+      openUrl: 'Open this address in a new tab?',
+      confirm: 'Open',
+      cancel: 'Cancel'
+    },
     bus: {
       waitingAsk: 'Waiting for ask reply',
       askState: {
@@ -1151,7 +1185,14 @@ export default {
       retry: 'Retry',
       reload: 'Reload',
       changed:
-        'The assignment changed elsewhere. Load the latest selection before changing tasks.'
+        'The assignment changed elsewhere. Load the latest selection before changing tasks.',
+      renameTitle: 'Change the chat title?',
+      renameMessage: 'Rename "{current}" to "{name}"?',
+      renameFirst:
+        'The chat has several tasks. The title follows the first one.',
+      renameYes: 'Rename',
+      renameNo: 'Keep the title',
+      renameFailed: 'Could not rename the chat'
     },
     title: 'Agent',
     unavailable: 'not installed',
@@ -1307,6 +1348,37 @@ export default {
       create: 'Create',
       cancel: 'Cancel'
     },
+    systemRequest: {
+      heading: 'Application request',
+      goToChat: 'Go to chat',
+      resolvedElsewhere: 'Already decided elsewhere, or the request changed.',
+      stale: 'The options changed. Choose again.',
+      failed: 'The answer was not sent.',
+      agent: 'Agent',
+      agentText: 'Text from the agent',
+      newWikiFromAgent: 'New wiki from the agent',
+      pickAgent: 'Choose an agent.',
+      pickWiki: 'Choose at least one wiki.',
+      reject: 'Reject',
+      cancel: 'Cancel',
+      validator: { start: 'Start' },
+      librarian: {
+        info: 'Choose a librarian for the operation.',
+        start: 'Start'
+      },
+      targets: {
+        title: 'The librarian proposed wikis',
+        wikis: 'Wikis',
+        confirm: 'Confirm',
+        openNewWiki: 'Create a new wiki…'
+      },
+      answer: {
+        title: 'Save the answer to wikis',
+        wikis: 'Wikis',
+        save: 'Save'
+      },
+      waitingToast: 'Chat "{name}" waits for your answer'
+    },
     chats: {
       title: 'Chats',
       add: 'New chat',
@@ -1321,7 +1393,19 @@ export default {
         '"{name}" is still working. Closing it stops the agent and discards the answer in progress.',
       keep: 'Keep open',
       closeFailed: 'Could not close the chat',
-      needsAnswer: 'waiting for your answer'
+      rename: 'Rename',
+      renameTitle: 'Rename chat',
+      renameSave: 'Save',
+      renameUnique:
+        'Another chat has this name. This chat will be called "{name}".',
+      renameFailed: 'Could not rename the chat',
+      clear: 'Clear',
+      clearTitle: 'Clear this chat?',
+      clearMessage:
+        '"{name}" starts a new conversation with the same agent, model, reasoning level and task. The transcript and the agent context are removed.',
+      clearFailed: 'Could not clear the chat',
+      needsAnswer: 'waiting for your answer',
+      missing: 'The chat was closed while the item was being added.'
     },
     context: {
       artifact: 'Artifact: {name}',
