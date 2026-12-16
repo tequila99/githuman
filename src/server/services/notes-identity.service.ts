@@ -510,6 +510,35 @@ export class NotesIdentityService {
       ])
     )
   }
+  folderNotes(storageId: string, folder: string) {
+    return this.run(async () => {
+      this.assertStorage(storageId)
+      if (folder) await this.files.path(folder, false)
+      const entries = await this.synchronize()
+      if (folder) {
+        const entry = entries.find(item => item.path === folder)
+        if (!entry) throw new NotFoundError('Folder not found.')
+        if (!entry.folder) throw new BadRequestError('Expected a notes folder.')
+      }
+      return this.catalog
+        .all()
+        .filter(
+          note =>
+            note.presence === 'present' &&
+            !note.deletedAt &&
+            !note.redirectId &&
+            // A file inside the absence grace period is already gone from disk.
+            !this.absentSince.has(note.id) &&
+            (!folder || note.path.startsWith(folder + '/'))
+        )
+        .map(note => ({ noteId: note.id, path: note.path }))
+        .sort(
+          (a, b) =>
+            a.path.localeCompare(b.path) || a.noteId.localeCompare(b.noteId)
+        )
+    })
+  }
+
   index(): Promise<Omit<NotesIndex, 'warning'>> {
     return this.run(async () => {
       const entries = await this.synchronize()

@@ -3,7 +3,11 @@ import { join } from 'node:path'
 import { stringify } from 'yaml'
 import { WikiFilesRepository } from '../../repositories/wiki-files.repo.ts'
 import type { WikiRow } from '../../repositories/wiki.repo.ts'
-import type { WikiIngestRepository } from '../../repositories/wiki-ingest.repo.ts'
+import type {
+  WikiIngestRepository,
+  WikiSourceRow
+} from '../../repositories/wiki-ingest.repo.ts'
+import type { WikiIngestReceipt } from '../../../shared/wiki/types.ts'
 import { WikiInputError } from '../../errors/wiki.ts'
 import { sha256Hex } from '../../utils/hash.ts'
 import {
@@ -15,6 +19,18 @@ import {
 import { slugify } from '../../../shared/wiki/slug.ts'
 import { splitNote } from '../../../shared/notes/document.ts'
 import { noteReferences } from '../../../shared/notes/references.ts'
+
+export function skippedReceipt(source: WikiSourceRow): WikiIngestReceipt {
+  return {
+    sourceId: source.id,
+    sourceFile: source.file,
+    pagesCreated: [],
+    pagesUpdated: [],
+    backlinks: [],
+    imagesSkipped: 0,
+    logRotated: false
+  }
+}
 
 export interface FrozenNote {
   storageId: string

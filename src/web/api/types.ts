@@ -213,6 +213,8 @@ export type {
   UpdateWikiInput,
   WikiOperation,
   WikiOperationTarget,
+  ScanWikiIngestInput,
+  WikiIngestScan,
   StartWikiIngestInput,
   WikiAnswer,
   WikiCitation,

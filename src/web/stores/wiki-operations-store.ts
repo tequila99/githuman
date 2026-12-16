@@ -8,7 +8,11 @@ import {
   wikiOperationsApi,
   type WikiOperationTargetsInput
 } from '@/api/wiki-operations'
-import type { AgentStartChoice, WikiOperation } from '@/api/types'
+import type {
+  AgentStartChoice,
+  StartWikiIngestInput,
+  WikiOperation
+} from '@/api/types'
 import { errorMessage } from '@/utils/error-message'
 import { singleFlight } from '@/utils/single-flight'
 
@@ -165,17 +169,26 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
    */
   async function started(request: () => Promise<WikiOperation>) {
     const selection = selectionVersion
-    const version = ++requestVersion
     try {
-      const next = await request()
-      ownStarts.add(next.id)
-      upsert(next, version)
+      const next = await recordStart(request)
       if (selection === selectionVersion) selectedId.value = next.id
       return next
     } catch (cause) {
       error.value = errorMessage(cause)
       return null
     }
+  }
+
+  async function recordStart(request: () => Promise<WikiOperation>) {
+    const version = ++requestVersion
+    const next = await request()
+    ownStarts.add(next.id)
+    upsert(next, version)
+    return next
+  }
+
+  function startFolderNote(input: StartWikiIngestInput) {
+    return recordStart(() => wikiOperationsApi.start(input))
   }
 
   function start(input: {
@@ -341,6 +354,7 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
     openOperation,
     loadOperation,
     startLint,
+    startFolderNote,
     start,
     ask,
     saveAnswer,

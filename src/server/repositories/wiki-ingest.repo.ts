@@ -15,6 +15,7 @@ export interface WikiOperationRow {
   phase: string
   requestId: string
   requestDigest: string
+  deduplication: 'content' | 'note'
   wikiIds: string[]
   question: string | null
   sourceKind: 'note' | 'query-answer'
@@ -122,6 +123,7 @@ interface RawOperationRow {
   phase: string
   request_id: string
   request_digest: string
+  deduplication: WikiOperationRow['deduplication']
   wiki_ids: string
   question: string | null
   source_kind: 'note' | 'query-answer'
@@ -207,6 +209,7 @@ function operationRow(row: RawOperationRow): WikiOperationRow {
     phase: row.phase,
     requestId: row.request_id,
     requestDigest: row.request_digest,
+    deduplication: row.deduplication,
     wikiIds: JSON.parse(row.wiki_ids) as string[],
     question: row.question,
     sourceKind: row.source_kind,
@@ -331,7 +334,7 @@ export class WikiIngestRepository {
   }
   insertOperation(row: WikiOperationRow): void {
     this.statement(
-      'INSERT INTO wiki_operations(id,kind,state,phase,request_id,request_digest,wiki_ids,question,source_kind,current_wiki_id,note_ref,source_id,source_origin_id,source_file,source_text,source_hash,source_note_path,preset_id,launch,session_id,requester,route_proposal,result,answer_text,answer_hash,citations,error,created_at,started_at,finished_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+      'INSERT INTO wiki_operations(id,kind,state,phase,request_id,request_digest,deduplication,wiki_ids,question,source_kind,current_wiki_id,note_ref,source_id,source_origin_id,source_file,source_text,source_hash,source_note_path,preset_id,launch,session_id,requester,route_proposal,result,answer_text,answer_hash,citations,error,created_at,started_at,finished_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
     ).run(
       row.id,
       row.kind,
@@ -339,6 +342,7 @@ export class WikiIngestRepository {
       row.phase,
       row.requestId,
       row.requestDigest,
+      row.deduplication,
       JSON.stringify(row.wikiIds),
       row.question,
       row.sourceKind,
@@ -556,6 +560,21 @@ export class WikiIngestRepository {
     ) as RawSourceRow | undefined
     return row && sourceRow(row)
   }
+  publishedNoteIds(wikiId: string, storageId: string): Set<string> {
+    const rows = this.statement(
+      'SELECT DISTINCT note_id FROM wiki_sources WHERE wiki_id=? AND note_storage_id=? AND note_id IS NOT NULL'
+    ).all(wikiId, storageId) as { note_id: string }[]
+    return new Set(rows.map(row => row.note_id))
+  }
+
+  duplicateNote(operation: WikiOperationRow, wikiId: string) {
+    if (!operation.noteRef || !operation.sourceHash) return undefined
+    const { storageId, noteId } = operation.noteRef
+    return operation.deduplication === 'note'
+      ? this.latestSource(wikiId, storageId, noteId)
+      : this.sourceByDedup(wikiId, storageId, noteId, operation.sourceHash)
+  }
+
   sourceByDedup(
     wikiId: string,
     storageId: string,

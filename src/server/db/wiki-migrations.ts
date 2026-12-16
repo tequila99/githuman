@@ -247,6 +247,10 @@ export function applyWikiMigrations(db: DatabaseSync): void {
     name: string
   }[]
   for (const [column, definition] of [
+    [
+      'deduplication',
+      "TEXT NOT NULL DEFAULT 'content' CHECK(deduplication IN ('content','note'))"
+    ],
     ['preset_id', 'TEXT'],
     ['question', 'TEXT'],
     ['source_kind', "TEXT NOT NULL DEFAULT 'note'"],

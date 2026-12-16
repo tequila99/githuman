@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { TerminalRunning } from '../../../shared/terminal/types.ts'
 
 // Give processes time to react to SIGHUP before SIGKILL.
@@ -122,7 +123,7 @@ export async function terminateProcesses(pid: number): Promise<void> {
     signalProcess(pid, signal)
   }
   signalAll('SIGHUP')
-  await new Promise<void>(resolve => setTimeout(resolve, TERMINATE_GRACE_MS))
+  await delay(TERMINATE_GRACE_MS)
   // A PID can be reused in the grace time. The risk is accepted: PIDs wrap slowly.
   signalAll('SIGKILL')
 }
