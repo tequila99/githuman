@@ -2,6 +2,8 @@ import { apiGet, apiPost } from '@/api/client'
 import type {
   AgentStartChoice,
   StartWikiIngestInput,
+  ScanWikiIngestInput,
+  WikiIngestScan,
   StartWikiLintInput,
   WikiOperation,
   WikiQueryInput,
@@ -33,6 +35,8 @@ export const wikiOperationsApi = {
       '/api/wiki/operations' + (active ? '?active=true' : ''),
       signal
     ),
+  scan: (input: ScanWikiIngestInput) =>
+    apiPost<WikiIngestScan>('/api/wiki/ingest/scan', input),
   start: (input: StartWikiIngestInput) =>
     apiPost<WikiOperation>('/api/wiki/operations', input),
   startLint: (input: StartWikiLintInput) =>

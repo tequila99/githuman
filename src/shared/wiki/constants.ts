@@ -26,7 +26,7 @@ export const WIKI_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 /** Total source image bytes that one ingest prompt may carry. */
 export const WIKI_IMAGES_TOTAL_MAX_BYTES = 20 * 1024 * 1024
 /** Live librarian sessions. This is not MAX_AGENT_SESSIONS. */
-export const WIKI_MAX_LIBRARIANS = 3
+export const WIKI_MAX_LIBRARIANS = 5
 /** Time after which a finished operation report is no longer readable. */
 export const WIKI_REPORT_TTL_MS = 5 * 60 * 1000
 /** Lines of log.md after which the server archives the log. */
@@ -51,6 +51,8 @@ export const WIKI_MAX_CITATIONS = 100
 export const WIKI_ANSWER_TTL_MS = WIKI_REPORT_TTL_MS
 /** Retry window of a terminal query result on the agent bus. */
 export const WIKI_QUERY_OUTBOX_RETRY_MS = 5 * 60 * 1000
+/** Candidates that one folder scan returns. Each candidate costs one librarian session. */
+export const WIKI_FOLDER_INGEST_MAX = 200
 /** Notes folder for sources that a chat composes for an ingest (ADR 0157). */
 export const WIKI_INBOX_FOLDER = 'Wiki inbox'
 /** Longest title of a chat source, in Unicode code points. */

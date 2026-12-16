@@ -4,6 +4,8 @@ import { ERROR_RESPONSES } from '../../shared/http/schemas.ts'
 import { requireNotesOrigin } from '../hooks/notes/same-origin.ts'
 import type { RequestAccess } from '../hooks/access/require-access.ts'
 import {
+  ScanWikiIngestBody,
+  WikiIngestScanSchema,
   StartWikiIngestBody,
   StartWikiLintBody,
   WikiOperationChoiceBody,
@@ -35,6 +37,18 @@ export async function wikiOperationRoutes(
 ): Promise<void> {
   const typed = app.withTypeProvider<TypeBoxTypeProvider>()
   app.addHook('onRequest', requireNotesOrigin)
+  typed.post(
+    '/api/wiki/ingest/scan',
+    {
+      schema: {
+        tags: ['wiki'],
+        summary: 'Scan a notes folder for sources missing from a wiki',
+        body: ScanWikiIngestBody,
+        response: { 200: WikiIngestScanSchema, ...ERROR_RESPONSES }
+      }
+    },
+    request => service.scan(request.body)
+  )
   typed.get(
     '/api/wiki/operations',
     {

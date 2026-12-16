@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, symlink } from 'node:fs/promises'
+import { applyWikiMigrations } from '../../../src/server/db/wiki-migrations.ts'
+import { canonicalJson } from '../../../src/shared/utils/canonical-json.ts'
+import { sha256Hex } from '../../../src/server/utils/hash.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -22,6 +25,7 @@ import { DEFAULT_LIBRARIAN_ROLE } from '../../../src/shared/agent-templates/cons
 import {
   WIKI_ANSWER_MAX_BYTES,
   WIKI_ANSWER_TTL_MS,
+  WIKI_FOLDER_INGEST_MAX,
   WIKI_QUERY_OUTBOX_RETRY_MS
 } from '../../../src/shared/wiki/constants.ts'
 
@@ -437,7 +441,7 @@ async function queryHarness(
     { requestId: 'w1', name: 'First', language: 'en' },
     'user'
   )
-  return { db, wiki, service, create, target, clock, ...stub }
+  return { db, wiki, notes, templates, service, create, target, clock, ...stub }
 }
 
 test('a device query keeps no bus outbox', async t => {
@@ -992,6 +996,305 @@ test('ingest publishes state and kind for choice, targets and cancellation', asy
   assert.equal(failed.state, 'failed')
   assert.equal(events.at(-1)?.state, 'failed')
   assert.ok(events.every(event => event.kind === 'ingest'))
+})
+
+test('folder scan counts only present descendants with a source in this wiki and storage', async t => {
+  const { db, notes, service, target } = await queryHarness(t)
+  const published = await notes.save('a/First.md', '# First')
+  const nested = await notes.save('a/sub/Nested.md', '# Nested')
+  await notes.save('ab/Outside.md', '# Outside')
+  await notes.folder('empty')
+  const removed = await notes.save('a/Removed.md', '# Removed')
+  await notes.delete(removed.id!, removed.storageId!)
+  const missing = await notes.save('a/Missing.md', '# Missing')
+  const storageId = published.storageId!
+  const source = {
+    id: randomUUID(),
+    wikiId: target.id,
+    file: 'old.md',
+    kind: 'note' as const,
+    noteStorageId: storageId,
+    noteId: published.id!,
+    notePath: published.path,
+    queryOperationId: null,
+    answerHash: null,
+    contentHash: 'old',
+    images: [],
+    createdAt: new Date().toISOString()
+  }
+  const repo = new WikiIngestRepository(db)
+  repo.putSource(source)
+  repo.putSource({
+    ...source,
+    id: randomUUID(),
+    noteId: nested.id!,
+    noteStorageId: randomUUID()
+  })
+  repo.putSource({
+    ...source,
+    id: randomUUID(),
+    noteId: nested.id!,
+    wikiId: randomUUID()
+  })
+  await notes.rename(published.path, 'Moved.md', false)
+  await rm(join(notes.root, missing.path))
+  const scan = (folder: string) =>
+    service.scan({ wikiId: target.id, storageId, folder })
+  assert.deepEqual(await scan('a'), {
+    total: 2,
+    ingested: 1,
+    candidates: [{ noteId: nested.id, path: nested.path }],
+    truncated: false
+  })
+  assert.equal((await scan('')).total, 3)
+  assert.deepEqual(await scan('empty'), {
+    total: 0,
+    ingested: 0,
+    candidates: [],
+    truncated: false
+  })
+  await symlink(join(notes.root, 'a'), join(notes.root, 'link'))
+  for (const folder of ['a/sub/Nested.md', 'absent', '../a', 'link']) {
+    await assert.rejects(scan(folder))
+  }
+  await assert.rejects(
+    service.scan({ folder: '', storageId: randomUUID(), wikiId: target.id })
+  )
+  await assert.rejects(
+    service.scan({ folder: '', storageId, wikiId: randomUUID() })
+  )
+  assert.deepEqual(repo.operations(), [])
+})
+
+test('folder scan returns at most the scan limit and reports the rest', async t => {
+  const { notes, service, target } = await queryHarness(t)
+  let storageId = ''
+  for (let i = 0; i <= WIKI_FOLDER_INGEST_MAX; i++) {
+    const name = String(i).padStart(4, '0')
+    storageId = (await notes.save(`big/${name}.md`, `# ${name}`)).storageId!
+  }
+  const scan = await service.scan({
+    wikiId: target.id,
+    storageId,
+    folder: 'big'
+  })
+  assert.equal(scan.total, WIKI_FOLDER_INGEST_MAX + 1)
+  assert.equal(scan.ingested, 0)
+  assert.equal(scan.candidates.length, WIKI_FOLDER_INGEST_MAX)
+  assert.equal(scan.candidates[0]?.path, 'big/0000.md')
+  assert.equal(scan.truncated, true)
+})
+
+test('the next operation of a wiki opens its session only after the previous session closes', async t => {
+  const { db, service, notes, target, sessions, emit } = await queryHarness(t)
+  const first = await notes.save('First.md', '# First')
+  const second = await notes.save('Second.md', '# Second')
+  const start = (note: typeof first, requestId: string) =>
+    service.start({
+      requestId,
+      kind: 'ingest',
+      deduplication: 'note',
+      launch: { presetId: 'test' },
+      note: { noteId: note.id!, storageId: note.storageId! },
+      wikiIds: [target.id]
+    })
+  const one = await start(first, 'one')
+  const two = await start(second, 'two')
+  assert.equal(two.state, 'queued')
+  await service.readSource({ operationId: one.id, offset: 0 }, one.sessionId!)
+  const file = new WikiIngestRepository(db).operation(one.id)!.sourceFile
+  await service.putPage(
+    {
+      operationId: one.id,
+      wikiId: target.id,
+      slug: 'first',
+      type: 'source',
+      tags: [],
+      title: 'First',
+      sources: [`raw/${file}`],
+      body: 'First note.'
+    },
+    one.sessionId!
+  )
+  const session = sessions.get(one.sessionId!) as { status: string }
+  // The librarian still writes its report after the commit.
+  session.status = 'busy'
+  await service.commit(
+    { operationId: one.id, wikiId: target.id },
+    one.sessionId!
+  )
+  await sleep(20)
+  assert.equal((await service.get(two.id)).state, 'queued')
+  assert.equal(sessions.size, 1)
+  session.status = 'ready'
+  emit(one.sessionId!, { type: 'stop', stopReason: 'end_turn' })
+  await sleep(20)
+  assert.equal(session.status, 'closed')
+  const running = await service.get(two.id)
+  assert.equal(running.state, 'running')
+  assert.ok(running.sessionId && running.sessionId !== one.sessionId)
+  const open = [...sessions.values()].filter(item => item.status !== 'closed')
+  assert.equal(open.length, 1)
+})
+
+test('queued folder ingests recheck note identity before opening a session', async t => {
+  const { db, service, notes, wiki, target, sessions } = await queryHarness(t)
+  const note = await notes.save('First.md', '# First')
+  const input = {
+    kind: 'ingest' as const,
+    deduplication: 'note' as const,
+    launch: { presetId: 'test' },
+    note: { noteId: note.id!, storageId: note.storageId! },
+    wikiIds: [target.id]
+  }
+  const first = await service.start({ ...input, requestId: 'first' })
+  await notes.save(note.path, '# Changed', note.version)
+  const second = await service.start({ ...input, requestId: 'second' })
+  assert.equal(second.state, 'queued')
+  const scan = { wikiId: target.id, folder: '', storageId: note.storageId! }
+  assert.equal((await service.scan(scan)).candidates.length, 1)
+  await service.readSource(
+    { operationId: first.id, offset: 0 },
+    first.sessionId!
+  )
+  const file = new WikiIngestRepository(db).operation(first.id)!.sourceFile
+  await service.putPage(
+    {
+      operationId: first.id,
+      wikiId: target.id,
+      slug: 'first',
+      type: 'source',
+      tags: [],
+      title: 'First',
+      sources: [`raw/${file}`],
+      body: 'First note.'
+    },
+    first.sessionId!
+  )
+  await service.commit(
+    { operationId: first.id, wikiId: target.id },
+    first.sessionId!
+  )
+  await wiki.scheduleOperation(target.id, async () => {})
+  const skipped = await service.get(second.id)
+  assert.equal(skipped.state, 'completed')
+  assert.equal(skipped.targets[0]?.state, 'skipped')
+  assert.equal(skipped.targets[0]?.receipt?.sourceFile, file)
+  assert.equal(skipped.sessionId, null)
+  assert.equal((await service.scan(scan)).ingested, 1)
+  assert.equal(
+    (await service.start({ ...input, requestId: 'after' })).targets[0]?.state,
+    'skipped'
+  )
+  assert.equal(sessions.size, 1)
+  const changed = await service.start({
+    ...input,
+    requestId: 'changed',
+    deduplication: 'content'
+  })
+  assert.equal(changed.state, 'running')
+})
+
+test('folder admission coalesces retries, rejects stale choices and rolls back incomplete targets', async t => {
+  const { service, notes, target, db, sessions, templates } =
+    await queryHarness(t)
+  const note = await notes.save('Note.md', '# Note')
+  const input = {
+    requestId: 'stable',
+    kind: 'ingest' as const,
+    deduplication: 'note' as const,
+    launch: { presetId: 'test' },
+    note: { noteId: note.id!, storageId: note.storageId! },
+    wikiIds: [target.id]
+  }
+  const repo = new WikiIngestRepository(db)
+  await assert.rejects(
+    service.start({ ...input, launch: { presetId: 'unavailable' } })
+  )
+  await assert.rejects(
+    service.start({
+      ...input,
+      launch: { templateId: templates.list()[0].id, templateRevision: 100 }
+    })
+  )
+  db.exec(
+    "CREATE TRIGGER reject_target BEFORE INSERT ON wiki_operation_targets BEGIN SELECT RAISE(ABORT, 'target failure'); END"
+  )
+  await assert.rejects(service.start(input), /target failure/)
+  assert.deepEqual(repo.operations(), [])
+  db.exec('DROP TRIGGER reject_target')
+  let markReading!: () => void
+  let release!: () => void
+  const reading = new Promise<void>(resolve => {
+    markReading = resolve
+  })
+  const released = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const read = notes.identity.readId.bind(notes.identity)
+  const spy = t.mock.method(
+    notes.identity,
+    'readId',
+    async (...args: Parameters<typeof read>) => {
+      markReading()
+      await released
+      return read(...args)
+    }
+  )
+  const first = service.start(input)
+  await reading
+  const retry = service.start(input)
+  await assert.rejects(
+    service.start({ ...input, deduplication: 'content' }),
+    /other parameters/
+  )
+  release()
+  const operation = await first
+  assert.deepEqual(await retry, operation)
+  assert.equal(sessions.size, 1)
+  assert.equal(spy.mock.callCount(), 1)
+  assert.equal(repo.operations().length, 1)
+  await notes.delete(note.id!, note.storageId!)
+  assert.equal((await service.start(input)).id, operation.id)
+  await assert.rejects(service.start({ ...input, requestId: 'deleted' }))
+})
+
+test('pre-migration content digests replay with either spelling of the content policy', async t => {
+  const { db, service, notes, target } = await queryHarness(t)
+  const note = await notes.save('Legacy.md', '# Legacy')
+  const input = {
+    kind: 'ingest' as const,
+    requestId: 'old',
+    launch: { presetId: 'test' },
+    note: { noteId: note.id!, storageId: note.storageId! },
+    wikiIds: [target.id]
+  }
+  const op = await service.start(input)
+  const digest = sha256Hex(
+    canonicalJson({
+      kind: 'ingest',
+      note: input.note,
+      wikiIds: input.wikiIds,
+      auto: false,
+      launch: input.launch
+    })
+  )
+  db.exec('ALTER TABLE wiki_operations DROP COLUMN deduplication')
+  db.prepare('UPDATE wiki_operations SET request_digest=? WHERE id=?').run(
+    digest,
+    op.id
+  )
+  applyWikiMigrations(db)
+  await notes.delete(note.id!, note.storageId!)
+  assert.equal((await service.start(input)).id, op.id)
+  assert.equal(
+    (await service.start({ ...input, deduplication: 'content' })).id,
+    op.id
+  )
+  await assert.rejects(
+    service.start({ ...input, deduplication: 'note' }),
+    /other parameters/
+  )
 })
 
 function chatWithModel(registry: AgentSessionRegistry) {

@@ -82,6 +82,7 @@ async function setup(t: TestContext, phase = 'linting', kind = 'lint') {
     phase,
     requestId: 'lint-op',
     requestDigest: 'digest',
+    deduplication: 'content',
     wikiIds: [target.id],
     question: null,
     sourceKind: 'note',
