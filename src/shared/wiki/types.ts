@@ -2,6 +2,8 @@ import type { Static } from '@sinclair/typebox'
 import type {
   WikiGraphSchema,
   CreateWikiBody,
+  ScanWikiIngestBody,
+  WikiIngestScanSchema,
   StartWikiIngestBody,
   UpdateWikiBody,
   WikiCheckOperationSchema,
@@ -124,6 +126,8 @@ export type WikiSaveAnswerInput = Static<typeof WikiSaveAnswerBody>
 export type WikiSubmitAnswerInput = Static<typeof WikiSubmitAnswerBody>
 export type WikiOperation = Static<typeof WikiOperationSchema>
 export type WikiOperationTarget = Static<typeof WikiOperationTargetSchema>
+export type ScanWikiIngestInput = Static<typeof ScanWikiIngestBody>
+export type WikiIngestScan = Static<typeof WikiIngestScanSchema>
 export type StartWikiIngestInput = Static<typeof StartWikiIngestBody>
 export type WikiToolReadSourceInput = Static<typeof WikiToolReadSourceBody>
 export type WikiToolEditPageInput = Static<typeof WikiToolEditPageBody>

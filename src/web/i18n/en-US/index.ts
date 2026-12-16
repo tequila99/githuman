@@ -805,6 +805,17 @@ export default {
       }
     },
 
+    folderIngest: {
+      title: 'Add folder to wiki',
+      wiki: 'Wiki',
+      saved:
+        'Saved versions of notes in this folder and its subfolders will be used.',
+      starting: 'Adding {count} of {total} notes to the wiki',
+      allPublished: 'All notes are already in this wiki',
+      empty: 'This folder contains no notes',
+      finished:
+        'Operations created: {created}. Rejected: {rejected}. Unconfirmed: {uncertain}.'
+    },
     ingest: {
       needsDecision: 'Your decision is needed',
       cancelConfirm:

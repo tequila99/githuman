@@ -30,6 +30,28 @@ test('hide preserves the selected operation, including its terminal report', asy
   )
 })
 
+test('a folder admission records the operation and preserves the current dialog', async t => {
+  setActivePinia(createPinia())
+  const store = useWikiOperationsStore()
+  store.open({ storageId: 'original', noteId: 'other', path: 'Other.md' })
+  selectOperation(store, operation('selected'))
+  const { selectedId, note, dialog } = store
+  t.mock.method(wikiOperationsApi, 'start', async () => operation('new'))
+  await store.startFolderNote({
+    requestId: 'r',
+    kind: 'ingest',
+    deduplication: 'note',
+    wikiIds: ['w'],
+    note: { storageId: 's', noteId: 'n' },
+    launch: { presetId: 'test' }
+  })
+  assert.equal(store.selectedId, selectedId)
+  assert.deepEqual(store.note, note)
+  assert.equal(store.dialog, dialog)
+  assert.equal(store.ownStarts.has('new'), true)
+  assert.ok(store.operations.some(item => item.id === 'new'))
+})
+
 test('start failure returns null and preserves the form', async t => {
   setActivePinia(createPinia())
   const store = useWikiOperationsStore()

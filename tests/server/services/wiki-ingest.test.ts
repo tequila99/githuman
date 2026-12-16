@@ -26,7 +26,8 @@ async function sourcePage(
   service: WikiService,
   ingest: WikiIngestRepository,
   wikiId: string,
-  note = NOTE
+  note = NOTE,
+  deduplication: 'content' | 'note' = 'content'
 ) {
   const staged = await service.freezeSource(wikiId, {
     storageId: 'storage',
@@ -42,6 +43,7 @@ async function sourcePage(
     phase: 'ingesting',
     requestId: operationId,
     requestDigest: 'digest',
+    deduplication,
     wikiIds: [wikiId],
     question: null,
     sourceKind: 'note',
@@ -165,6 +167,19 @@ test('a package publishes pages, a snapshot, the index and the log', async t => 
   assert.deepEqual(again.pagesCreated, [])
   assert.deepEqual(again.pagesUpdated, [])
   assert.equal(ingest.drafts(operationId, wiki.id).length, 0)
+  const folder = await sourcePage(
+    service,
+    ingest,
+    wiki.id,
+    'Updated source.',
+    'note'
+  )
+  drafts(ingest, folder.operationId, wiki.id)
+  const skipped = await service.publish(folder.operationId, wiki.id)
+  assert.equal(skipped.sourceId, receipt.sourceId)
+  assert.deepEqual(skipped.pagesCreated, [])
+  assert.equal(ingest.drafts(folder.operationId, wiki.id).length, 0)
+  assert.equal(ingest.target(folder.operationId, wiki.id)?.state, 'skipped')
 })
 
 for (const watchFiles of [false, true]) {

@@ -27,6 +27,7 @@ import {
   WIKI_PAGE_MAX_BYTES,
   WIKI_RAW_DIR
 } from '../../../shared/wiki/constants.ts'
+import { skippedReceipt } from './wiki-sources.service.ts'
 import { noteReferences } from '../../../shared/notes/references.ts'
 import { formatWikiPage, parseWikiPage } from '../../../shared/wiki/page.ts'
 import { planMerge, WikiMergeError } from '../../../shared/wiki/merge.ts'
@@ -151,23 +152,10 @@ export class WikiWriter {
               source.hash
             )
           : this.ingest.sourceByQuery(wiki.id, operation.id, source.hash)
-        : this.ingest.sourceByDedup(
-            wiki.id,
-            operation.noteRef?.storageId ?? '',
-            operation.noteRef?.noteId ?? '',
-            source.hash
-          )
+        : this.ingest.duplicateNote(operation, wiki.id)
     const at = this.now().toISOString()
     if (duplicate) {
-      const receipt: WikiIngestReceipt = {
-        sourceId: duplicate.id,
-        sourceFile: duplicate.file,
-        pagesCreated: [],
-        pagesUpdated: [],
-        backlinks: [],
-        imagesSkipped: 0,
-        logRotated: false
-      }
+      const receipt = skippedReceipt(duplicate)
       this.ingest.transaction(() => {
         this.ingest.clearDrafts(operation.id, wiki.id)
         this.putTarget(operation.id, wiki.id, 'skipped', receipt, null, at)

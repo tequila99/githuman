@@ -39,6 +39,17 @@ test('an ingest starts without a template and waits for the librarian choice', a
       payload: { requestId: 'w', name: 'Wiki', language: 'en' }
     })
   ).json<Wiki>()
+  const scan = await app.inject({
+    method: 'POST',
+    url: '/api/wiki/ingest/scan',
+    payload: { storageId: index.storageId, folder: '', wikiId: wiki.id }
+  })
+  assert.equal(scan.statusCode, 200, scan.body)
+  assert.deepEqual(scan.json(), {
+    total: 1,
+    ingested: 0,
+    candidates: [{ noteId: note.id, path: 'Note.md' }]
+  })
   const created = await app.inject({
     method: 'POST',
     url: '/api/wiki/operations',

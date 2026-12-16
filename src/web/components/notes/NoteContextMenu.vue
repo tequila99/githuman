@@ -5,6 +5,9 @@ import {
   mdiPencilOutline,
   mdiTrashCanOutline
 } from '@mdi/js'
+import { useQuasar } from 'quasar'
+import { useNotesStore } from '@/stores/notes-store'
+import WikiFolderIngestDialog from '@/components/wiki/WikiFolderIngestDialog.vue'
 import { useAgentStore } from '@/stores/agent-store'
 import { ADD_TO_CHAT_ICON } from '@/utils/agent-icon'
 import { useNoteActions } from '@/composables/notes/use-note-actions'
@@ -17,6 +20,20 @@ const actions = useNoteActions()
 const addToAgent = useAddNoteToAgent()
 const ingest = useIngestNote()
 const agent = useAgentStore()
+const notes = useNotesStore()
+const $q = useQuasar()
+function ingestFolder(folder: string) {
+  const { storageId, entries } = notes.index
+  if (
+    storageId &&
+    entries.some(entry => entry.folder && entry.path === folder)
+  ) {
+    $q.dialog({
+      component: WikiFolderIngestDialog,
+      componentProps: { storageId, folder }
+    })
+  }
+}
 </script>
 <template>
   <q-menu context-menu touch-position>
@@ -52,10 +69,10 @@ const agent = useAgentStore()
         <q-item-section>{{ t('notes.addToAgent') }}</q-item-section>
       </q-item>
       <q-item
-        v-if="!folder && agent.enabled"
+        v-if="agent.enabled && (!folder || notes.index.storageId)"
         clickable
         v-close-popup
-        @click="ingest(path)"
+        @click="folder ? ingestFolder(path) : ingest(path)"
       >
         <q-item-section side class="q-pr-sm"
           ><q-icon

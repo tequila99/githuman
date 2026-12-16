@@ -170,6 +170,17 @@ export default {
       }
     },
 
+    folderIngest: {
+      title: 'Внести папку в вики',
+      wiki: 'Вики',
+      saved:
+        'Будут использованы сохранённые версии заметок в этой папке и её подпапках.',
+      starting: 'Внести в вики {count} из {total} заметок',
+      allPublished: 'Все заметки уже внесены в эту вики',
+      empty: 'В папке нет заметок',
+      finished:
+        'Создано операций: {created}. Отклонено: {rejected}. Без подтверждения: {uncertain}.'
+    },
     ingest: {
       needsDecision: 'Нужно ваше решение',
       cancelConfirm:

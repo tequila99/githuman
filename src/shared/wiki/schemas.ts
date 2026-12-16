@@ -957,10 +957,56 @@ export const StartWikiLintBody = Type.Object(
   }
 )
 
+export const ScanWikiIngestBody = Type.Object(
+  {
+    storageId: Type.String({
+      pattern: UUID_PATTERN_SOURCE,
+      description: 'Notes storage UUID.'
+    }),
+    folder: Type.String({
+      description: 'Relative folder path. An empty path selects the notes root.'
+    }),
+    wikiId: WikiId
+  },
+  { additionalProperties: false, description: 'Scan saved notes for one wiki.' }
+)
+export const WikiIngestScanSchema = Type.Object(
+  {
+    total: Type.Integer({
+      minimum: 0,
+      description: 'Present notes in this folder and its descendants.'
+    }),
+    ingested: Type.Integer({
+      minimum: 0,
+      description: 'Notes with a published source in this wiki.'
+    }),
+    candidates: Type.Array(
+      Type.Object(
+        {
+          noteId: Type.String({
+            pattern: UUID_PATTERN_SOURCE,
+            description: 'Stable note UUID.'
+          }),
+          path: Type.String({ description: 'Current relative note path.' })
+        },
+        { description: 'Saved note without a published source.' }
+      ),
+      { description: 'Candidates in path order.' }
+    )
+  },
+  { description: 'Recursive folder scan results.' }
+)
+
 export const StartWikiIngestBody = Type.Object(
   {
     requestId: RequestId,
     kind: Type.Literal('ingest', { description: 'Only ingest is available.' }),
+    deduplication: Type.Optional(
+      LiteralUnion(['content', 'note'] as const, {
+        description:
+          'Skip a published content version (default) or any published version of the note.'
+      })
+    ),
     note: Type.Object(
       {
         storageId: Type.String({
@@ -991,6 +1037,32 @@ export const StartWikiIngestBody = Type.Object(
   },
   {
     additionalProperties: false,
+    if: {
+      properties: {
+        deduplication: {
+          const: 'note',
+          description: 'Note-level deduplication selects this rule.'
+        }
+      },
+      required: ['deduplication']
+    },
+    // oxlint-disable-next-line unicorn/no-thenable -- JSON Schema requires this keyword for conditional validation.
+    then: {
+      required: ['wikiIds', 'launch'],
+      properties: {
+        wikiIds: {
+          type: 'array',
+          maxItems: 1,
+          description:
+            'Exactly one wiki is required for note-level deduplication.'
+        },
+        auto: {
+          const: false,
+          description: 'Note-level deduplication does not use auto mode.'
+        },
+        launch: { description: 'The launch choice is required.' }
+      }
+    },
     description: 'Start an ingest of one saved note.'
   }
 )

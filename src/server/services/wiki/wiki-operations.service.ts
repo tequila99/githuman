@@ -10,6 +10,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { EventBus } from '../../event-bus.ts'
 import { canonicalJson } from '../../../shared/utils/canonical-json.ts'
 import { sha256Hex } from '../../utils/hash.ts'
+import { isSqliteUniqueError } from '../../db/sqlite-error.ts'
 import { WikiLintRepository } from '../../repositories/wiki-lint.repo.ts'
 import {
   lintWorkOf,
@@ -19,8 +20,7 @@ import {
 import {
   WikiIngestRepository,
   type WikiOperationRow,
-  type WikiOperationTargetRow,
-  type WikiSourceRow
+  type WikiOperationTargetRow
 } from '../../repositories/wiki-ingest.repo.ts'
 import {
   WikiAnswerExpiredError,
@@ -95,6 +95,8 @@ import {
 } from '../../../shared/wiki/structural-edit.ts'
 import type {
   StartWikiIngestInput,
+  ScanWikiIngestInput,
+  WikiIngestScan,
   WikiAnswer,
   WikiCitation,
   StartWikiLintInput,
@@ -115,6 +117,7 @@ import type {
   WikiToolReadSourceInput,
   WikiToolSubmitReportInput
 } from '../../../shared/wiki/types.ts'
+import { skippedReceipt } from './wiki-sources.service.ts'
 import { isRecord } from '../../../shared/utils/guards.ts'
 import { errorMessage } from '../../../shared/utils/error-message.ts'
 
@@ -192,6 +195,10 @@ export class WikiOperationsService {
   private readonly timers = new Map<string, NodeJS.Timeout>()
   private readonly outboxTimers = new Map<string, NodeJS.Timeout>()
   private readonly purgeTimers = new Map<string, NodeJS.Timeout>()
+  private readonly starts = new Map<
+    string,
+    { digest: string; result: Promise<WikiOperation> }
+  >()
   private readonly queuedTargets = new Set<string>()
   private readonly targetDone = new Map<string, () => void>()
   private readonly promptKeys = new Map<string, string>()
@@ -334,6 +341,24 @@ export class WikiOperationsService {
     return { entries: this.transcripts.get(id) ?? [] }
   }
 
+  async scan(input: ScanWikiIngestInput): Promise<WikiIngestScan> {
+    await this.wiki.get(input.wikiId)
+    const notes = await this.notes.identity.folderNotes(
+      input.storageId,
+      input.folder
+    )
+    const published = this.ingest.publishedNoteIds(
+      input.wikiId,
+      input.storageId
+    )
+    const candidates = notes.filter(note => !published.has(note.noteId))
+    return {
+      total: notes.length,
+      ingested: notes.length - candidates.length,
+      candidates
+    }
+  }
+
   /** Starts one ingest of a saved note. The note is frozen before any session starts. */
   async start(
     input: StartWikiIngestInput,
@@ -343,13 +368,41 @@ export class WikiOperationsService {
       canonicalJson({
         kind: input.kind,
         note: input.note,
+        ...(input.deduplication === 'note' ? { deduplication: 'note' } : {}),
         wikiIds: input.wikiIds ?? null,
         auto: Boolean(input.auto),
         launch: input.launch ?? null
       })
     )
+    const pending = this.starts.get(input.requestId)
+    if (pending) {
+      this.assertDigest(pending.digest, digest)
+      return pending.result
+    }
+    const result = this.startNote(input, requester, digest)
+    this.starts.set(input.requestId, { digest, result })
+    try {
+      return await result
+    } finally {
+      this.starts.delete(input.requestId)
+    }
+  }
+
+  private async startNote(
+    input: StartWikiIngestInput,
+    requester: WikiRequester,
+    digest: string
+  ) {
     const replayed = await this.replay(input.requestId, digest)
     if (replayed) return replayed
+    if (
+      input.deduplication === 'note' &&
+      (input.wikiIds?.length !== 1 || !input.launch || input.auto)
+    ) {
+      throw new WikiInputError(
+        'Note deduplication requires one wiki and an explicit librarian.'
+      )
+    }
     if (!input.wikiIds?.length && !input.auto) {
       throw new WikiInputError('Set wikiIds or auto=true.')
     }
@@ -359,7 +412,8 @@ export class WikiOperationsService {
       input.note,
       input.wikiIds ?? [],
       input.launch,
-      requester
+      requester,
+      input.deduplication
     )
   }
 
@@ -1568,26 +1622,7 @@ export class WikiOperationsService {
       return
     }
     for (const next of targets.filter(item => item.state === 'pending')) {
-      const duplicate = this.duplicate(operation, next.wikiId)
-      if (duplicate) {
-        this.ingest.putTarget({
-          ...next,
-          state: 'skipped',
-          phase: 'deduplicated',
-          sourceId: duplicate.id,
-          receipt: {
-            sourceId: duplicate.id,
-            sourceFile: duplicate.file,
-            pagesCreated: [],
-            pagesUpdated: [],
-            backlinks: [],
-            imagesSkipped: 0,
-            logRotated: false
-          },
-          updatedAt: this.now().toISOString()
-        })
-        continue
-      }
+      if (this.skipDuplicate(operation, next)) continue
       this.enqueueTarget(id, next.wikiId, deviceId)
       return
     }
@@ -1603,63 +1638,78 @@ export class WikiOperationsService {
     const key = `${operationId}:${wikiId}`
     if (this.queuedTargets.has(key)) return
     this.queuedTargets.add(key)
-    void this.wiki.scheduleOperation(wikiId, async () => {
-      const operation = this.ingest.operation(operationId)
-      const target = this.ingest.target(operationId, wikiId)
-      if (
-        !operation ||
-        this.closed.has(operationId) ||
-        isTerminalOperationState(operation.state) ||
-        !target ||
-        target.state !== 'pending'
-      ) {
-        this.queuedTargets.delete(key)
-        return
-      }
-      const lint = operation.kind === 'lint'
-      const phase = lint ? LINT_PHASE : 'ingesting'
-      if (lint) {
-        // The baseline is fixed under the queue, before the librarian reads it.
-        try {
-          await this.freezeLint(operationId, wikiId)
-        } catch (error) {
+    void this.wiki
+      .scheduleOperation(wikiId, async () => {
+        const operation = this.ingest.operation(operationId)
+        const target = this.ingest.target(operationId, wikiId)
+        if (
+          !operation ||
+          this.closed.has(operationId) ||
+          isTerminalOperationState(operation.state) ||
+          !target ||
+          target.state !== 'pending'
+        ) {
           this.queuedTargets.delete(key)
-          this.failInternal(operationId, errorMessage(error))
-          return
+          return false
         }
-      }
-      this.ingest.putTarget({
-        ...target,
-        state: 'running',
-        phase,
-        updatedAt: this.now().toISOString()
+        // A queued operation can see a source that an earlier operation committed.
+        if (this.skipDuplicate(operation, target)) {
+          this.settleTarget(operationId, wikiId)
+          return true
+        }
+        const lint = operation.kind === 'lint'
+        const phase = lint ? LINT_PHASE : 'ingesting'
+        if (lint) {
+          // The baseline is fixed under the queue, before the librarian reads it.
+          try {
+            await this.freezeLint(operationId, wikiId)
+          } catch (error) {
+            this.queuedTargets.delete(key)
+            this.failInternal(operationId, errorMessage(error))
+            return false
+          }
+        }
+        this.ingest.putTarget({
+          ...target,
+          state: 'running',
+          phase,
+          updatedAt: this.now().toISOString()
+        })
+        this.ingest.updateOperation(operationId, {
+          state: 'running',
+          phase,
+          currentWikiId: wikiId
+        })
+        this.promptKeys.delete(operationId)
+        this.arm(
+          operationId,
+          lint ? WIKI_LINT_TIMEOUT_MS : WIKI_INGEST_TIMEOUT_MS,
+          () =>
+            this.failTargetInternal(
+              operationId,
+              wikiId,
+              lint ? 'Lint timed out.' : 'Ingest timed out.'
+            )
+        )
+        this.changed(operationId, 'running')
+        if (!operation.sessionId || !this.registry.get(operation.sessionId)) {
+          this.startSession(this.required(operationId), deviceId)
+        } else {
+          this.flush(operationId)
+        }
+        if (this.queuedTargets.has(key)) {
+          await new Promise<void>(resolve => {
+            this.targetDone.set(key, resolve)
+          })
+        }
+        return false
       })
-      this.ingest.updateOperation(operationId, {
-        state: 'running',
-        phase,
-        currentWikiId: wikiId
-      })
-      this.promptKeys.delete(operationId)
-      this.arm(
-        operationId,
-        lint ? WIKI_LINT_TIMEOUT_MS : WIKI_INGEST_TIMEOUT_MS,
-        () =>
-          this.failTargetInternal(
-            operationId,
-            wikiId,
-            lint ? 'Lint timed out.' : 'Ingest timed out.'
-          )
+      .then(advance =>
+        advance ? this.advance(operationId, deviceId) : undefined
       )
-      this.changed(operationId, 'running')
-      if (!operation.sessionId || !this.registry.get(operation.sessionId)) {
-        this.startSession(this.required(operationId), deviceId)
-      } else {
-        this.flush(operationId)
-      }
-      await new Promise<void>(resolve => {
-        this.targetDone.set(key, resolve)
-      })
-    })
+      .catch(error =>
+        this.failTargetInternal(operationId, wikiId, errorMessage(error))
+      )
   }
 
   private settleTarget(operationId: string, wikiId: string): void {
@@ -2338,12 +2388,16 @@ export class WikiOperationsService {
   ): Promise<WikiOperation | null> {
     const existing = this.ingest.operationByRequest(requestId)
     if (!existing) return null
-    if (existing.requestDigest !== digest) {
+    this.assertDigest(existing.requestDigest, digest)
+    return this.view(existing)
+  }
+
+  private assertDigest(saved: string, digest: string) {
+    if (saved !== digest) {
       throw new WikiConflictError(
         'This requestId was used with other parameters.'
       )
     }
-    return this.view(existing)
   }
 
   private async createIngest(
@@ -2352,8 +2406,11 @@ export class WikiOperationsService {
     ref: { storageId: string; noteId: string },
     wikiIds: string[],
     choice: AgentStartChoice | undefined,
-    requester: WikiRequester
+    requester: WikiRequester,
+    deduplication: WikiOperationRow['deduplication'] = 'content'
   ): Promise<WikiOperation> {
+    // An unavailable librarian is rejected before the operation row exists.
+    const launch = choice ? await this.resolveChoice(choice) : null
     if (!this.notes.identity.catalog.storageId) {
       throw new WikiInputError('Notes storage is unavailable.')
     }
@@ -2371,6 +2428,9 @@ export class WikiOperationsService {
     const operation = this.newOperation({
       kind: 'ingest',
       phase: wikiIds.length ? 'queued' : 'routing',
+      deduplication,
+      presetId: launch?.presetId ?? null,
+      launch: launch?.launch ?? null,
       requestId,
       requestDigest: digest,
       wikiIds,
@@ -2386,12 +2446,32 @@ export class WikiOperationsService {
       sourceNotePath: note.path,
       requester: requesterOf(requester)
     })
-    this.ingest.insertOperation(operation)
-    this.ingest.putTargets(
-      wikiIds.map(wikiId => this.target(operation.id, wikiId, 'pending'))
-    )
+    try {
+      const existing = this.ingest.transaction(() => {
+        const previous = this.ingest.operationByRequest(requestId)
+        if (previous) return previous
+        this.ingest.insertOperation(operation)
+        this.ingest.putTargets(
+          wikiIds.map(wikiId => this.target(operation.id, wikiId, 'pending'))
+        )
+        return null
+      })
+      if (existing) {
+        this.assertDigest(existing.requestDigest, digest)
+        return this.view(existing)
+      }
+    } catch (error) {
+      if (!isSqliteUniqueError(error)) throw error
+      const replayed = await this.replay(requestId, digest)
+      if (replayed) return replayed
+      throw error
+    }
     this.changed(operation.id, 'queued')
-    return this.launch(operation.id, choice, requester)
+    if (launch) {
+      void this.begin(operation.id, requester.deviceId)
+      return this.get(operation.id)
+    }
+    return this.launch(operation.id, undefined, requester)
   }
 
   /** Saves chat Markdown as a new note, the ordinary source of an ingest. */
@@ -2433,6 +2513,7 @@ export class WikiOperationsService {
       id: randomUUID(),
       state: 'queued',
       question: null,
+      deduplication: 'content',
       sourceKind: 'note',
       currentWikiId: null,
       noteRef: null,
@@ -2529,17 +2610,21 @@ export class WikiOperationsService {
     return { presetId: launch.presetId, launch }
   }
 
-  private duplicate(
+  private skipDuplicate(
     operation: WikiOperationRow,
-    wikiId: string
-  ): WikiSourceRow | undefined {
-    if (!operation.noteRef || !operation.sourceHash) return undefined
-    return this.ingest.sourceByDedup(
-      wikiId,
-      operation.noteRef.storageId,
-      operation.noteRef.noteId,
-      operation.sourceHash
-    )
+    target: WikiOperationTargetRow
+  ): boolean {
+    const duplicate = this.ingest.duplicateNote(operation, target.wikiId)
+    if (!duplicate) return false
+    this.ingest.putTarget({
+      ...target,
+      state: 'skipped',
+      phase: 'deduplicated',
+      sourceId: duplicate.id,
+      receipt: skippedReceipt(duplicate),
+      updatedAt: this.now().toISOString()
+    })
+    return true
   }
 
   private result(operation: WikiOperationRow): StoredResult {
