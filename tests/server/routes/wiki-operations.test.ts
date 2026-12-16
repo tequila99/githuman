@@ -48,7 +48,8 @@ test('an ingest starts without a template and waits for the librarian choice', a
   assert.deepEqual(scan.json(), {
     total: 1,
     ingested: 0,
-    candidates: [{ noteId: note.id, path: 'Note.md' }]
+    candidates: [{ noteId: note.id, path: 'Note.md' }],
+    truncated: false
   })
   const created = await app.inject({
     method: 'POST',

@@ -810,7 +810,11 @@ export default {
       wiki: 'Wiki',
       saved:
         'Saved versions of notes in this folder and its subfolders will be used.',
-      starting: 'Adding {count} of {total} notes to the wiki',
+      planned: 'Notes to add to the wiki: {count} of {total}.',
+      truncated:
+        'One run adds at most {max} notes. Run the action for this folder again to add the rest.',
+      confirm: 'Add ({count})',
+      progress: 'Sent {sent} of {count}',
       allPublished: 'All notes are already in this wiki',
       empty: 'This folder contains no notes',
       finished:

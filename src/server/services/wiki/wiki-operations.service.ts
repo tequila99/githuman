@@ -62,6 +62,7 @@ import {
   WIKI_ANSWER_MAX_BYTES,
   WIKI_ANSWER_TTL_MS,
   WIKI_CHOICE_WAIT_MS,
+  WIKI_FOLDER_INGEST_MAX,
   WIKI_IMAGE_MAX_BYTES,
   WIKI_IMAGES_TOTAL_MAX_BYTES,
   WIKI_INBOX_FOLDER,
@@ -355,7 +356,8 @@ export class WikiOperationsService {
     return {
       total: notes.length,
       ingested: notes.length - candidates.length,
-      candidates
+      candidates: candidates.slice(0, WIKI_FOLDER_INGEST_MAX),
+      truncated: candidates.length > WIKI_FOLDER_INGEST_MAX
     }
   }
 
@@ -1623,6 +1625,11 @@ export class WikiOperationsService {
     }
     for (const next of targets.filter(item => item.state === 'pending')) {
       if (this.skipDuplicate(operation, next)) continue
+      // The session moves to the next wiki, so the finished wikis release their queues.
+      // A held queue here can deadlock two operations with opposite target order.
+      for (const done of targets) {
+        if (done.wikiId !== next.wikiId) this.settleTarget(id, done.wikiId)
+      }
       this.enqueueTarget(id, next.wikiId, deviceId)
       return
     }
@@ -1832,7 +1839,8 @@ export class WikiOperationsService {
       error: null,
       updatedAt: this.now().toISOString()
     })
-    this.settleTarget(id, wikiId)
+    // The wiki queue stays held until the session closes or the operation moves to its next target.
+    // Otherwise the next operation of this wiki opens a second librarian session.
     // Let the active turn submit its report and final usage before closing it.
     const operation = this.required(id)
     const session = operation.sessionId
@@ -1852,8 +1860,8 @@ export class WikiOperationsService {
         updatedAt: this.now().toISOString()
       })
     }
-    this.settleTarget(id, wikiId)
     this.finish(id, 'failed', reason)
+    this.settleTarget(id, wikiId)
   }
 
   private failInternal(id: string, reason: string): void {
@@ -1940,8 +1948,9 @@ export class WikiOperationsService {
     })
     this.clearTimer(id)
     this.closed.add(id)
-    for (const target of targets) this.settleTarget(id, target.wikiId)
+    // The session closes first, so the next queued operation finds a free librarian slot.
     if (operation.sessionId) this.registry.close(operation.sessionId)
+    for (const target of targets) this.settleTarget(id, target.wikiId)
     this.changed(id, finalState)
     if (operation.kind === 'query') {
       this.queueQueryResult(operation, finalState, reason)

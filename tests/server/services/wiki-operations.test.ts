@@ -25,6 +25,7 @@ import { DEFAULT_LIBRARIAN_ROLE } from '../../../src/shared/agent-templates/cons
 import {
   WIKI_ANSWER_MAX_BYTES,
   WIKI_ANSWER_TTL_MS,
+  WIKI_FOLDER_INGEST_MAX,
   WIKI_QUERY_OUTBOX_RETRY_MS
 } from '../../../src/shared/wiki/constants.ts'
 
@@ -1042,13 +1043,15 @@ test('folder scan counts only present descendants with a source in this wiki and
   assert.deepEqual(await scan('a'), {
     total: 2,
     ingested: 1,
-    candidates: [{ noteId: nested.id, path: nested.path }]
+    candidates: [{ noteId: nested.id, path: nested.path }],
+    truncated: false
   })
   assert.equal((await scan('')).total, 3)
   assert.deepEqual(await scan('empty'), {
     total: 0,
     ingested: 0,
-    candidates: []
+    candidates: [],
+    truncated: false
   })
   await symlink(join(notes.root, 'a'), join(notes.root, 'link'))
   for (const folder of ['a/sub/Nested.md', 'absent', '../a', 'link']) {
@@ -1061,6 +1064,77 @@ test('folder scan counts only present descendants with a source in this wiki and
     service.scan({ folder: '', storageId, wikiId: randomUUID() })
   )
   assert.deepEqual(repo.operations(), [])
+})
+
+test('folder scan returns at most the scan limit and reports the rest', async t => {
+  const { notes, service, target } = await queryHarness(t)
+  let storageId = ''
+  for (let i = 0; i <= WIKI_FOLDER_INGEST_MAX; i++) {
+    const name = String(i).padStart(4, '0')
+    storageId = (await notes.save(`big/${name}.md`, `# ${name}`)).storageId!
+  }
+  const scan = await service.scan({
+    wikiId: target.id,
+    storageId,
+    folder: 'big'
+  })
+  assert.equal(scan.total, WIKI_FOLDER_INGEST_MAX + 1)
+  assert.equal(scan.ingested, 0)
+  assert.equal(scan.candidates.length, WIKI_FOLDER_INGEST_MAX)
+  assert.equal(scan.candidates[0]?.path, 'big/0000.md')
+  assert.equal(scan.truncated, true)
+})
+
+test('the next operation of a wiki opens its session only after the previous session closes', async t => {
+  const { db, service, notes, target, sessions, emit } = await queryHarness(t)
+  const first = await notes.save('First.md', '# First')
+  const second = await notes.save('Second.md', '# Second')
+  const start = (note: typeof first, requestId: string) =>
+    service.start({
+      requestId,
+      kind: 'ingest',
+      deduplication: 'note',
+      launch: { presetId: 'test' },
+      note: { noteId: note.id!, storageId: note.storageId! },
+      wikiIds: [target.id]
+    })
+  const one = await start(first, 'one')
+  const two = await start(second, 'two')
+  assert.equal(two.state, 'queued')
+  await service.readSource({ operationId: one.id, offset: 0 }, one.sessionId!)
+  const file = new WikiIngestRepository(db).operation(one.id)!.sourceFile
+  await service.putPage(
+    {
+      operationId: one.id,
+      wikiId: target.id,
+      slug: 'first',
+      type: 'source',
+      tags: [],
+      title: 'First',
+      sources: [`raw/${file}`],
+      body: 'First note.'
+    },
+    one.sessionId!
+  )
+  const session = sessions.get(one.sessionId!) as { status: string }
+  // The librarian still writes its report after the commit.
+  session.status = 'busy'
+  await service.commit(
+    { operationId: one.id, wikiId: target.id },
+    one.sessionId!
+  )
+  await sleep(20)
+  assert.equal((await service.get(two.id)).state, 'queued')
+  assert.equal(sessions.size, 1)
+  session.status = 'ready'
+  emit(one.sessionId!, { type: 'stop', stopReason: 'end_turn' })
+  await sleep(20)
+  assert.equal(session.status, 'closed')
+  const running = await service.get(two.id)
+  assert.equal(running.state, 'running')
+  assert.ok(running.sessionId && running.sessionId !== one.sessionId)
+  const open = [...sessions.values()].filter(item => item.status !== 'closed')
+  assert.equal(open.length, 1)
 })
 
 test('queued folder ingests recheck note identity before opening a session', async t => {

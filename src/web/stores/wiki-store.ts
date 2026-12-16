@@ -14,6 +14,7 @@ import type {
 } from '@/api/types'
 import { singleFlight } from '@/utils/single-flight'
 import { errorMessage } from '@/utils/error-message'
+import { delay } from '@/utils/delay'
 
 // Delay between polls of a running structure check.
 const CHECK_POLL_MS = 250
@@ -198,7 +199,7 @@ export const useWikiStore = defineStore('wiki', () => {
       attempt < CHECK_POLL_ATTEMPTS;
       attempt++
     ) {
-      await new Promise(resolve => setTimeout(resolve, CHECK_POLL_MS))
+      await delay(CHECK_POLL_MS)
       operation = await wikiApi.checkStatus(id, operation.id)
     }
     if (operation.state !== 'completed' || !operation.check) {

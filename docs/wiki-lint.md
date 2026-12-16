@@ -31,7 +31,7 @@ fix a small set of structural defects. Neither one rewrites facts.
 - `POST /api/wiki/lint` takes `{ requestId, wikiId, launch? }` and starts a
   librarian on one wiki. Without `launch` the server uses the default librarian
   template, or waits for a choice like an ingest. One lint per wiki runs at a
-  time. It shares the limit of three librarians and runs after any ingest that
+  time. It shares the limit of five librarians and runs after any ingest that
   waits for the same wiki. A lint stops after 30 minutes.
 - At the start the server fixes the findings and the manifest of the wiki. The
   librarian reads them with `wiki.lint_findings`, up to 100 per page. A broken

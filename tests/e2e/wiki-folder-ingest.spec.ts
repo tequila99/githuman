@@ -39,9 +39,9 @@ for (const [surface, width, theme] of [
       await dialog.getByRole('combobox', { name: 'Agent', exact: true }).click()
       await page.getByRole('option', { name: /e2e-journal/i }).click()
       await start.click()
-      await expect(dialog).toBeHidden()
+      return dialog
     }
-    await open()
+    await expect(await open()).toBeHidden()
     await expect(page.getByText('This folder contains no notes')).toBeVisible()
     for (const path of ['First.md', 'sub/Second.md']) {
       expect(
@@ -52,10 +52,12 @@ for (const [surface, width, theme] of [
         ).ok()
       ).toBe(true)
     }
-    await open()
+    const dialog = await open()
     await expect(
-      page.getByText('Adding 2 of 2 notes to the wiki')
+      dialog.getByText('Notes to add to the wiki: 2 of 2.')
     ).toBeVisible()
+    await dialog.getByRole('button', { name: 'Add (2)', exact: true }).click()
+    await expect(dialog).toBeHidden()
     await expect(
       page.getByText('Operations created: 2. Rejected: 0. Unconfirmed: 0.')
     ).toBeVisible()

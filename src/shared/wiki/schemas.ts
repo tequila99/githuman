@@ -991,8 +991,12 @@ export const WikiIngestScanSchema = Type.Object(
         },
         { description: 'Saved note without a published source.' }
       ),
-      { description: 'Candidates in path order.' }
-    )
+      { description: 'Candidates in path order, at most the scan limit.' }
+    ),
+    truncated: Type.Boolean({
+      description:
+        'More candidates exist than the scan limit. A later scan returns the rest after they are published.'
+    })
   },
   { description: 'Recursive folder scan results.' }
 )

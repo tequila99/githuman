@@ -13,6 +13,7 @@ import {
   workerAvailable
 } from '@/utils/highlight-worker-client'
 import { yieldToEventLoop } from '@/utils/yield-to-event-loop'
+import { delay } from '@/utils/delay'
 import { warmupLines } from '@/utils/warmup-samples'
 
 export type { HighlightedToken, LineTokens, TokensByLine }
@@ -165,9 +166,7 @@ const tokenCache = createWeightedLru<object, TokensByLine | null>(
 let highlightQueue: Promise<unknown> = Promise.resolve()
 
 function enqueueHighlight<T>(job: () => Promise<T>): Promise<T> {
-  const run = highlightQueue
-    .then(() => new Promise(resolve => setTimeout(resolve, 0)))
-    .then(job)
+  const run = highlightQueue.then(() => delay(0)).then(job)
   highlightQueue = run.catch(() => undefined)
   return run
 }
