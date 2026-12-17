@@ -13,14 +13,3 @@ export function agentChatStatus(
   if (chat.status === 'busy' || chat.status === 'starting') return 'working'
   return 'idle'
 }
-
-export function aggregateAgentStatus(
-  chats: ReadonlyArray<
-    Pick<ChatState, 'permissions' | 'status'> & { hasSystemRequest?: boolean }
-  >
-) {
-  const states = chats.map(chat => agentChatStatus(chat, chat.hasSystemRequest))
-  if (states.includes('attention')) return 'attention'
-  if (states.includes('working')) return 'working'
-  return null
-}

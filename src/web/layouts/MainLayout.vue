@@ -33,7 +33,7 @@ const workspace = useWorkspaceCoordinator()
 provideNarrowWorkspace(() => workspace.narrow.value)
 useBodyClass('workspace-narrow', workspace.narrow)
 const headerHeight = ref(50)
-const footerHeight = ref(64)
+const footerHeight = ref(48)
 const viewport = useVisibleViewport()
 const { pageHidden, agentShown } = useWorkspaceShell(workspace, page)
 
