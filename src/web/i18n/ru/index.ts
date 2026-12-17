@@ -308,6 +308,7 @@ export default {
   },
   agent: {
     ...enUS.agent,
+    modeHint: 'Shift+Tab переключает режим',
     ui: {
       chatClosed: 'Чат закрыт или закрывается.',
       conflict: 'Чат занят или недоступен. Дождитесь готовности чата.',
@@ -383,7 +384,8 @@ export default {
     },
     config: {
       ...enUS.agent.config,
-      subscriptionOnly: 'Только модели по подписке'
+      subscriptionOnly: 'Только модели по подписке',
+      more: 'Другие настройки'
     },
     templates: {
       ...enUS.agent.templates,

@@ -5,6 +5,7 @@ import { useAgentStore } from '@/stores/agent-store'
 import { useArtifactDefinitionsStore } from '@/stores/artifact-definitions-store'
 import { useNotifyError } from '@/composables/use-notify-error'
 import { chatNameForTaskChange, type ChatTask } from '@/utils/chat-task-name'
+import { presetTitle } from '@/utils/agent-preset-options'
 
 /**
  * Keeps the chat name in line with its first task (ADR 0163). A new task
@@ -124,9 +125,7 @@ export function useChatTaskName(
       previous: before,
       next,
       currentName: current.name,
-      presetTitle:
-        agent.presets.find(preset => preset.id === current.presetId)?.title ??
-        current.presetId,
+      presetTitle: presetTitle(agent.presets, current.presetId),
       taken: agent.list
         .filter(other => other.info.id !== props.chatId)
         .map(other => other.info.name)

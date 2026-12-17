@@ -36,9 +36,44 @@
 }
 
 // The header holds the product name, the version and the close button.
+// In the narrow layout, a second line shows the project and the branch.
 .main-menu .main-menu__header {
-  min-height: 50px;
   padding: 0 8px 0 16px;
+}
+
+.main-menu .main-menu__header-row {
+  min-height: 50px;
+}
+
+// The project line uses the body font, not the heading font of the menu.
+.main-menu .main-menu__repo {
+  gap: 6px;
+  min-width: 0;
+  padding: 0 8px 6px 0;
+  font-family: $typography-font-family;
+  font-size: var(--main-menu-font-caption);
+  font-weight: 400;
+}
+
+// The name keeps its width, so a long branch does not squeeze it.
+.main-menu .main-menu__repo-name {
+  flex: none;
+  max-width: 50%;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.main-menu .main-menu__repo-separator {
+  flex: none;
+}
+
+// Long branch names have no spaces. The multi-line badge breaks them at any
+// character, so the line stays inside the menu and the end stays visible.
+.main-menu .main-menu__repo-branch {
+  min-width: 0;
+  max-width: 100%;
+  font-size: inherit;
+  line-height: 1.3;
 }
 
 .main-menu .main-menu__title {

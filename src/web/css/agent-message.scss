@@ -9,6 +9,14 @@
   padding-left: 16px;
   min-height: 0;
 }
+// The time matches the small time of the other feed items and stays out of the text flow.
+.agent-item :deep(.q-message-stamp) {
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 1.4;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .agent-item :deep(.q-message-container > *),
 .agent-item :deep(.q-message-text-content),
 .agent-item :deep(.q-message-text) {

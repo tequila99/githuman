@@ -90,6 +90,43 @@ test('a subscriber that fell behind the buffer is told about the gap, then gets 
   )
 })
 
+test('events carry the server time and replay keeps it', async t => {
+  const registry = createSessionRegistry({
+    presets: [preset],
+    repositoryPath: process.cwd()
+  })
+  t.after(() => registry.closeAll())
+  const before = Date.now()
+  const session = registry.create('fake', null)
+  await untilReady(registry, session.id)
+  session.prompt([{ type: 'text', text: 'hello' }], { text: 'hello' })
+  await untilIdle(session)
+  const after = Date.now()
+  const original = session.replay(0).envelopes
+  assert.ok(original.length > 0)
+  for (const envelope of original) {
+    assert.equal(typeof envelope.at, 'number')
+    assert.ok(envelope.at >= before && envelope.at <= after)
+  }
+
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const replayed = session.replay(0).envelopes
+  assert.deepEqual(
+    replayed.map(envelope => envelope.at),
+    original.map(envelope => envelope.at)
+  )
+
+  const seen: AgentStreamMessage[] = []
+  registry.subscribe(message => seen.push(message))()
+  const forwarded = seen.flatMap(message =>
+    message.type === 'event' ? [message.envelope] : []
+  )
+  assert.deepEqual(
+    forwarded.map(envelope => ({ id: envelope.id, at: envelope.at })),
+    original.map(envelope => ({ id: envelope.id, at: envelope.at }))
+  )
+})
+
 test('replay merges the buffers of several sessions by id', async t => {
   const registry = createSessionRegistry({
     presets: [preset],

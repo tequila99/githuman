@@ -10,7 +10,7 @@ import { useAgentStore } from '@/stores/agent-store'
 import { useAppInfoStore } from '@/stores/app-info-store'
 import { useFileExplorerStore } from '@/stores/file-explorer-store'
 import type { WorkspacePane } from '@/utils/workspace-navigation'
-import { aggregateAgentStatus } from '@/utils/agent-chat-status'
+import { agentChatStatus } from '@/utils/agent-chat-status'
 import { useChatsWithSystemRequests } from '@/composables/use-chat-system-requests'
 
 const { t } = useI18n()
@@ -18,19 +18,19 @@ const emit = defineEmits<{ resize: [height: number] }>()
 const route = useRoute()
 const workspace = useWorkspaceNavigation()
 const gestures = useWorkspaceSwipe()
-const agent = useAgentStore()
 const explorer = useFileExplorerStore()
 const appInfo = useAppInfoStore()
+const agent = useAgentStore()
 const waiting = useChatsWithSystemRequests()
-const status = computed(() =>
-  aggregateAgentStatus(
-    agent.list.map(entry => ({
-      permissions: entry.chat.permissions,
-      status: entry.chat.status,
-      hasSystemRequest: waiting.value.has(entry.info.id)
-    }))
+// A request of a chat in a hidden pane opens no dialog. The dot is the only sign of it.
+const needsAnswer = computed(() =>
+  agent.list.some(
+    entry =>
+      agentChatStatus(entry.chat, waiting.value.has(entry.info.id)) ===
+      'attention'
   )
 )
+// The tabs show only icons. The page name stays as the accessible name.
 const tabs = computed(() =>
   workspace.projection.value.panes.map(name => ({
     name,
@@ -40,9 +40,11 @@ const tabs = computed(() =>
         : name === 'list'
           ? mdiFormatListBulleted
           : mdiFileDocumentOutline,
-    label:
+    ariaLabel:
       name === 'agent'
-        ? t('nav.agent')
+        ? needsAnswer.value
+          ? `${t('nav.agent')}: ${t('agent.chats.needsAnswer')}`
+          : t('nav.agent')
         : route.name === 'journal'
           ? t('journal.project.title')
           : route.path.startsWith('/artifacts')
@@ -78,7 +80,6 @@ const tabs = computed(() =>
     <q-resize-observer @resize="size => emit('resize', size.height)" />
     <q-tabs
       :model-value="workspace.pane.value"
-      no-caps
       align="justify"
       active-color="primary"
       indicator-color="primary"
@@ -91,22 +92,15 @@ const tabs = computed(() =>
         :key="tab.name"
         :name="tab.name"
         :icon="tab.icon"
-        :label="tab.label"
-        :aria-label="tab.label"
+        :aria-label="tab.ariaLabel"
       >
         <q-badge
-          v-if="tab.name === 'agent' && status"
+          v-if="tab.name === 'agent' && needsAnswer"
           floating
-          class="app-icon-badge"
-          :color="status === 'attention' ? 'warning' : 'primary'"
-          :label="status === 'attention' ? '!' : '…'"
-          :aria-label="
-            t(
-              status === 'attention'
-                ? 'agent.chats.needsAnswer'
-                : 'workspace.working'
-            )
-          "
+          rounded
+          color="warning"
+          class="workspace-footer__dot"
+          aria-hidden="true"
         />
       </q-tab>
     </q-tabs>
@@ -117,8 +111,18 @@ const tabs = computed(() =>
   padding-bottom: env(safe-area-inset-bottom);
 }
 .workspace-footer :deep(.q-tab) {
-  min-height: 64px;
+  min-height: 48px;
   min-width: 44px;
+}
+/* The tab content is wider than the icon. These offsets put the dot inside
+   the top right corner of the 24px icon, not at the edge of the content. */
+.workspace-footer__dot {
+  top: 14px;
+  right: 8px;
+  min-height: 0;
+  width: 8px;
+  height: 8px;
+  padding: 0;
 }
 .workspace-footer :deep(.q-tab__icon) {
   font-size: 28px;

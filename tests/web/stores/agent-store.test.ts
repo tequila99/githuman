@@ -58,8 +58,13 @@ class FakeEventSource {
     const event = new MessageEvent(type, { data: JSON.stringify(data) })
     this.listeners.get(type)?.forEach(fn => fn(event))
   }
-  emit(sessionId: string, id: number, event: AgentChatEvent) {
-    const envelope: AgentStreamEnvelope = { sessionId, id, event }
+  emit(
+    sessionId: string,
+    id: number,
+    event: AgentChatEvent,
+    at: number = Date.now()
+  ) {
+    const envelope: AgentStreamEnvelope = { sessionId, id, at, event }
     this.frame('agent', envelope)
   }
   fail() {
@@ -265,6 +270,16 @@ test('replays after a reconnect do not duplicate anything', async () => {
   )
 })
 
+test('a replayed event keeps its server time instead of the replay time', async () => {
+  const store = await storeWith(session('s1'))
+  const es = agentStream()
+  es.emit('s1', 1, { type: 'message', role: 'agent', text: 'a' }, 12_345)
+  es.emit('s1', 1, { type: 'message', role: 'agent', text: 'a' }, 99_999)
+  const items = store.chats.s1?.chat.items ?? []
+  assert.equal(items.length, 1)
+  assert.equal(items[0]?.kind === 'agent' && items[0].at, 12_345)
+})
+
 test('a gap frame makes the chat start over', async () => {
   const store = await storeWith(session('s1'))
   const es = agentStream()
@@ -364,15 +379,21 @@ test('events of a session not known yet wait for it, and trigger a look at the s
   const before = listCalls()
 
   routes['GET /api/agent/sessions'] = () => json([session('late')])
+  const clock = mock.method(Date, 'now', () => 1000)
   agentStream().emit('late', 1, {
     type: 'message',
     role: 'agent',
     text: 'hello'
   })
+  clock.mock.mockImplementation(() => 5000)
   await store.refreshSessions()
+  clock.mock.restore()
 
   assert.ok(listCalls() > before)
-  assert.equal(store.chats.late?.chat.items.length, 1)
+  const items = store.chats.late?.chat.items ?? []
+  assert.equal(items.length, 1)
+  // The item shows when the event came, not when the chat was registered.
+  assert.equal(items[0] && 'at' in items[0] ? items[0].at : null, 1000)
 })
 
 test('a "sessions" frame brings in chats opened elsewhere and drops closed ones', async () => {
@@ -663,6 +684,7 @@ test('a worktree change flags only the chats a review was sent to', async () => 
   chatState(store, 's1').items.push({
     kind: 'user',
     id: '1',
+    at: 0,
     text: 'x',
     context: [{ kind: 'review', reviewId: 'r' }]
   })

@@ -2,7 +2,7 @@
 import { mdiHeadOutline } from '@mdi/js'
 import { useI18n } from 'vue-i18n'
 
-defineProps<{ text: string }>()
+defineProps<{ text: string; time: string }>()
 const { t } = useI18n()
 </script>
 
@@ -11,9 +11,16 @@ const { t } = useI18n()
     dense
     dense-toggle
     class="app-icon-expansion agent-item agent-thought text-grey-6"
-    :label="t('agent.thinking')"
-    :icon="mdiHeadOutline"
   >
+    <template #header>
+      <q-item-section avatar class="agent-thought__icon">
+        <q-icon :name="mdiHeadOutline" />
+      </q-item-section>
+      <q-item-section>{{ t('agent.thinking') }}</q-item-section>
+      <q-item-section side class="agent-thought__time">
+        <span class="agent-item-time">{{ time }}</span>
+      </q-item-section>
+    </template>
     <div class="q-px-md q-pb-xs agent-thought__text">{{ text }}</div>
   </q-expansion-item>
 </template>
@@ -36,5 +43,13 @@ const { t } = useI18n()
 }
 .agent-thought :deep(.q-icon) {
   font-size: 14px;
+}
+.agent-thought__icon {
+  min-width: 22px;
+  padding-right: 6px;
+}
+.agent-thought__time {
+  padding-left: 6px;
+  color: inherit;
 }
 </style>

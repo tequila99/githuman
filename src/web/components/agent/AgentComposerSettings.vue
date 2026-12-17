@@ -5,14 +5,20 @@ import type { AgentConfigOption } from '@/api/types'
 import type { AgentChatEntry } from '@/utils/agent-chat'
 import AgentChatStatusDot from './AgentChatStatusDot.vue'
 import AgentConfigButton from './AgentConfigButton.vue'
+import AgentConfigMenu from './AgentConfigMenu.vue'
 import AgentAutoApproveButton from './AgentAutoApproveButton.vue'
 import AgentSpeechLanguageButton from './AgentSpeechLanguageButton.vue'
+import { useAgentStore } from '@/stores/agent-store'
+import { presetTitle } from '@/utils/agent-preset-options'
 import { speechRecognizerClass } from '@/utils/speech'
+import { TOOLTIP_DELAY_MS } from '@/utils/tooltip'
 const props = defineProps<{
   entry: AgentChatEntry
   modelOption: AgentConfigOption | undefined
+  levelOption: AgentConfigOption | undefined
   modeOption: AgentConfigOption | undefined
-  otherOptions: AgentConfigOption[]
+  /** Settings that do not fit the row: the mode, switches and agent-specific settings. */
+  menuOptions: AgentConfigOption[]
   settingsLocked: boolean
 }>()
 const emit = defineEmits<{
@@ -20,6 +26,11 @@ const emit = defineEmits<{
   'toggle-auto-approve': []
 }>()
 const { t } = useI18n()
+const store = useAgentStore()
+// A renamed chat does not tell which agent runs it, so the status line does.
+const agentName = computed(() =>
+  presetTitle(store.presets, props.entry.info.presetId)
+)
 const status = computed(() => props.entry.chat.status)
 const autoApprove = computed(() => props.entry.chat.autoApprove)
 // The language choice matters only where the browser can recognize speech.
@@ -31,6 +42,10 @@ const speechSupported =
     <span class="row no-wrap items-center agent-composer__state">
       <AgentChatStatusDot :entry="entry" />
       <span class="q-ml-xs">{{ t(`agent.status.${status}`) }}</span>
+      <span class="agent-composer__agent q-ml-xs"
+        >· {{ agentName
+        }}<q-tooltip :delay="TOOLTIP_DELAY_MS">{{ agentName }}</q-tooltip></span
+      >
     </span>
     <div class="agent-composer__options col row items-center q-gutter-x-xs">
       <AgentConfigButton
@@ -40,18 +55,10 @@ const speechSupported =
         @select="value => emit('select', modelOption!, value)"
       />
       <AgentConfigButton
-        v-if="modeOption"
-        :option="modeOption"
+        v-if="levelOption"
+        :option="levelOption"
         :disabled="settingsLocked"
-        :hint="t('agent.modeHint')"
-        @select="value => emit('select', modeOption!, value)"
-      />
-      <AgentConfigButton
-        v-for="option in otherOptions"
-        :key="option.id"
-        :option="option"
-        :disabled="settingsLocked"
-        @select="value => emit('select', option, value)"
+        @select="value => emit('select', levelOption!, value)"
       />
     </div>
     <div class="agent-composer__actions row no-wrap items-center">
@@ -60,6 +67,13 @@ const speechSupported =
         :enabled="autoApprove"
         :disabled="status === 'closed'"
         @toggle="emit('toggle-auto-approve')"
+      />
+      <AgentConfigMenu
+        v-if="menuOptions.length > 0"
+        :options="menuOptions"
+        :disabled="settingsLocked"
+        :mode-id="modeOption?.id"
+        @select="(option, value) => emit('select', option, value)"
       />
     </div>
   </div>
@@ -70,9 +84,18 @@ const speechSupported =
   min-height: 28px;
 }
 .agent-composer__state {
+  min-width: 0;
   padding-right: 8px;
   font-size: 12px;
   opacity: 0.8;
+}
+/* A long preset title must not push the settings buttons. */
+.agent-composer__agent {
+  min-width: 0;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .workspace--narrow .agent-composer__status {
   display: grid;

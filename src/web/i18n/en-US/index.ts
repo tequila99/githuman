@@ -109,7 +109,6 @@ export default {
     list: 'Files',
     note: 'Note',
     file: 'File',
-    working: 'Agent is working',
     back: 'Back to workspace',
     fullscreen: 'Fullscreen',
     exitFullscreen: 'Exit fullscreen',
@@ -1249,7 +1248,8 @@ export default {
       failed: 'Could not change "{name}"',
       noMatch: 'No matches',
       filter: 'Filter',
-      subscriptionOnly: 'Subscription models only'
+      subscriptionOnly: 'Subscription models only',
+      more: 'More settings'
     },
     attach: {
       menu: 'Add',
