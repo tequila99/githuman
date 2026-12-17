@@ -2,7 +2,7 @@
 import { mdiShieldAlertOutline } from '@mdi/js'
 import { useI18n } from 'vue-i18n'
 
-defineProps<{ title: string }>()
+defineProps<{ title: string; time: string }>()
 const { t } = useI18n()
 </script>
 
@@ -11,9 +11,10 @@ const { t } = useI18n()
     class="agent-item agent-auto-approved row no-wrap items-center text-grey-6"
   >
     <q-icon :name="mdiShieldAlertOutline" class="app-icon-warning q-mr-xs" />
-    <span class="ellipsis">{{
+    <span class="col ellipsis">{{
       t('agent.autoApprove.approved', { title })
     }}</span>
+    <span class="agent-item-time q-ml-sm">{{ time }}</span>
   </div>
 </template>
 

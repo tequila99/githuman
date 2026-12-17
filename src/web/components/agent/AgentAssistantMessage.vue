@@ -6,7 +6,7 @@ import MarkdownContent from '@/components/MarkdownContent.vue'
 // Wait for streamed Markdown to settle before drawing diagrams.
 const MERMAID_DEBOUNCE_MS = 300
 
-defineProps<{ text: string; source: PreviewSource }>()
+defineProps<{ text: string; time: string; source: PreviewSource }>()
 const $q = useQuasar()
 </script>
 
@@ -15,6 +15,7 @@ const $q = useQuasar()
     size="12"
     :bg-color="$q.dark.isActive ? 'grey-9' : 'grey-3'"
     :text-color="$q.dark.isActive ? 'grey-2' : 'grey-10'"
+    :stamp="time"
     class="agent-item"
   >
     <MarkdownContent

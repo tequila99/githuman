@@ -140,6 +140,7 @@ test('message diagrams resolve without a mounted chat and keep missing sources',
   chat.items.push({
     kind: 'agent',
     id: 'ev:12',
+    at: 0,
     text: '```mermaid\ngraph TD; A-->B\n```'
   })
   agent.chats.session = {

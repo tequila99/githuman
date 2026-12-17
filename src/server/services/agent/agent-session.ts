@@ -1639,7 +1639,7 @@ export class AgentSession {
     ) {
       this.#captureJournalEvent(event, id)
     }
-    const envelope: AgentChatEnvelope = { id, event }
+    const envelope: AgentChatEnvelope = { id, at: Date.now(), event }
     if (event.type === 'ui') {
       this.#uiBytes += Buffer.byteLength(JSON.stringify(event))
     }

@@ -148,7 +148,11 @@ function openEvents(
             const envelope = parsed as AgentStreamEnvelope
             all.push(envelope)
             if (sessionId === null || envelope.sessionId === sessionId) {
-              events.push({ id: envelope.id, event: envelope.event })
+              events.push({
+                id: envelope.id,
+                at: envelope.at,
+                event: envelope.event
+              })
             }
           }
           waiters.splice(0).forEach(wake => wake())

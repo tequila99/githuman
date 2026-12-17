@@ -2,7 +2,11 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAgentStore } from '@/stores/agent-store'
 import type { AgentConfigOption } from '@/api/types'
-import { nextOptionValue, optionByCategory } from '@/utils/agent-config'
+import {
+  nextOptionValue,
+  optionByCategory,
+  splitComposerOptions
+} from '@/utils/agent-config'
 import { useNotifyError } from './use-notify-error'
 
 export function useAgentComposerConfig(chatId: MaybeRefOrGetter<string>) {
@@ -12,12 +16,12 @@ export function useAgentComposerConfig(chatId: MaybeRefOrGetter<string>) {
   const entry = computed(() => store.chats[toValue(chatId)])
   const options = computed(() => entry.value?.chat.config ?? [])
   const status = computed(() => entry.value?.chat.status ?? 'closed')
-  // Model and mode lead; whatever else the agent offers (thinking level, …) follows.
-  const modelOption = computed(() => optionByCategory(options.value, 'model'))
+  const split = computed(() => splitComposerOptions(options.value))
+  const modelOption = computed(() => split.value.model)
+  const levelOption = computed(() => split.value.level)
+  const menuOptions = computed(() => split.value.menu)
+  // Shift+Tab cycles the mode, also when the mode is in the menu.
   const modeOption = computed(() => optionByCategory(options.value, 'mode'))
-  const otherOptions = computed(() =>
-    options.value.filter(o => o !== modelOption.value && o !== modeOption.value)
-  )
   const settingsLocked = computed(() => status.value !== 'ready')
 
   async function changeConfig(
@@ -41,8 +45,9 @@ export function useAgentComposerConfig(chatId: MaybeRefOrGetter<string>) {
 
   return {
     modelOption,
+    levelOption,
     modeOption,
-    otherOptions,
+    menuOptions,
     settingsLocked,
     changeConfig,
     cycleMode

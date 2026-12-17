@@ -2,11 +2,21 @@
 import type { ChatItem } from '@/utils/agent-chat'
 import AgentMessageAttachments from './AgentMessageAttachments.vue'
 
-defineProps<{ item: Extract<ChatItem, { kind: 'user' }>; chatId: string }>()
+defineProps<{
+  item: Extract<ChatItem, { kind: 'user' }>
+  chatId: string
+  time: string
+}>()
 </script>
 
 <template>
-  <q-chat-message sent bg-color="primary" text-color="white" class="agent-item">
+  <q-chat-message
+    sent
+    bg-color="primary"
+    text-color="white"
+    :stamp="time"
+    class="agent-item"
+  >
     <!-- QChatMessage makes a separate bubble for each root node in its slot. -->
     <div>
       <div class="agent-item__text">{{ item.text }}</div>

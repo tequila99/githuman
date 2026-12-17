@@ -108,7 +108,10 @@ export const useAgentStore = defineStore('agent', () => {
   let registrations = 0
   /** Chats closed on this page — a session list fetched before that must not bring them back. */
   const closedIds = new Set<string>()
-  /** Events that came before the session itself was known (its POST has not answered yet). */
+  /**
+   * Events that came before the session itself was known (its POST has not answered yet).
+   * The envelope keeps its server time, so its chat items show when they came.
+   */
   const orphans = new Map<string, (AgentStreamEnvelope | AgentSessionState)[]>()
   /** The state of a session the page has not heard of yet (see `orphans`). */
   const states = new Map<string, AgentSessionState>()
@@ -163,11 +166,11 @@ export const useAgentStore = defineStore('agent', () => {
     const state = states.get(info.id)
     if (state) applySessionState(entry.chat, state)
     states.delete(info.id)
-    for (const envelope of orphans.get(info.id) ?? []) {
-      if ('event' in envelope) {
-        applyEnvelope(entry.chat, envelope)
+    for (const queued of orphans.get(info.id) ?? []) {
+      if ('event' in queued) {
+        applyEnvelope(entry.chat, queued)
       } else {
-        reconcileUiSurfaces(entry.chat, envelope.uiSurfaces ?? [])
+        reconcileUiSurfaces(entry.chat, queued.uiSurfaces ?? [])
       }
     }
     orphans.delete(info.id)
@@ -273,7 +276,9 @@ export const useAgentStore = defineStore('agent', () => {
     }
     if (closedIds.has(envelope.sessionId)) return
     const queued = orphans.get(envelope.sessionId) ?? []
-    if (queued.length < MAX_ORPHAN_EVENTS) queued.push(envelope)
+    if (queued.length < MAX_ORPHAN_EVENTS) {
+      queued.push(envelope)
+    }
     orphans.set(envelope.sessionId, queued)
     // Most likely another tab opened it: fetch the list to learn about it, once.
     // A session that the list never shows would otherwise cost one request per event.

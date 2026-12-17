@@ -159,6 +159,8 @@ export interface AgentSessionState {
  */
 export interface AgentChatEnvelope {
   id: number
+  /** Server wall-clock time when the event was recorded, in ms since the epoch. */
+  at: number
   event: AgentChatEvent
 }
 

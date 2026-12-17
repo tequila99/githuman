@@ -1248,7 +1248,8 @@ export default {
       failed: 'Could not change "{name}"',
       noMatch: 'No matches',
       filter: 'Filter',
-      subscriptionOnly: 'Subscription models only'
+      subscriptionOnly: 'Subscription models only',
+      more: 'More settings'
     },
     attach: {
       menu: 'Add',
