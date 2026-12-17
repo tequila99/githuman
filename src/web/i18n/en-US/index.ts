@@ -109,7 +109,6 @@ export default {
     list: 'Files',
     note: 'Note',
     file: 'File',
-    working: 'Agent is working',
     back: 'Back to workspace',
     fullscreen: 'Fullscreen',
     exitFullscreen: 'Exit fullscreen',
