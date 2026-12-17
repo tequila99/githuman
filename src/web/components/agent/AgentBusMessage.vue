@@ -6,7 +6,11 @@ import { apiGet } from '@/api/client'
 import { useNotifyError } from '@/composables/use-notify-error'
 import { useAgentStore } from '@/stores/agent-store'
 
-const props = defineProps<{ message: BusPreview; chatId: string }>()
+const props = defineProps<{
+  message: BusPreview
+  chatId: string
+  time: string
+}>()
 const { t } = useI18n()
 const notifyError = useNotifyError()
 const store = useAgentStore()
@@ -40,7 +44,7 @@ async function readBody() {
   <article class="agent-bus-message q-ma-sm q-pa-sm">
     <div class="text-caption">
       {{ t(incoming ? 'agent.bus.incoming' : 'agent.bus.outgoing') }} ·
-      {{ message.type }}
+      {{ message.type }} · <span class="agent-item-time">{{ time }}</span>
     </div>
     <div class="text-caption"
       >{{ chatName(message.senderSessionId) }} →

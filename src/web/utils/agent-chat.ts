@@ -17,25 +17,39 @@ import { isRecord } from '@/utils/guards'
 
 export type UiChatItem = Omit<UiEvent, 'type'> & { kind: 'ui'; id: string }
 
+/** Fields of a feed item that is not an agent UI surface. */
+interface FeedItemBase {
+  id: string
+  /**
+   * Client time when the item first came into the feed, in ms. The server
+   * sends no time, so a replay after a reload gets the replay time.
+   * Later chunks and updates keep it.
+   */
+  at: number
+}
+
 export type ChatItem =
   | UiChatItem
-  | { kind: 'bus-turn'; id: string; senders: string[] }
-  | { kind: 'bus'; id: string; message: BusPreview }
-  | { kind: 'user'; id: string; text: string; context: AgentContextItem[] }
-  | { kind: 'agent' | 'thought'; id: string; text: string }
-  | {
+  | (FeedItemBase & { kind: 'bus-turn'; senders: string[] })
+  | (FeedItemBase & { kind: 'bus'; message: BusPreview })
+  | (FeedItemBase & {
+      kind: 'user'
+      text: string
+      context: AgentContextItem[]
+    })
+  | (FeedItemBase & { kind: 'agent' | 'thought'; text: string })
+  | (FeedItemBase & {
       kind: 'tool'
-      id: string
       title: string
       toolKind: string | undefined
       status: AgentToolStatus
       locations: string[]
       diffs: AgentToolDiff[]
       output: string | undefined
-    }
-  | { kind: 'error'; id: string; text: string }
+    })
+  | (FeedItemBase & { kind: 'error'; text: string })
   /** A permission request the server granted by itself (auto-approve). */
-  | { kind: 'auto-approved'; id: string; title: string }
+  | (FeedItemBase & { kind: 'auto-approved'; title: string })
 
 export interface PendingPermission {
   requestId: string
@@ -91,11 +105,12 @@ export function createChatState(): ChatState {
  * reactive in the store). Message chunks extend the trailing item of the same
  * role; tool events merge by `toolCallId` — only changed fields are sent.
  * Events at or below `lastEventId` are skipped so a reconnect replay can't
- * duplicate anything.
+ * duplicate anything. A new item gets `now` as its time.
  */
 export function applyEnvelope(
   state: ChatState,
-  envelope: AgentChatEnvelope
+  envelope: AgentChatEnvelope,
+  now: number = Date.now()
 ): void {
   if (envelope.id <= state.lastEventId) return
   state.lastEventId = envelope.id
@@ -109,7 +124,12 @@ export function applyEnvelope(
       state.busStops = event.stops
       break
     case 'bus-turn':
-      state.items.push({ kind: 'bus-turn', id, senders: event.senders })
+      state.items.push({
+        kind: 'bus-turn',
+        id,
+        at: now,
+        senders: event.senders
+      })
       break
     case 'bus-inbox':
       state.busWaiting = event.waiting ?? 0
@@ -122,7 +142,7 @@ export function applyEnvelope(
       if (existing?.kind === 'bus') {
         existing.message = event.message
       } else {
-        state.items.push({ kind: 'bus', id, message: event.message })
+        state.items.push({ kind: 'bus', id, at: now, message: event.message })
       }
       break
     }
@@ -136,6 +156,7 @@ export function applyEnvelope(
       state.items.push({
         kind: 'user',
         id,
+        at: now,
         text: event.text,
         context: event.context
       })
@@ -146,7 +167,7 @@ export function applyEnvelope(
       if (last && last.kind === kind) {
         last.text += event.text
       } else {
-        state.items.push({ kind, id, text: event.text })
+        state.items.push({ kind, id, at: now, text: event.text })
       }
       break
     }
@@ -166,6 +187,7 @@ export function applyEnvelope(
         state.items.push({
           kind: 'tool',
           id: toolItemId(event.toolCallId),
+          at: now,
           title: event.title ?? '',
           toolKind: event.kind,
           status: event.status ?? 'pending',
@@ -197,7 +219,12 @@ export function applyEnvelope(
       state.autoApprove = event.enabled
       break
     case 'auto-approved':
-      state.items.push({ kind: 'auto-approved', id, title: event.title })
+      state.items.push({
+        kind: 'auto-approved',
+        id,
+        at: now,
+        title: event.title
+      })
       break
     case 'usage':
       state.usage = {
@@ -210,7 +237,7 @@ export function applyEnvelope(
       state.lastStopReason = event.stopReason
       break
     case 'error':
-      state.items.push({ kind: 'error', id, text: event.message })
+      state.items.push({ kind: 'error', id, at: now, text: event.message })
       break
     case 'plan':
       // Not shown in the MVP.

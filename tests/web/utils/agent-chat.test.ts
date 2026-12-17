@@ -25,9 +25,12 @@ test('parseEnvelope accepts a well-formed payload and rejects everything else', 
   }
 })
 
+// Each event gets its own fixed time, so the tests can tell which event created an item.
 function feed(events: AgentChatEvent[], startId = 1) {
   const state = createChatState()
-  events.forEach((event, i) => applyEnvelope(state, { id: startId + i, event }))
+  events.forEach((event, i) =>
+    applyEnvelope(state, { id: startId + i, event }, (startId + i) * 1000)
+  )
   return state
 }
 
@@ -37,7 +40,12 @@ test('message chunks of the same role are concatenated into one item', () => {
     { type: 'message', role: 'agent', text: 'lo' }
   ])
   assert.equal(state.items.length, 1)
-  assert.deepEqual(state.items[0], { kind: 'agent', id: 'ev:1', text: 'Hello' })
+  assert.deepEqual(state.items[0], {
+    kind: 'agent',
+    id: 'ev:1',
+    at: 1000,
+    text: 'Hello'
+  })
 })
 
 test('thoughts, tools and the next user turn split agent text into separate items', () => {
@@ -74,6 +82,7 @@ test('tool updates merge by toolCallId and keep fields that were not resent', ()
   assert.deepEqual(state.items[0], {
     kind: 'tool',
     id: 'tool:t1',
+    at: 1000,
     title: 'Write a.txt',
     toolKind: 'edit',
     status: 'completed',
@@ -81,6 +90,43 @@ test('tool updates merge by toolCallId and keep fields that were not resent', ()
     diffs: [{ path: '/r/a.txt', oldText: null, newText: 'hi' }],
     output: undefined
   })
+})
+
+test('an item keeps the time it came in while chunks and updates arrive', () => {
+  const state = feed([
+    { type: 'user', text: 'Go', context: [] },
+    { type: 'message', role: 'agent', text: 'Hel' },
+    { type: 'tool', toolCallId: 't1', title: 'Read', status: 'pending' },
+    { type: 'tool', toolCallId: 't1', status: 'completed' },
+    { type: 'message', role: 'agent', text: 'Do' },
+    { type: 'message', role: 'agent', text: 'ne' },
+    { type: 'message', role: 'thought', text: 'hm' },
+    { type: 'auto-approved', title: 'Write' }
+  ])
+  assert.deepEqual(
+    state.items.map(item => [item.kind, 'at' in item ? item.at : null]),
+    [
+      ['user', 1000],
+      ['agent', 2000],
+      ['tool', 3000],
+      ['agent', 5000],
+      ['thought', 7000],
+      ['auto-approved', 8000]
+    ]
+  )
+})
+
+test('items after clear get the time of the new events', () => {
+  const state = feed([{ type: 'message', role: 'agent', text: 'Old' }])
+  applyEnvelope(state, { id: 2, event: { type: 'clear' } }, 2000)
+  applyEnvelope(
+    state,
+    { id: 3, event: { type: 'message', role: 'agent', text: 'New' } },
+    3000
+  )
+  assert.deepEqual(state.items, [
+    { kind: 'agent', id: 'ev:3', at: 3000, text: 'New' }
+  ])
 })
 
 test('permission requests are pending until resolved', () => {
@@ -113,7 +159,9 @@ test('status, usage, stop and error events update state', () => {
   assert.equal(state.status, 'ready')
   assert.deepEqual(state.usage, { used: 10, size: 100, cost: 0.5 })
   assert.equal(state.lastStopReason, 'end_turn')
-  assert.deepEqual(state.items, [{ kind: 'error', id: 'ev:4', text: 'boom' }])
+  assert.deepEqual(state.items, [
+    { kind: 'error', id: 'ev:4', at: 4000, text: 'boom' }
+  ])
 })
 
 test('replayed or out-of-order events (id <= lastEventId) are ignored', () => {
@@ -218,11 +266,11 @@ test('bus events keep the queue count and untrusted message separate from user p
     truncated: false,
     uri: 'githuman://bus/message/m'
   }
-  applyEnvelope(chat, { id: 1, event: { type: 'bus-message', message } })
+  applyEnvelope(chat, { id: 1, event: { type: 'bus-message', message } }, 100)
   applyEnvelope(chat, { id: 2, event: { type: 'bus-inbox', pending: 1 } })
   applyEnvelope(chat, { id: 1, event: { type: 'bus-message', message } })
   assert.equal(chat.items.length, 1)
-  assert.deepEqual(chat.items[0], { kind: 'bus', id: 'ev:1', message })
+  assert.deepEqual(chat.items[0], { kind: 'bus', id: 'ev:1', at: 100, message })
   assert.equal(chat.busPending, 1)
   applyEnvelope(chat, { id: 3, event: { type: 'bus-inbox', pending: 0 } })
   assert.equal(chat.busPending, 0)
@@ -242,10 +290,11 @@ test('bus events keep the queue count and untrusted message separate from user p
   assert.equal(chat.items.length, 1)
   assert.equal(chat.busWaiting, 1)
   const answered = { ...question, askState: 'answered' as const }
-  applyEnvelope(chat, {
-    id: 6,
-    event: { type: 'bus-message', message: answered }
-  })
+  applyEnvelope(
+    chat,
+    { id: 6, event: { type: 'bus-message', message: answered } },
+    600
+  )
   applyEnvelope(chat, {
     id: 7,
     event: { type: 'bus-inbox', pending: 0, waiting: 0 }
@@ -254,6 +303,7 @@ test('bus events keep the queue count and untrusted message separate from user p
   assert.deepEqual(chat.items[0], {
     kind: 'bus',
     id: 'ev:1',
+    at: 100,
     message: answered
   })
   assert.equal(chat.busWaiting, 0)

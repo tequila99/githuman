@@ -364,15 +364,21 @@ test('events of a session not known yet wait for it, and trigger a look at the s
   const before = listCalls()
 
   routes['GET /api/agent/sessions'] = () => json([session('late')])
+  const clock = mock.method(Date, 'now', () => 1000)
   agentStream().emit('late', 1, {
     type: 'message',
     role: 'agent',
     text: 'hello'
   })
+  clock.mock.mockImplementation(() => 5000)
   await store.refreshSessions()
+  clock.mock.restore()
 
   assert.ok(listCalls() > before)
-  assert.equal(store.chats.late?.chat.items.length, 1)
+  const items = store.chats.late?.chat.items ?? []
+  assert.equal(items.length, 1)
+  // The item shows when the event came, not when the chat was registered.
+  assert.equal(items[0] && 'at' in items[0] ? items[0].at : null, 1000)
 })
 
 test('a "sessions" frame brings in chats opened elsewhere and drops closed ones', async () => {
@@ -663,6 +669,7 @@ test('a worktree change flags only the chats a review was sent to', async () => 
   chatState(store, 's1').items.push({
     kind: 'user',
     id: '1',
+    at: 0,
     text: 'x',
     context: [{ kind: 'review', reviewId: 'r' }]
   })

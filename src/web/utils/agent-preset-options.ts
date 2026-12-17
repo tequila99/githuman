@@ -28,11 +28,19 @@ export function presetOptions(
   }))
 }
 
+/** The title of the chat's agent; the preset ID when the list does not know it. */
+export function presetTitle(
+  presets: readonly { id: string; title: string }[],
+  presetId: string
+): string {
+  return presets.find(preset => preset.id === presetId)?.title ?? presetId
+}
+
 /** One caption for a template: agent, model and level. */
 export function templateCaption(
-  presetTitle: string | undefined,
+  agentTitle: string | undefined,
   template: { presetId: string; modelId: string; level: string | null },
   noLevelLabel: string
 ): string {
-  return `${presetTitle ?? template.presetId} · ${template.modelId} · ${template.level ?? noLevelLabel}`
+  return `${agentTitle ?? template.presetId} · ${template.modelId} · ${template.level ?? noLevelLabel}`
 }

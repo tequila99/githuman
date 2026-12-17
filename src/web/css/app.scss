@@ -229,6 +229,15 @@ body.body--dark {
   }
 }
 
+// Every kind of chat feed item shows its time in one small style.
+.agent-item-time {
+  flex: none;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 // Dropdown menus of the agent UI (settings, add, file actions) share one
 // scale: 13px names, small grey descriptions, a hairline between rows, a
 // little air above the first and below the last.

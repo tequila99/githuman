@@ -135,8 +135,9 @@ useEventListener(
 const notifyError = useNotifyError()
 const {
   modelOption,
+  levelOption,
   modeOption,
-  otherOptions,
+  menuOptions,
   settingsLocked,
   changeConfig,
   cycleMode
@@ -226,8 +227,9 @@ defineExpose({ focus: () => editor.value?.focus() })
     <AgentComposerSettings
       :entry="entry"
       :model-option="modelOption"
+      :level-option="levelOption"
       :mode-option="modeOption"
-      :other-options="otherOptions"
+      :menu-options="menuOptions"
       :settings-locked="settingsLocked"
       @select="changeConfig"
       @toggle-auto-approve="toggleAutoApprove"

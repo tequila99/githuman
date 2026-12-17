@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { presetOptions, templateCaption } from '@/utils/agent-preset-options'
+import {
+  presetOptions,
+  presetTitle,
+  templateCaption
+} from '@/utils/agent-preset-options'
 
 const PRESETS = [
   { id: 'a', title: 'Alpha', available: true },
@@ -30,4 +34,10 @@ test('a null level uses the localized caption in all template pickers', () => {
     templateCaption('X', template, 'Без уровня'),
     'X · m · Без уровня'
   )
+})
+
+test('the agent title falls back to the preset ID', () => {
+  assert.equal(presetTitle(PRESETS, 'a'), 'Alpha')
+  assert.equal(presetTitle(PRESETS, 'gone'), 'gone')
+  assert.equal(presetTitle([], 'a'), 'a')
 })

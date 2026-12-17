@@ -7,6 +7,7 @@ import { ApiRequestError } from '@/api/client'
 import AgentUiSurface from './AgentUiSurface.vue'
 import { useI18n } from 'vue-i18n'
 import type { ChatItem } from '@/utils/agent-chat'
+import { formatTime } from '@/utils/date'
 import AgentBusMessage from './AgentBusMessage.vue'
 import AgentUserMessage from './AgentUserMessage.vue'
 import AgentAssistantMessage from './AgentAssistantMessage.vue'
@@ -23,6 +24,10 @@ const props = defineProps<{
 }>()
 const { t } = useI18n()
 const store = useAgentStore()
+// Agent UI surfaces have no time: their frame is fixed by ADR 0166.
+const time = computed(() =>
+  props.item.kind === 'ui' ? '' : formatTime(props.item.at)
+)
 const actionsEnabled = computed(() => store.canSendAction(props.chatId))
 const actionsDisabledHint = computed(() =>
   t(`agent.ui.${store.actionDisabledReason(props.chatId) ?? 'unavailable'}`)
@@ -68,35 +73,51 @@ const emit = defineEmits<{ (e: 'continue'): void }>()
     v-else-if="item.kind === 'bus'"
     :message="item.message"
     :chat-id="chatId"
+    :time="time"
   />
-  <p v-else-if="item.kind === 'bus-turn'" class="q-ma-sm text-caption">
-    {{ t('agent.bus.turn', { senders: item.senders.join(', ') }) }}
+  <p
+    v-else-if="item.kind === 'bus-turn'"
+    class="q-ma-sm text-caption row no-wrap items-baseline"
+  >
+    <span class="col">{{
+      t('agent.bus.turn', { senders: item.senders.join(', ') })
+    }}</span>
+    <span class="agent-item-time q-ml-sm">{{ time }}</span>
   </p>
   <AgentUserMessage
     v-else-if="item.kind === 'user'"
     :item="item"
     :chat-id="chatId"
+    :time="time"
   />
   <AgentAssistantMessage
     v-else-if="item.kind === 'agent'"
     :text="item.text"
+    :time="time"
     :source="{ type: 'message', sessionId: chatId, messageId: item.id }"
   />
-  <AgentThoughtMessage v-else-if="item.kind === 'thought'" :text="item.text" />
+  <AgentThoughtMessage
+    v-else-if="item.kind === 'thought'"
+    :text="item.text"
+    :time="time"
+  />
   <AgentAutoApprovedMessage
     v-else-if="item.kind === 'auto-approved'"
     :title="item.title"
+    :time="time"
   />
 
   <AgentToolCard
     v-else-if="item.kind === 'tool'"
     class="agent-item"
     :item="item"
+    :time="time"
   />
 
   <AgentErrorMessage
     v-else
     :text="item.text"
+    :time="time"
     :can-continue="canContinue"
     @continue="emit('continue')"
   />

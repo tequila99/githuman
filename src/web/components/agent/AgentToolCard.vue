@@ -38,7 +38,10 @@ const STATUS_COLOR = {
   failed: 'negative'
 } as const
 
-const props = defineProps<{ item: Extract<ChatItem, { kind: 'tool' }> }>()
+const props = defineProps<{
+  item: Extract<ChatItem, { kind: 'tool' }>
+  time: string
+}>()
 const expanded = shallowRef(props.item.diffs.length > 0)
 
 const { t } = useI18n()
@@ -64,6 +67,9 @@ const { t } = useI18n()
         <q-item-label class="ellipsis">
           {{ item.title || item.locations[0] || item.toolKind }}
         </q-item-label>
+      </q-item-section>
+      <q-item-section side>
+        <span class="agent-item-time">{{ time }}</span>
       </q-item-section>
       <q-item-section side>
         <q-spinner
