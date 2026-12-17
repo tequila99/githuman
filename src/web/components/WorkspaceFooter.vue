@@ -6,9 +6,12 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useWorkspaceNavigation } from '@/composables/use-workspace-navigation'
 import { useWorkspaceSwipe } from '@/composables/use-workspace-swipe'
+import { useAgentStore } from '@/stores/agent-store'
 import { useAppInfoStore } from '@/stores/app-info-store'
 import { useFileExplorerStore } from '@/stores/file-explorer-store'
 import type { WorkspacePane } from '@/utils/workspace-navigation'
+import { agentChatStatus } from '@/utils/agent-chat-status'
+import { useChatsWithSystemRequests } from '@/composables/use-chat-system-requests'
 
 const { t } = useI18n()
 const emit = defineEmits<{ resize: [height: number] }>()
@@ -17,6 +20,16 @@ const workspace = useWorkspaceNavigation()
 const gestures = useWorkspaceSwipe()
 const explorer = useFileExplorerStore()
 const appInfo = useAppInfoStore()
+const agent = useAgentStore()
+const waiting = useChatsWithSystemRequests()
+// A request of a chat in a hidden pane opens no dialog. The dot is the only sign of it.
+const needsAnswer = computed(() =>
+  agent.list.some(
+    entry =>
+      agentChatStatus(entry.chat, waiting.value.has(entry.info.id)) ===
+      'attention'
+  )
+)
 // The tabs show only icons. The page name stays as the accessible name.
 const tabs = computed(() =>
   workspace.projection.value.panes.map(name => ({
@@ -29,7 +42,9 @@ const tabs = computed(() =>
           : mdiFileDocumentOutline,
     ariaLabel:
       name === 'agent'
-        ? t('nav.agent')
+        ? needsAnswer.value
+          ? `${t('nav.agent')}: ${t('agent.chats.needsAnswer')}`
+          : t('nav.agent')
         : route.name === 'journal'
           ? t('journal.project.title')
           : route.path.startsWith('/artifacts')
@@ -78,7 +93,16 @@ const tabs = computed(() =>
         :name="tab.name"
         :icon="tab.icon"
         :aria-label="tab.ariaLabel"
-      />
+      >
+        <q-badge
+          v-if="tab.name === 'agent' && needsAnswer"
+          floating
+          rounded
+          color="warning"
+          class="workspace-footer__dot"
+          aria-hidden="true"
+        />
+      </q-tab>
     </q-tabs>
   </q-footer>
 </template>
@@ -89,6 +113,12 @@ const tabs = computed(() =>
 .workspace-footer :deep(.q-tab) {
   min-height: 48px;
   min-width: 44px;
+}
+.workspace-footer__dot {
+  min-height: 0;
+  width: 8px;
+  height: 8px;
+  padding: 0;
 }
 .workspace-footer :deep(.q-tab__icon) {
   font-size: 28px;
