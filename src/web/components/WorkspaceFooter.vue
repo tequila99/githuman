@@ -114,7 +114,11 @@ const tabs = computed(() =>
   min-height: 48px;
   min-width: 44px;
 }
+/* The tab content is wider than the icon. These offsets put the dot inside
+   the top right corner of the 24px icon, not at the edge of the content. */
 .workspace-footer__dot {
+  top: 14px;
+  right: 8px;
   min-height: 0;
   width: 8px;
   height: 8px;
