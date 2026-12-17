@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { mdiChevronDown } from '@mdi/js'
+import {
+  mdiCheckboxBlankOutline,
+  mdiCheckboxMarked,
+  mdiChevronDown
+} from '@mdi/js'
 import { TOOLTIP_DELAY_MS } from '@/utils/tooltip'
 import { computed } from 'vue'
 import type { AgentConfigOption } from '@/api/types'
@@ -20,6 +24,26 @@ const current = computed(() => selectValueName(props.option))
 
 <template>
   <q-btn
+    v-if="option.type === 'boolean'"
+    flat
+    dense
+    no-caps
+    size="sm"
+    class="app-icon-control agent-cfg"
+    :disable="disabled"
+    :icon="
+      option.currentValue === true ? mdiCheckboxMarked : mdiCheckboxBlankOutline
+    "
+    :label="option.name"
+    :aria-pressed="option.currentValue === true"
+    @click="emit('select', option.currentValue !== true)"
+  >
+    <q-tooltip :delay="TOOLTIP_DELAY_MS">
+      {{ option.name }}<template v-if="hint"> · {{ hint }}</template>
+    </q-tooltip>
+  </q-btn>
+  <q-btn
+    v-else
     flat
     dense
     no-caps

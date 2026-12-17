@@ -385,9 +385,7 @@ export default {
     config: {
       ...enUS.agent.config,
       subscriptionOnly: 'Только модели по подписке',
-      more: 'Другие настройки',
-      on: 'Вкл',
-      off: 'Выкл'
+      more: 'Другие настройки'
     },
     templates: {
       ...enUS.agent.templates,

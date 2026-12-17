@@ -21,9 +21,9 @@ export type UiChatItem = Omit<UiEvent, 'type'> & { kind: 'ui'; id: string }
 interface FeedItemBase {
   id: string
   /**
-   * Client time when the item first came into the feed, in ms. The server
-   * sends no time, so a replay after a reload gets the replay time.
-   * Later chunks and updates keep it.
+   * Server time of the event that started the item, in ms. Later chunks and
+   * updates keep it, and a replay after a reload or reconnect restores the
+   * original time. Client time is only a fallback for an envelope without it.
    */
   at: number
 }
@@ -105,7 +105,8 @@ export function createChatState(): ChatState {
  * reactive in the store). Message chunks extend the trailing item of the same
  * role; tool events merge by `toolCallId` — only changed fields are sent.
  * Events at or below `lastEventId` are skipped so a reconnect replay can't
- * duplicate anything. A new item gets `now` as its time.
+ * duplicate anything. A new item gets the envelope's server time; `now` is
+ * only a fallback when that time is missing or unusable.
  */
 export function applyEnvelope(
   state: ChatState,
@@ -115,6 +116,7 @@ export function applyEnvelope(
   if (envelope.id <= state.lastEventId) return
   state.lastEventId = envelope.id
   const { event } = envelope
+  const at = Number.isFinite(envelope.at) ? envelope.at : now
   // Prefixed: a tool call id from the agent must not equal an event id.
   const id = `ev:${envelope.id}`
 
@@ -127,7 +129,7 @@ export function applyEnvelope(
       state.items.push({
         kind: 'bus-turn',
         id,
-        at: now,
+        at,
         senders: event.senders
       })
       break
@@ -142,7 +144,7 @@ export function applyEnvelope(
       if (existing?.kind === 'bus') {
         existing.message = event.message
       } else {
-        state.items.push({ kind: 'bus', id, at: now, message: event.message })
+        state.items.push({ kind: 'bus', id, at, message: event.message })
       }
       break
     }
@@ -156,7 +158,7 @@ export function applyEnvelope(
       state.items.push({
         kind: 'user',
         id,
-        at: now,
+        at,
         text: event.text,
         context: event.context
       })
@@ -167,7 +169,7 @@ export function applyEnvelope(
       if (last && last.kind === kind) {
         last.text += event.text
       } else {
-        state.items.push({ kind, id, at: now, text: event.text })
+        state.items.push({ kind, id, at, text: event.text })
       }
       break
     }
@@ -187,7 +189,7 @@ export function applyEnvelope(
         state.items.push({
           kind: 'tool',
           id: toolItemId(event.toolCallId),
-          at: now,
+          at,
           title: event.title ?? '',
           toolKind: event.kind,
           status: event.status ?? 'pending',
@@ -222,7 +224,7 @@ export function applyEnvelope(
       state.items.push({
         kind: 'auto-approved',
         id,
-        at: now,
+        at,
         title: event.title
       })
       break
@@ -237,7 +239,7 @@ export function applyEnvelope(
       state.lastStopReason = event.stopReason
       break
     case 'error':
-      state.items.push({ kind: 'error', id, at: now, text: event.message })
+      state.items.push({ kind: 'error', id, at, text: event.message })
       break
     case 'plan':
       // Not shown in the MVP.
@@ -462,6 +464,8 @@ export function parseEnvelope(data: string): AgentChatEnvelope | null {
   if (
     isRecord(parsed) &&
     typeof parsed.id === 'number' &&
+    typeof parsed.at === 'number' &&
+    Number.isFinite(parsed.at) &&
     isRecord(parsed.event) &&
     typeof parsed.event.type === 'string'
   ) {

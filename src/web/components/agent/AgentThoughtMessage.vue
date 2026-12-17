@@ -17,7 +17,7 @@ const { t } = useI18n()
         <q-icon :name="mdiHeadOutline" />
       </q-item-section>
       <q-item-section>{{ t('agent.thinking') }}</q-item-section>
-      <q-item-section side>
+      <q-item-section side class="agent-thought__time">
         <span class="agent-item-time">{{ time }}</span>
       </q-item-section>
     </template>
@@ -48,7 +48,7 @@ const { t } = useI18n()
   min-width: 22px;
   padding-right: 6px;
 }
-.agent-thought :deep(.q-item__section--side) {
+.agent-thought__time {
   padding-left: 6px;
   color: inherit;
 }

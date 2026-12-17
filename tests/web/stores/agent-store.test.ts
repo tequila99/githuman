@@ -58,8 +58,13 @@ class FakeEventSource {
     const event = new MessageEvent(type, { data: JSON.stringify(data) })
     this.listeners.get(type)?.forEach(fn => fn(event))
   }
-  emit(sessionId: string, id: number, event: AgentChatEvent) {
-    const envelope: AgentStreamEnvelope = { sessionId, id, event }
+  emit(
+    sessionId: string,
+    id: number,
+    event: AgentChatEvent,
+    at: number = Date.now()
+  ) {
+    const envelope: AgentStreamEnvelope = { sessionId, id, at, event }
     this.frame('agent', envelope)
   }
   fail() {
@@ -263,6 +268,16 @@ test('replays after a reconnect do not duplicate anything', async () => {
     store.chats.s1?.chat.items.map(i => ('text' in i ? i.text : '')),
     ['a']
   )
+})
+
+test('a replayed event keeps its server time instead of the replay time', async () => {
+  const store = await storeWith(session('s1'))
+  const es = agentStream()
+  es.emit('s1', 1, { type: 'message', role: 'agent', text: 'a' }, 12_345)
+  es.emit('s1', 1, { type: 'message', role: 'agent', text: 'a' }, 99_999)
+  const items = store.chats.s1?.chat.items ?? []
+  assert.equal(items.length, 1)
+  assert.equal(items[0]?.kind === 'agent' && items[0].at, 12_345)
 })
 
 test('a gap frame makes the chat start over', async () => {

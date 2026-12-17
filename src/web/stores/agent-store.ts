@@ -110,15 +110,9 @@ export const useAgentStore = defineStore('agent', () => {
   const closedIds = new Set<string>()
   /**
    * Events that came before the session itself was known (its POST has not answered yet).
-   * An envelope keeps its arrival time, so its chat items show when they came.
+   * The envelope keeps its server time, so its chat items show when they came.
    */
-  const orphans = new Map<
-    string,
-    (
-      | { envelope: AgentStreamEnvelope; receivedAt: number }
-      | AgentSessionState
-    )[]
-  >()
+  const orphans = new Map<string, (AgentStreamEnvelope | AgentSessionState)[]>()
   /** The state of a session the page has not heard of yet (see `orphans`). */
   const states = new Map<string, AgentSessionState>()
   /**
@@ -173,8 +167,8 @@ export const useAgentStore = defineStore('agent', () => {
     if (state) applySessionState(entry.chat, state)
     states.delete(info.id)
     for (const queued of orphans.get(info.id) ?? []) {
-      if ('envelope' in queued) {
-        applyEnvelope(entry.chat, queued.envelope, queued.receivedAt)
+      if ('event' in queued) {
+        applyEnvelope(entry.chat, queued)
       } else {
         reconcileUiSurfaces(entry.chat, queued.uiSurfaces ?? [])
       }
@@ -283,7 +277,7 @@ export const useAgentStore = defineStore('agent', () => {
     if (closedIds.has(envelope.sessionId)) return
     const queued = orphans.get(envelope.sessionId) ?? []
     if (queued.length < MAX_ORPHAN_EVENTS) {
-      queued.push({ envelope, receivedAt: Date.now() })
+      queued.push(envelope)
     }
     orphans.set(envelope.sessionId, queued)
     // Most likely another tab opened it: fetch the list to learn about it, once.

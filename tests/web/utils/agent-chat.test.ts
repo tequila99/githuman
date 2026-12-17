@@ -11,15 +11,22 @@ import type { AgentChatEvent } from '@/api/types'
 import type { AgentChatEntry } from '@/utils/agent-chat'
 
 test('parseEnvelope accepts a well-formed payload and rejects everything else', () => {
-  const ok = { id: 1, event: { type: 'stop', stopReason: 'end_turn' } }
+  const ok = {
+    id: 1,
+    at: 1000,
+    event: { type: 'stop', stopReason: 'end_turn' }
+  }
   assert.deepEqual(parseEnvelope(JSON.stringify(ok)), ok)
   for (const bad of [
     'nope',
     '1',
     'null',
     '{}',
-    '{"id":"1","event":{"type":"x"}}',
-    '{"id":1,"event":{}}'
+    '{"id":"1","at":1,"event":{"type":"x"}}',
+    '{"id":1,"at":1,"event":{}}',
+    '{"id":1,"event":{"type":"x"}}',
+    '{"id":1,"at":"1","event":{"type":"x"}}',
+    '{"id":1,"at":null,"event":{"type":"x"}}'
   ]) {
     assert.equal(parseEnvelope(bad), null, bad)
   }
@@ -29,7 +36,11 @@ test('parseEnvelope accepts a well-formed payload and rejects everything else', 
 function feed(events: AgentChatEvent[], startId = 1) {
   const state = createChatState()
   events.forEach((event, i) =>
-    applyEnvelope(state, { id: startId + i, event }, (startId + i) * 1000)
+    applyEnvelope(state, {
+      id: startId + i,
+      at: (startId + i) * 1000,
+      event
+    })
   )
   return state
 }
@@ -116,14 +127,40 @@ test('an item keeps the time it came in while chunks and updates arrive', () => 
   )
 })
 
-test('items after clear get the time of the new events', () => {
-  const state = feed([{ type: 'message', role: 'agent', text: 'Old' }])
-  applyEnvelope(state, { id: 2, event: { type: 'clear' } }, 2000)
+test('a new item uses the server event time and falls back to client time', () => {
+  const state = createChatState()
   applyEnvelope(
     state,
-    { id: 3, event: { type: 'message', role: 'agent', text: 'New' } },
-    3000
+    {
+      id: 1,
+      at: 1234,
+      event: { type: 'user', text: 'Go', context: [] }
+    },
+    9999
   )
+  applyEnvelope(
+    state,
+    {
+      id: 2,
+      at: Number.NaN,
+      event: { type: 'message', role: 'agent', text: 'Hi' }
+    },
+    5678
+  )
+  assert.deepEqual(
+    state.items.map(item => ('at' in item ? item.at : null)),
+    [1234, 5678]
+  )
+})
+
+test('items after clear get the time of the new events', () => {
+  const state = feed([{ type: 'message', role: 'agent', text: 'Old' }])
+  applyEnvelope(state, { id: 2, at: 2000, event: { type: 'clear' } })
+  applyEnvelope(state, {
+    id: 3,
+    at: 3000,
+    event: { type: 'message', role: 'agent', text: 'New' }
+  })
   assert.deepEqual(state.items, [
     { kind: 'agent', id: 'ev:3', at: 3000, text: 'New' }
   ])
@@ -143,6 +180,7 @@ test('permission requests are pending until resolved', () => {
   assert.equal(state.permissions.length, 1)
   applyEnvelope(state, {
     id: 2,
+    at: 2000,
     event: { type: 'permission-resolved', requestId: 'r1' }
   })
   assert.equal(state.permissions.length, 0)
@@ -168,10 +206,12 @@ test('replayed or out-of-order events (id <= lastEventId) are ignored', () => {
   const state = feed([{ type: 'message', role: 'agent', text: 'a' }], 5)
   applyEnvelope(state, {
     id: 5,
+    at: 5000,
     event: { type: 'message', role: 'agent', text: 'DUP' }
   })
   applyEnvelope(state, {
     id: 3,
+    at: 3000,
     event: { type: 'message', role: 'agent', text: 'OLD' }
   })
   assert.equal(state.items.length, 1)
@@ -266,13 +306,29 @@ test('bus events keep the queue count and untrusted message separate from user p
     truncated: false,
     uri: 'githuman://bus/message/m'
   }
-  applyEnvelope(chat, { id: 1, event: { type: 'bus-message', message } }, 100)
-  applyEnvelope(chat, { id: 2, event: { type: 'bus-inbox', pending: 1 } })
-  applyEnvelope(chat, { id: 1, event: { type: 'bus-message', message } })
+  applyEnvelope(chat, {
+    id: 1,
+    at: 100,
+    event: { type: 'bus-message', message }
+  })
+  applyEnvelope(chat, {
+    id: 2,
+    at: 200,
+    event: { type: 'bus-inbox', pending: 1 }
+  })
+  applyEnvelope(chat, {
+    id: 1,
+    at: 100,
+    event: { type: 'bus-message', message }
+  })
   assert.equal(chat.items.length, 1)
   assert.deepEqual(chat.items[0], { kind: 'bus', id: 'ev:1', at: 100, message })
   assert.equal(chat.busPending, 1)
-  applyEnvelope(chat, { id: 3, event: { type: 'bus-inbox', pending: 0 } })
+  applyEnvelope(chat, {
+    id: 3,
+    at: 300,
+    event: { type: 'bus-inbox', pending: 0 }
+  })
   assert.equal(chat.busPending, 0)
   const question = {
     ...message,
@@ -281,22 +337,25 @@ test('bus events keep the queue count and untrusted message separate from user p
   }
   applyEnvelope(chat, {
     id: 4,
+    at: 400,
     event: { type: 'bus-message', message: question }
   })
   applyEnvelope(chat, {
     id: 5,
+    at: 500,
     event: { type: 'bus-inbox', pending: 0, waiting: 1 }
   })
   assert.equal(chat.items.length, 1)
   assert.equal(chat.busWaiting, 1)
   const answered = { ...question, askState: 'answered' as const }
-  applyEnvelope(
-    chat,
-    { id: 6, event: { type: 'bus-message', message: answered } },
-    600
-  )
+  applyEnvelope(chat, {
+    id: 6,
+    at: 600,
+    event: { type: 'bus-message', message: answered }
+  })
   applyEnvelope(chat, {
     id: 7,
+    at: 700,
     event: { type: 'bus-inbox', pending: 0, waiting: 0 }
   })
   assert.equal(chat.items.length, 1)
@@ -335,7 +394,7 @@ test('a clear event empties the transcript, requests, settings and usage only', 
     { type: 'clear' }
   ]
   events.forEach((event, index) =>
-    applyEnvelope(state, { id: index + 1, event })
+    applyEnvelope(state, { id: index + 1, at: index + 1, event })
   )
   assert.deepEqual(state.items, [])
   assert.deepEqual(state.permissions, [])
@@ -413,25 +472,30 @@ test('UI revisions keep their transcript position and deletion drops all form da
   }
   applyEnvelope(state, {
     id: 1,
+    at: 1000,
     event: { type: 'ui', surfaceId: 'f', revision: 1, snapshot }
   })
   applyEnvelope(state, {
     id: 2,
+    at: 2000,
     event: { type: 'message', role: 'agent', text: 'after' }
   })
   applyEnvelope(state, {
     id: 3,
+    at: 3000,
     event: { type: 'ui', surfaceId: 'f', revision: 2, snapshot }
   })
   assert.equal(state.items[0]?.kind, 'ui')
   const current = state.items[0]
   applyEnvelope(state, {
     id: 4,
+    at: 4000,
     event: { type: 'ui', surfaceId: 'f', revision: 1, snapshot }
   })
   assert.equal(state.items[0], current)
   applyEnvelope(state, {
     id: 5,
+    at: 5000,
     event: { type: 'ui', surfaceId: 'f', revision: 3, deleted: true }
   })
   assert.deepEqual(state.items[0], {
@@ -441,7 +505,7 @@ test('UI revisions keep their transcript position and deletion drops all form da
     revision: 3,
     deleted: true
   })
-  applyEnvelope(state, { id: 6, event: { type: 'clear' } })
+  applyEnvelope(state, { id: 6, at: 6000, event: { type: 'clear' } })
   assert.equal(state.items.length, 0)
 })
 

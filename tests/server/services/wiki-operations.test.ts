@@ -77,7 +77,7 @@ function stubRegistry() {
   } as unknown as AgentSessionRegistry
   const emit = (id: string, event: AgentChatEvent) => {
     for (const listener of listeners.get(id) ?? []) {
-      listener({ id: ++eventId, event })
+      listener({ id: ++eventId, at: Date.now(), event })
     }
   }
   return { registry, sessions, prompts, emit }

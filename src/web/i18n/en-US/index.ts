@@ -1249,9 +1249,7 @@ export default {
       noMatch: 'No matches',
       filter: 'Filter',
       subscriptionOnly: 'Subscription models only',
-      more: 'More settings',
-      on: 'On',
-      off: 'Off'
+      more: 'More settings'
     },
     attach: {
       menu: 'Add',

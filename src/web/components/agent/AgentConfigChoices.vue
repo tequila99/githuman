@@ -21,22 +21,14 @@ const props = withDefaults(
   }>(),
   { disabled: false, closeDepth: 1 }
 )
-const emit = defineEmits<{ (e: 'select', value: string | boolean): void }>()
+const emit = defineEmits<{ (e: 'select', value: string): void }>()
 
 const { t } = useI18n()
 // A menu mounts its content when it opens, so these values reset for each opening.
 const filter = ref('')
 const subscriptionOnly = ref(true)
 
-// A boolean setting gets two choices, so that every setting opens the same kind of list.
-const choices = computed<AgentConfigChoice[]>(() =>
-  props.option.type === 'boolean'
-    ? [
-        { value: 'true', name: t('agent.config.on') },
-        { value: 'false', name: t('agent.config.off') }
-      ]
-    : (props.option.options ?? [])
-)
+const choices = computed<AgentConfigChoice[]>(() => props.option.options ?? [])
 const currentValue = computed(() => String(props.option.currentValue))
 const hasSubscriptionModels = computed(() =>
   choices.value.some(isSubscriptionModel)
@@ -58,7 +50,7 @@ const shown = computed(() => {
 })
 
 function choose(value: string) {
-  emit('select', props.option.type === 'boolean' ? value === 'true' : value)
+  emit('select', value)
 }
 </script>
 

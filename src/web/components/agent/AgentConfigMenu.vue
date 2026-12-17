@@ -6,7 +6,7 @@ import { selectValueName } from '@/utils/agent-config'
 import { TOOLTIP_DELAY_MS } from '@/utils/tooltip'
 import AgentConfigChoices from './AgentConfigChoices.vue'
 
-defineProps<{
+const props = defineProps<{
   options: AgentConfigOption[]
   /** The user cannot change the settings now, e.g. the agent is answering. */
   disabled: boolean
@@ -19,13 +19,18 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 function valueName(option: AgentConfigOption): string {
-  if (option.type === 'boolean') {
-    return t(
-      option.currentValue === true ? 'agent.config.on' : 'agent.config.off'
-    )
-  }
   // A select without a value would repeat the setting name next to it.
   return option.currentValue === '' ? '' : selectValueName(option)
+}
+
+function activate(option: AgentConfigOption) {
+  if (props.disabled || option.type !== 'boolean') return
+  emit('select', option, option.currentValue !== true)
+}
+
+function toggle(option: AgentConfigOption, value: boolean) {
+  if (props.disabled) return
+  emit('select', option, value)
 }
 </script>
 
@@ -51,7 +56,12 @@ function valueName(option: AgentConfigOption): string {
           dense
           clickable
           :disable="disabled"
-          aria-haspopup="menu"
+          :role="option.type === 'boolean' ? 'menuitemcheckbox' : 'menuitem'"
+          :aria-checked="
+            option.type === 'boolean' ? option.currentValue === true : undefined
+          "
+          :aria-haspopup="option.type === 'boolean' ? undefined : 'menu'"
+          @click="activate(option)"
         >
           <q-item-section>
             <q-item-label>{{ option.name }}</q-item-label>
@@ -59,21 +69,42 @@ function valueName(option: AgentConfigOption): string {
               t('agent.modeHint')
             }}</q-item-label>
           </q-item-section>
-          <q-item-section side class="agent-cfg-menu__value">
-            {{ valueName(option) }}
-          </q-item-section>
-          <q-item-section side>
-            <q-icon :name="mdiChevronRight" size="16px" />
-          </q-item-section>
-          <!-- The choices open in a second menu next to the item. A disabled item does not stop the click, so the menu checks it. -->
-          <q-menu anchor="top end" self="top start" :no-parent-event="disabled">
-            <AgentConfigChoices
-              :option="option"
-              :disabled="disabled"
-              :close-depth="2"
-              @select="value => emit('select', option, value)"
+          <q-item-section
+            v-if="option.type === 'boolean'"
+            side
+            class="agent-cfg-menu__toggle"
+          >
+            <q-toggle
+              :model-value="option.currentValue === true"
+              dense
+              :disable="disabled"
+              tabindex="-1"
+              aria-hidden="true"
+              @click.stop
+              @update:model-value="value => toggle(option, value)"
             />
-          </q-menu>
+          </q-item-section>
+          <template v-else>
+            <q-item-section side class="agent-cfg-menu__value">
+              {{ valueName(option) }}
+            </q-item-section>
+            <q-item-section side>
+              <q-icon :name="mdiChevronRight" size="16px" />
+            </q-item-section>
+            <!-- The choices open in a second menu next to the item. A disabled item does not stop the click, so the menu checks it. -->
+            <q-menu
+              anchor="top end"
+              self="top start"
+              :no-parent-event="disabled"
+            >
+              <AgentConfigChoices
+                :option="option"
+                :disabled="disabled"
+                :close-depth="2"
+                @select="value => emit('select', option, value)"
+              />
+            </q-menu>
+          </template>
         </q-item>
       </q-list>
     </q-menu>
@@ -94,5 +125,10 @@ function valueName(option: AgentConfigOption): string {
   text-overflow: ellipsis;
   white-space: nowrap;
   opacity: 0.7;
+}
+.agent-cfg-menu .agent-cfg-menu__toggle {
+  /* The switch needs more room than the icon-sized side column gives it. */
+  width: auto;
+  padding-left: 8px;
 }
 </style>
