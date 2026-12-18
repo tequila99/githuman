@@ -1,31 +1,18 @@
 import { randomBytes } from 'node:crypto'
 import { ARTIFACT_MCP_SERVER_NAME } from '../../../shared/artifacts/mcp-constants.ts'
+import { isAtLeastRelease } from '../../utils/release-version.ts'
 
 // The full policy includes websearch.use, which older runtimes ignore.
-export const OPENCODE_VALIDATOR_MIN_VERSION = '2.2.6'
-// Parse the fixed lower bound once for all validation sessions.
-const MINIMUM_VERSION = OPENCODE_VALIDATOR_MIN_VERSION.split('.').map(Number)
+const MINIMUM_VERSION = [2, 2, 6] as const
+// Keep the diagnostic version tied to the validation threshold.
+export const OPENCODE_VALIDATOR_MIN_VERSION = MINIMUM_VERSION.join('.')
 // Permissions and policies must grant the same native read-only tools.
 const READ_TOOLS = ['read', 'glob', 'grep', 'list']
-// Require a numeric release triple; capture the prerelease suffix, because a
-// prerelease of the minimum version is older than the release itself.
-const VERSION_PATTERN =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
 
 export function supportsOpencodeValidator(
   version: string | undefined
 ): boolean {
-  const match = version?.match(VERSION_PATTERN)
-  if (!match) return false
-  const actual = match.slice(1, 4).map(Number)
-  if (!actual.every(Number.isSafeInteger)) return false
-  for (let index = 0; index < MINIMUM_VERSION.length; index++) {
-    if (actual[index] !== MINIMUM_VERSION[index]) {
-      return actual[index] > MINIMUM_VERSION[index]
-    }
-  }
-  // 2.2.6-beta.1 is older than 2.2.6 and may lack the websearch.use policy.
-  return match[4] === undefined
+  return isAtLeastRelease(version, MINIMUM_VERSION)
 }
 
 export function createOpencodeValidatorProfile() {

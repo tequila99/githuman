@@ -90,6 +90,7 @@ export function resolveAgentsConfigPath(
 export async function startServer(
   options: ServeOptions
 ): Promise<RunningServer> {
+  const warnedInstructionPresets = new Set<string>()
   const { repositoryPath, unavailable } = await resolveRepository(process.cwd())
   if (unavailable) {
     const message = describeUnavailable(unavailable)
@@ -118,6 +119,14 @@ export async function startServer(
     ...(options.debugValidation === true
       ? { onValidationDebug: (line: string) => console.log(line) }
       : {}),
+    onMissingInstructionChannel: (sessionId, presetId) => {
+      // The channel depends on the preset only, so one warning per preset is enough.
+      if (warnedInstructionPresets.has(presetId)) return
+      warnedInstructionPresets.add(presetId)
+      console.warn(
+        `Agent has no channel for session instructions (no-channel, session ${sessionId}, preset ${presetId}).`
+      )
+    },
     allowedHosts: options.allowedHosts ?? [],
     onPairingRequest: device =>
       console.log(

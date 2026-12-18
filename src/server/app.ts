@@ -138,6 +138,8 @@ export interface BuildAppOptions {
   apiDocs?: boolean
   /** Receives validator debug lines. Its presence keeps validator sessions open (`--debug-validation`). */
   onValidationDebug?: (line: string) => void
+  /** Reports when an ordinary chat has no channel for its session instructions. */
+  onMissingInstructionChannel?: (sessionId: string, presetId: string) => void
   /** Exact host names that LAN requests may use besides the machine addresses (ADR 0079). */
   allowedHosts?: readonly string[]
   /** Tells the operator about a pairing request, for example in the console. */
@@ -411,6 +413,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
         artifacts.journal.recordTurn(turn, outcome, context),
       onJournalError: error =>
         app.log.error({ err: error }, 'Could not save task journal'),
+      onMissingInstructionChannel: options.onMissingInstructionChannel,
       // The new agent context must not use what the old one requested (ADR 0163).
       onSessionCleared: sessionId => {
         try {

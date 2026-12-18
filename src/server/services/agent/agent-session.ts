@@ -48,7 +48,16 @@ import type {
   AgentModelLaunch
 } from '../../../shared/agent-templates/types.ts'
 import { embedBlock } from './embed-block.ts'
-import { ARTIFACT_AGENT_KEY_ENV } from '../../../shared/artifacts/mcp-constants.ts'
+import {
+  ARTIFACT_AGENT_KEY_ENV,
+  ARTIFACT_MCP_SERVER_NAME
+} from '../../../shared/artifacts/mcp-constants.ts'
+import {
+  hasVisibleMcpInstructions,
+  prepareSessionInstructions,
+  type InstructionDelivery,
+  type SessionNewRequest
+} from './session-instructions.ts'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
@@ -132,6 +141,8 @@ export interface AgentSessionOptions {
   ) => void
   onAccessChanged?: () => void
   onJournalError?: (error: unknown) => void
+  /** Reports a missing instruction channel to the server log. Must not throw. */
+  onMissingInstructionChannel?: (sessionId: string, presetId: string) => void
   preset: AgentPreset
   /** Remove service sessions from agent history when supported. */
   deleteOnClose?: boolean
@@ -214,6 +225,7 @@ export class AgentSession {
   #child: ChildProcess | undefined
   #connection: acp.ClientConnection | undefined
   #supportsDelete = false
+  #instructionDelivery: InstructionDelivery | undefined
   #acpSessionId: string | undefined
   #embeddedContext = false
   #image = false
@@ -258,6 +270,10 @@ export class AgentSession {
 
   get status(): AgentSessionStatus {
     return this.#status
+  }
+
+  get instructionDelivery(): Readonly<InstructionDelivery> | undefined {
+    return this.#instructionDelivery
   }
 
   /** What the chat is called in the UI. The registry keeps it unique. */
@@ -778,14 +794,27 @@ export class AgentSession {
             .map(entry => entry.value)
         : []
     )
+    const instructions = prepareSessionInstructions(init, {
+      eligible: this.kind === undefined && !this.#options.permissionPolicy,
+      hasArtifactMcp: mcpServers.some(
+        server => server.name === ARTIFACT_MCP_SERVER_NAME
+      ),
+      mcpVisible: hasVisibleMcpInstructions(init, localPi)
+    })
+    const request: SessionNewRequest = {
+      cwd: this.#options.cwd,
+      mcpServers,
+      ...instructions.fields
+    }
     const created = await connection.agent.request(
       acp.methods.agent.session.new,
-      {
-        cwd: this.#options.cwd,
-        mcpServers
-      }
+      request
     )
     if (this.#stale(generation)) return
+    this.#instructionDelivery = instructions.delivery
+    if (this.#instructionDelivery.reason === 'no-channel') {
+      this.#options.onMissingInstructionChannel?.(this.id, this.presetId)
+    }
     this.#acpSessionId = created.sessionId
     if (localPi) {
       const ack = created['_meta']?.githumanBridge
@@ -1750,6 +1779,7 @@ export class AgentSession {
     this.#connection = undefined
     this.#acpSessionId = undefined
     this.#supportsDelete = false
+    this.#instructionDelivery = undefined
     this.#embeddedContext = false
     this.#image = false
     this.#config = []
