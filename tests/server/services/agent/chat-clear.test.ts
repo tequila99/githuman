@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../../../src/server/services/agent/session-registry.ts'
 import type { AgentSession } from '../../../../src/server/services/agent/agent-session.ts'
 import type { AgentPreset } from '../../../../src/shared/agents/types.ts'
+import { ARTIFACT_TASK_INSTRUCTIONS } from '../../../../src/shared/artifact-tools/instructions.ts'
 
 const preset: AgentPreset = {
   id: 'fake',
@@ -142,6 +143,64 @@ test('clear starts a new agent process and keeps the model, the level and auto-a
     session.replay(0).envelopes.every(({ event }) => event.type !== 'error'),
     'no error after the clear'
   )
+})
+
+test('clear repeats session instructions and leaves ordinary and slash prompts intact', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'githuman-clear-instructions-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'requests.jsonl')
+  const registry = registryWith(
+    t,
+    {
+      artifactUrl: () => 'http://127.0.0.1:3847/'
+    },
+    [
+      {
+        ...preset,
+        args: [
+          join(
+            import.meta.dirname,
+            '../../fixtures/fake-acp-session-instructions.mjs'
+          )
+        ],
+        env: {
+          FAKE_INIT: JSON.stringify({
+            agentCapabilities: { sessionCapabilities: { systemPrompt: {} } }
+          }),
+          FAKE_REQUESTS_FILE: file
+        }
+      }
+    ]
+  )
+  const session = registry.create('fake', null)
+  await untilReady(session)
+  await ask(session, 'Hello')
+  assert.equal(registry.clear(session.id), true)
+  assert.equal(session.instructionDelivery, undefined)
+  await untilReady(session)
+  await ask(session, '/help')
+  const [first, ordinary, second, slash] = (await readFile(file, 'utf8'))
+    .trimEnd()
+    .split('\n')
+    .map(line => JSON.parse(line))
+  assert.equal(first.method, 'session/new')
+  assert.equal(first.systemPrompt.mode, 'append')
+  assert.ok(
+    first.systemPrompt.content[0].text.startsWith(ARTIFACT_TASK_INSTRUCTIONS)
+  )
+  assert.deepEqual(second, first)
+  for (const [request, text] of [
+    [ordinary, 'Hello'],
+    [slash, '/help']
+  ]) {
+    assert.deepEqual(request, {
+      method: 'session/prompt',
+      params: {
+        sessionId: 'fake-instructions',
+        prompt: [{ type: 'text', text }]
+      }
+    })
+  }
 })
 
 test('a new subscriber after a clear gets the state and the new buffer only', async t => {

@@ -1,11 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { buildApp } from '../../../src/server/app.ts'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
 import { createTempGitRepo } from '../helpers/git-fixture.ts'
+import { ARTIFACT_TASK_INSTRUCTIONS } from '../../../src/shared/artifact-tools/instructions.ts'
 import type {
   Handoff,
   JournalPage
@@ -21,16 +23,39 @@ async function wait(get: () => Promise<boolean>) {
 
 test('HTTP journal and handoff preserve schemas, source locking and recovery', async t => {
   const repo = await createTempGitRepo()
+  const handoffRequests = join(repo.dir, '.git', 'handoff-session.jsonl')
+  const missingInstructionChannels: { sessionId: string; presetId: string }[] =
+    []
   const db = createTestDatabase()
   const app = buildApp({
     db,
     repositoryPath: repo.dir,
+    onMissingInstructionChannel: (sessionId, presetId) =>
+      missingInstructionChannels.push({ sessionId, presetId }),
     agentPresets: [
       {
         id: 'fake',
         title: 'Fake',
         command: process.execPath,
         args: [join(import.meta.dirname, '../fixtures/fake-acp-agent.ts')],
+        autoApprovesEdits: false
+      },
+      {
+        id: 'handoff-fake',
+        title: 'Handoff Fake',
+        command: process.execPath,
+        args: [
+          join(
+            import.meta.dirname,
+            '../fixtures/fake-acp-session-instructions.mjs'
+          )
+        ],
+        env: {
+          FAKE_INIT: JSON.stringify({
+            agentCapabilities: { sessionCapabilities: { systemPrompt: {} } }
+          }),
+          FAKE_REQUESTS_FILE: handoffRequests
+        },
         autoApprovesEdits: false
       }
     ]
@@ -80,7 +105,7 @@ test('HTTP journal and handoff preserve schemas, source locking and recovery', a
   const previewResponse = await post(`/api/tasks/${task.id}/handoffs/preview`, {
     requestId: randomUUID(),
     storeId: task.storeId,
-    presetId: 'fake'
+    presetId: 'handoff-fake'
   })
   assert.equal(previewResponse.status, 200)
   const preview = (await previewResponse.json()) as Handoff
@@ -101,6 +126,13 @@ test('HTTP journal and handoff preserve schemas, source locking and recovery', a
     ).json()) as Handoff
   }
   assert.equal(handoff.state, 'ready', handoff.error ?? '')
+  const created = JSON.parse(await readFile(handoffRequests, 'utf8'))
+  assert.equal(created.method, 'session/new')
+  assert.equal(created.systemPrompt.mode, 'append')
+  assert.ok(
+    created.systemPrompt.content[0].text.startsWith(ARTIFACT_TASK_INSTRUCTIONS)
+  )
+  assert.ok(!created.systemPrompt.content[0].text.includes('Continue here'))
   const session = (await (
     await fetch(`${base}/api/agent/sessions/${handoff.targetSessionId}`)
   ).json()) as { taskIds: string[]; hasInitialContext: boolean }
@@ -123,7 +155,7 @@ test('HTTP journal and handoff preserve schemas, source locking and recovery', a
     'models',
     'storeId'
   ])
-  assert.deepEqual(options.agentNames, ['Fake'])
+  assert.deepEqual(options.agentNames, ['Handoff Fake'])
   assert.deepEqual(options.models, ['m1'])
   assert.equal(
     (await fetch(`${base}/api/task-journal/filter-options?taskId=`)).status,
@@ -133,7 +165,7 @@ test('HTTP journal and handoff preserve schemas, source locking and recovery', a
     item => item.eventType === 'handoff_completed'
   )!
   assert.equal(fact.sessionId, handoff.targetSessionId)
-  assert.equal(fact.context?.agentName, 'Fake')
+  assert.equal(fact.context?.agentName, 'Handoff Fake')
   assert.equal(fact.context?.model, 'm1')
   assert.equal(fact.context?.reasoning, null)
   assert.equal(fact.context?.promptTruncated, false)
@@ -176,6 +208,9 @@ test('HTTP journal and handoff preserve schemas, source locking and recovery', a
   const prompt = await post(`/api/agent/sessions/${id}/prompt`, {
     text: 'echo:HTTP unassigned journal'
   })
+  assert.deepEqual(missingInstructionChannels, [
+    { sessionId: id, presetId: 'fake' }
+  ])
   assert.equal(prompt.status, 202)
   const entryDeadline = Date.now() + 10_000
   let unassigned

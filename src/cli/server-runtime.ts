@@ -118,6 +118,10 @@ export async function startServer(
     ...(options.debugValidation === true
       ? { onValidationDebug: (line: string) => console.log(line) }
       : {}),
+    onMissingInstructionChannel: (sessionId, presetId) =>
+      console.warn(
+        `Agent has no channel for session instructions (no-channel, session ${sessionId}, preset ${presetId}).`
+      ),
     allowedHosts: options.allowedHosts ?? [],
     onPairingRequest: device =>
       console.log(
