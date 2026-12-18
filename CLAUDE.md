@@ -121,7 +121,7 @@ pnpm run build        # tsc (server) + quasar build (web) → dist/
 - **Инструкции сессии агента (ADR 0172, #239)**: обычный чат без отдельной
   политики разрешений выбирает канал при каждом `session/new`: ACP append
   при объявленной capability, затем `_meta.systemPrompt.append` для Claude
-  0.84.x. Источники текста — константы в `session-instructions.ts`.
+  0.84.x (задел под источники без `viaMcp`: сейчас Claude берёт правила через MCP). Источники текста — константы в `session-instructions.ts`.
   Правила задач требуют подключённого MCP артефактов. Claude, OpenCode и
   локальный pi получают их через MCP. При отсутствии канала GitHuman пишет
   диагностику в серверный журнал. Подробности — [docs/agent-system-instructions.md](docs/agent-system-instructions.md).

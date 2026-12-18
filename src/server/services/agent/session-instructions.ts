@@ -6,9 +6,10 @@ import { parseReleaseVersion } from '../../utils/release-version.ts'
 
 // Identify the adapter by its handshake instead of its configurable preset.
 const CLAUDE_ADAPTER = '@agentclientprotocol/claude-agent-acp'
-// MCP clients can expose tool names under a namespace.
+// Trusted server texts for the system prompt. viaMcp marks text that the artifact MCP also sends.
 const SESSION_INSTRUCTION_SOURCES = [
   {
+    // MCP clients can expose tool names under a namespace.
     text: `${ARTIFACT_TASK_INSTRUCTIONS}
 Tool names in these rules refer to the ${ARTIFACT_MCP_SERVER_NAME} MCP server. Use the names exposed by your client, including any namespace or prefix.`,
     viaMcp: true
@@ -57,6 +58,8 @@ export function selectInstructionChannel(init: unknown): InstructionChannel {
       return 'acp'
     }
   }
+  // Claude sees the artifact MCP instructions, so this channel is used only
+  // by future sources with viaMcp: false.
   const info = agentInfo(init)
   if (info?.name === CLAUDE_ADAPTER) {
     const version = parseReleaseVersion(info.version)
