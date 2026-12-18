@@ -12,7 +12,7 @@ import {
 type ExtensionApi = Parameters<typeof initializePiExtension>[0]
 type Tool = Parameters<ExtensionApi['registerTool']>[0]
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, instructions = '') {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const input = new PassThrough()
   const output = new PassThrough()
@@ -53,7 +53,7 @@ async function fixture(t: TestContext) {
   )
   send('configure', {
     profile: 'chat',
-    instructions: '',
+    instructions,
     tools: [
       {
         name: 'mcp__test__probe',
@@ -70,6 +70,7 @@ async function fixture(t: TestContext) {
   return {
     send,
     frames,
+    handlers,
     tool: tools.get('mcp__test__probe')!,
     exits: () => exits
   }
@@ -225,3 +226,15 @@ test('extension clears the startup deadline when hello cannot be sent', async t 
   t.mock.timers.tick(BRIDGE_TIMEOUT_MS)
   assert.equal(exits, 0)
 })
+
+for (const instructions of ['', 'Server rules']) {
+  test(`extension appends MCP instructions to the system prompt only when present (${JSON.stringify(instructions)})`, async t => {
+    const f = await fixture(t, instructions)
+    assert.deepEqual(
+      f.handlers.get('before_agent_start')!({ systemPrompt: 'Base' }),
+      {
+        systemPrompt: instructions ? `Base\n\n${instructions}` : 'Base'
+      }
+    )
+  })
+}

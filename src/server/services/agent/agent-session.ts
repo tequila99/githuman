@@ -47,12 +47,8 @@ import type {
   AgentLaunch,
   AgentModelLaunch
 } from '../../../shared/agent-templates/types.ts'
-import { ARTIFACT_TASK_PROMPT_HINT } from '../../../shared/artifact-tools/instructions.ts'
 import { embedBlock } from './embed-block.ts'
-import {
-  ARTIFACT_AGENT_KEY_ENV,
-  ARTIFACT_MCP_SERVER_NAME
-} from '../../../shared/artifacts/mcp-constants.ts'
+import { ARTIFACT_AGENT_KEY_ENV } from '../../../shared/artifacts/mcp-constants.ts'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
@@ -235,7 +231,6 @@ export class AgentSession {
   #turnCancelled = false
   #stderrTail = ''
   #mcpSecrets: string[] = []
-  #hasArtifactMcp = false
   /** Settles when the agent process has exited. */
   #exited: Promise<unknown> = Promise.resolve()
   #ownEventId = 0
@@ -776,9 +771,6 @@ export class AgentSession {
       typeof this.#options.mcpServers === 'function'
         ? this.#options.mcpServers(this.id)
         : (this.#options.mcpServers ?? [])
-    this.#hasArtifactMcp = mcpServers.some(
-      server => server.name === ARTIFACT_MCP_SERVER_NAME
-    )
     this.#mcpSecrets = mcpServers.flatMap(server =>
       'env' in server
         ? server.env
@@ -1210,18 +1202,10 @@ export class AgentSession {
           )
         ]
       : blocks
-    // Append the reminder without changing the user transcript or validator assignments.
-    const prompt =
-      this.#hasArtifactMcp && !this.#options.permissionPolicy
-        ? [
-            ...withContext,
-            { type: 'text' as const, text: ARTIFACT_TASK_PROMPT_HINT }
-          ]
-        : withContext
     void this.#runPrompt(
       connection,
       sessionId,
-      prompt,
+      withContext,
       turn.turnId,
       incoming?.onFailed
     )
@@ -1771,7 +1755,6 @@ export class AgentSession {
     this.#config = []
     this.#stderrTail = ''
     this.#mcpSecrets = []
-    this.#hasArtifactMcp = false
     this.#turnTaskContext = undefined
     this.busCause = undefined
     this.busChainId = randomUUID()

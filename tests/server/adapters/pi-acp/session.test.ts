@@ -142,12 +142,12 @@ for (const scenario of ['allow', 'deny', 'cancel', 'native-deny']) {
         result.stopReason,
         scenario === 'cancel' ? 'cancelled' : 'end_turn'
       )
-      assert.ok(
-        JSON.stringify(requests[0]).includes(
+      assert.equal(
+        JSON.stringify(requests[0]).split(
           'GITHUMAN_FIXTURE_INSTRUCTIONS_BEFORE_FIRST_PROMPT'
-        )
+        ).length,
+        2
       )
-      assert.ok(JSON.stringify(requests[0]).includes('tasks_get_context'))
       if (scenario === 'allow') {
         const executed = (await readFile(log, 'utf8'))
           .trim()
@@ -232,3 +232,34 @@ for (const collision of [false, true]) {
     }
   )
 }
+
+test('pi session passes MCP initialize instructions to the extension once', async t => {
+  const session = new PiSession('chat', {
+    update: async () => {},
+    permission: async () => ({ outcome: { outcome: 'cancelled' } }),
+    failure: () => {}
+  })
+  t.after(() => session.close())
+  const started = t.mock.method(session.process, 'start', async () => {})
+  t.mock.method(session.process, 'request', async () => {
+    throw new Error('stop after start')
+  })
+  await assert.rejects(
+    session.start(process.cwd(), [
+      {
+        name: 'githuman_artifacts',
+        command: process.execPath,
+        args: [
+          fileURLToPath(new URL('./fixtures/mcp-server.mjs', import.meta.url))
+        ],
+        env: []
+      }
+    ]),
+    /stop after start/
+  )
+  const options = started.mock.calls[0]?.arguments[2]
+  assert.equal(
+    options?.instructions,
+    'GITHUMAN_FIXTURE_INSTRUCTIONS_BEFORE_FIRST_PROMPT'
+  )
+})
