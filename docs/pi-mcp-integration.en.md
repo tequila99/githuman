@@ -205,7 +205,7 @@ After completion, the server closes and removes the validator session. The clien
 
 ## 8. Tasks and request replay
 
-MCP initialize instructions and the trusted extension supply task rules before the first model turn. The server also supplies a short reminder. Instructions guide the model sequence. Server versions protect writes against concurrent changes.
+MCP initialize instructions and the trusted extension supply task rules before the first model turn. MCP tool descriptions also contain task rules. The user prompt receives no workflow reminder. Instructions guide the model sequence. Server versions protect writes against concurrent changes.
 
 - `tasks.create` creates a task. It does not change the chat selection.
 - Read `tasks.get_context` before each `tasks.activate` or `tasks.create_and_activate` call.

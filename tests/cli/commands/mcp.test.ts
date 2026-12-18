@@ -1,3 +1,4 @@
+import { ARTIFACT_TASK_INSTRUCTIONS } from '../../../src/shared/artifact-tools/instructions.ts'
 import { createServer } from 'node:http'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -202,11 +203,7 @@ test('MCP initialize instructions and tool descriptions explain task activation 
       stderr: 'pipe'
     })
   )
-  assert.match(client.getInstructions() ?? '', /Before EACH activation/)
-  assert.match(
-    client.getInstructions() ?? '',
-    /create all with tasks_create, activate none/
-  )
+  assert.equal(client.getInstructions(), ARTIFACT_TASK_INSTRUCTIONS)
   const listed = await client.listTools()
   const tools = new Map(listed.tools.map(tool => [tool.name, tool]))
   for (const name of [

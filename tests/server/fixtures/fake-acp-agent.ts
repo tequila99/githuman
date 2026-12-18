@@ -221,7 +221,10 @@ const app = acp
         }
       })
 
-    // The session appends a workflow hint block when MCP servers are present.
+    if (process.env.FAKE_ECHO_PAYLOAD === '1') {
+      await say(JSON.stringify({ prompt, mcpServerNames }))
+      return { stopReason: 'end_turn' }
+    }
     const firstBlock = prompt[0]
     if (firstBlock?.type === 'text' && firstBlock.text === 'mcp-server-names') {
       await say(JSON.stringify(mcpServerNames))

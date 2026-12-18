@@ -1,4 +1,3 @@
-import { ARTIFACT_TASK_PROMPT_HINT } from '../../../src/shared/artifact-tools/instructions.ts'
 import { ArtifactStorageService } from '../../../src/server/services/artifact-storage.service.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -353,7 +352,7 @@ test('full turn: prompt streams a reply and ends with stop, status goes busy →
     events => stream.stopped(events) && events.at(-1)?.event.type === 'status'
   )
 
-  assert.equal(stream.text(), `echo:hello\n${ARTIFACT_TASK_PROMPT_HINT}`)
+  assert.equal(stream.text(), 'echo:hello')
   const statuses = stream.events.flatMap(e =>
     e.event.type === 'status' ? [e.event.status] : []
   )
@@ -368,6 +367,44 @@ test('full turn: prompt streams a reply and ends with stop, status goes busy →
         Number.isSafeInteger(eventId) && eventId > (ids[index - 1] ?? 0)
     )
   )
+})
+
+test('MCP chat preserves the exact ACP payload on first and repeated turns', async t => {
+  const { address, post, createSession } = await setup(t, [
+    fakePreset('payload', { FAKE_ECHO_PAYLOAD: '1' })
+  ])
+  const id = await createSession('payload')
+  const stream = openEvents(t, address, id)
+
+  for (const text of ['/usage', '/usage', 'hello']) {
+    const start = stream.events.length
+    assert.equal(
+      (await post(`/api/agent/sessions/${id}/prompt`, { text })).status,
+      202
+    )
+    await stream.waitFor(events => {
+      const turn = events.slice(start)
+      const stopIndex = turn.findIndex(e => e.event.type === 'stop')
+      return (
+        stopIndex !== -1 &&
+        turn
+          .slice(stopIndex + 1)
+          .some(e => e.event.type === 'status' && e.event.status === 'ready')
+      )
+    })
+    const reply = stream.events
+      .slice(start)
+      .flatMap(e =>
+        e.event.type === 'message' && e.event.role === 'agent'
+          ? [e.event.text]
+          : []
+      )
+      .join('')
+    assert.deepEqual(JSON.parse(reply), {
+      prompt: [{ type: 'text', text }],
+      mcpServerNames: ['githuman_artifacts']
+    })
+  }
 })
 
 test('a prompt to a busy session is refused before any context is built', async t => {
