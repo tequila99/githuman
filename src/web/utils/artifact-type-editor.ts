@@ -20,6 +20,7 @@ export type ArtifactTypeEditorFailure =
   | 'network'
   | 'idTaken'
   | 'versionConflict'
+  | 'foreign'
   | 'other'
 // The field that blocks a save, or null when the input can be sent.
 export type ArtifactTypeEditorIssue = 'id' | 'label' | 'generic' | null
@@ -241,7 +242,12 @@ export function createArtifactTypeEditor(options: {
           return
         }
         if (mine !== session) return
-        if (adopted) {
+        if (adopted && adopted.id !== state.id) {
+          // The user typed another ID, so the new input is a new type.
+          // Report the earlier record and send a create for the new ID.
+          resetOutcome()
+          options.saved(adopted)
+        } else if (adopted) {
           const input = currentInput()
           if (
             input.label === adopted.label &&
@@ -297,8 +303,8 @@ export function createArtifactTypeEditor(options: {
       }
       if (mine !== session) return
       if (result.storeId !== storeId || result.id !== payload.id) {
-        state.failure = 'other'
-        state.error = 'The answer belongs to another type or store.'
+        state.failure = 'foreign'
+        state.error = null
         return
       }
       // An old replay must not roll the form back to an older version.
@@ -333,7 +339,9 @@ export function createArtifactTypeEditor(options: {
       const record = await api.type(id)
       if (mine !== session) return
       if (record.storeId !== storeId || record.id !== id) {
-        throw new Error('The answer belongs to another type or store.')
+        state.failure = 'foreign'
+        state.error = null
+        return
       }
       resetOutcome()
       adopt(record)

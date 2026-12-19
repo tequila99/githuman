@@ -21,6 +21,9 @@ const state = props.editor.state
       <template v-else-if="state.failure === 'network'">
         {{ t('artifacts.types.network') }}
       </template>
+      <template v-else-if="state.failure === 'foreign'">
+        {{ t('artifacts.types.foreign') }}
+      </template>
       <div v-if="state.error">
         {{ t('artifacts.types.serverMessage', { message: state.error }) }}
       </div>

@@ -156,6 +156,28 @@ test('a lost response followed by an edit checks the record before a new request
   assert.equal(editor.state.base?.label, 'Changed')
 })
 
+test('a lost response followed by another ID creates the new type and keeps the old record', async () => {
+  const { editor, calls, saved } = harness({
+    get: [() => type()],
+    write: [
+      () => new TypeError('network'),
+      () => type({ id: 'custom2', label: 'Other' })
+    ]
+  })
+  editor.startCreate()
+  editor.edit({ id: 'custom', label: 'Custom' })
+  await editor.save()
+  editor.edit({ id: 'custom2', label: 'Other' })
+  await editor.save()
+  assert.deepEqual(
+    calls.map(call => call.kind),
+    ['create', 'get', 'create']
+  )
+  assert.equal(calls[2]?.id, 'custom2')
+  assert.equal(saved.length, 2)
+  assert.equal(editor.state.base?.id, 'custom2')
+})
+
 test('a lost edit that the server applied is recognised by the newer version', async () => {
   const { editor, calls } = harness({
     get: [() => type({ label: 'New', version: 2 })],
@@ -253,7 +275,7 @@ test('an answer from another store is refused', async () => {
   editor.startCreate()
   editor.edit({ id: 'custom', label: 'Custom' })
   await editor.save()
-  assert.equal(editor.state.failure, 'other')
+  assert.equal(editor.state.failure, 'foreign')
   assert.equal(editor.state.mode, 'create')
   assert.equal(saved.length, 0)
 })

@@ -126,6 +126,7 @@ export default {
       failed: 'Could not read the artifact text',
       integrity: 'The stored artifact failed its integrity check',
       hint: 'The metadata and the history stay available. Retry or Refresh reads the text again; background updates do not.',
+      foreign: 'The server answered with another type. Your input is kept.',
       retry: 'Retry',
       verifying: 'Checking the artifact text',
       blocked: 'Unavailable: the stored artifact failed its integrity check'
