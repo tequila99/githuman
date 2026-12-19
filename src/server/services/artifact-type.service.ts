@@ -1,4 +1,5 @@
 import { isValidArtifactTypeId } from '../../shared/utils/is-valid-artifact-type-id.ts'
+import { DEFAULT_ARTIFACT_TYPE_ID } from '../../shared/artifacts/constants.ts'
 import { sha256Hex } from '../utils/hash.ts'
 import type { ArtifactActor } from '../../shared/artifacts/types.ts'
 import type {
@@ -18,7 +19,7 @@ import {
 
 // Built-in identifiers stay usable by old documents and are seeded once per store.
 const INITIAL_TYPES = [
-  'generic',
+  DEFAULT_ARTIFACT_TYPE_ID,
   'plan',
   'review',
   'research',
@@ -28,9 +29,6 @@ const INITIAL_TYPES = [
   'specification',
   'report'
 ] as const
-
-// New documents use this type unless the caller names another one.
-const DEFAULT_TYPE_ID = 'generic'
 
 export class ArtifactTypeService extends ArtifactDefinitionService<ArtifactType> {
   constructor(options: DefinitionServiceOptions) {
@@ -96,7 +94,7 @@ export class ArtifactTypeService extends ArtifactDefinitionService<ArtifactType>
     actor: ArtifactActor
   ): ArtifactType {
     this.validate(id, input)
-    if (id === DEFAULT_TYPE_ID && !input.active) {
+    if (id === DEFAULT_ARTIFACT_TYPE_ID && !input.active) {
       throw new ArtifactInputError(
         'The default artifact type cannot be deactivated.'
       )

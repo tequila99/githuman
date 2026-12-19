@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { mdiArrowLeft } from '@mdi/js'
 import { useTemplateRef, ref, watch } from 'vue'
 import { useWindowMotion } from '@/composables/windows/use-window-motion'
 import { useWindowStore } from '@/stores/windows/window-store'
 import { useWindowGeometry } from '@/composables/windows/use-window-geometry'
+import BackButton from '@/components/buttons/BackButton.vue'
 import WindowResizeHandles from './WindowResizeHandles.vue'
 import { useWorkspaceNavigation } from '@/composables/use-workspace-navigation'
 import { useI18n } from 'vue-i18n'
@@ -64,12 +64,9 @@ useWindowMotion(props.windowId, state, element)
         v-if="workspace.narrow.value"
         class="row items-center no-wrap q-px-sm"
       >
-        <q-btn
-          class="app-icon-control"
-          flat
-          round
-          :icon="mdiArrowLeft"
-          :aria-label="t('workspace.back')"
+        <BackButton
+          :dense="false"
+          :tooltip="t('workspace.back')"
           @click="workspace.back"
         />
         <span class="ellipsis">{{ title }}</span>

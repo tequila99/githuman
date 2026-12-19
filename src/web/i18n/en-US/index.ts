@@ -265,6 +265,51 @@ export default {
       noMatches: 'No matching entries.',
       unavailable: 'This definition is unavailable. Its ID is preserved.'
     },
+    types: {
+      title: 'Artifact types',
+      open: 'Manage artifact types',
+      close: 'Close artifact types',
+      search: 'Search types',
+      newType: 'New type',
+      empty: 'No types found.',
+      loadMore: 'Load more',
+      refresh: 'Refresh list',
+      listFailed: 'Could not load the type list',
+      back: 'Back to the type list',
+      createTitle: 'New type',
+      editTitle: 'Edit type',
+      id: 'ID',
+      idHint:
+        'Lowercase letters, digits, "_" and "-"; starts with a letter. The ID cannot change after creation.',
+      idInvalid:
+        'Use lowercase letters, digits, "_" and "-", starting with a letter (up to 100 characters).',
+      label: 'Name',
+      labelEmpty: 'Enter a name.',
+      labelTooLong: 'Use at most {max} characters.',
+      active: 'Active',
+      activeHint:
+        'Inactive types stay on existing documents but are not offered for new ones.',
+      genericActive: 'The default type always stays active.',
+      create: 'Create',
+      save: 'Save',
+      idTaken:
+        'The ID "{id}" is already in use. Change the ID. Your input is kept.',
+      versionConflict:
+        'Someone changed this type. Reload it to continue. Your input stays until you reload.',
+      reload: 'Reload',
+      network:
+        'The server did not answer. The type may already be saved; Retry checks this first.',
+      retry: 'Retry',
+      staleRemote:
+        'A newer version of this type exists. Saving now can fail with a conflict.',
+      serverMessage: 'Server message: {message}',
+      unsaved: {
+        title: 'Discard changes?',
+        message: 'The type form has changes that are not saved.',
+        stay: 'Keep editing',
+        discard: 'Discard'
+      }
+    },
     details: {
       metadata: 'Current metadata',
       currentTitle: 'Current title',
@@ -300,7 +345,6 @@ export default {
     type: 'Type ID',
     task: 'Task ID',
     tag: 'Tag',
-    types: 'Artifact types',
     createdFrom: 'Created from',
     createdTo: 'Created to',
     group: 'Group loaded results',
@@ -1099,6 +1143,7 @@ export default {
     },
     detail: {
       notFound: 'Review not found',
+      back: 'Back to reviews',
       noComments: 'No commented files in this review yet',
       download: 'Download review',
       downloadError: 'Failed to download review'

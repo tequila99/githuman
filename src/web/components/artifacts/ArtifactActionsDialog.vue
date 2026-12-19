@@ -71,7 +71,7 @@ async function run(action: () => Promise<unknown>) {
   <q-dialog v-model="open" :persistent="busy" :maximized="narrow">
     <q-card
       class="column no-wrap"
-      :class="{ 'artifact-actions-dialog': !narrow }"
+      :class="{ 'app-dialog-large artifact-actions-dialog': !narrow }"
     >
       <DialogHeader
         :title="t('artifacts.actions.queueTitle')"
@@ -146,12 +146,8 @@ async function run(action: () => Promise<unknown>) {
 </template>
 
 <style scoped>
-/* A fixed size: the dialog must not jump with the list or with the open request. */
 .artifact-actions-dialog {
-  width: min(52rem, 96vw);
-  height: min(43rem, 92vh);
-  max-width: none;
-  max-height: none;
+  --app-dialog-height: 43rem;
 }
 .artifact-actions-dialog__body {
   min-height: 0;
