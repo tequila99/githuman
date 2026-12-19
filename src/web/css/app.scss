@@ -496,6 +496,16 @@ body.workspace-narrow .workspace--narrow {
   min-height: 140px;
 }
 
+// A large dialog has a fixed size: it must not jump with its list or form.
+// Set --app-dialog-height on the card to choose the height.
+// The selector is stronger than the default Quasar limits of a dialog card.
+.q-dialog .q-card.app-dialog-large {
+  width: min(52rem, 96vw);
+  height: min(var(--app-dialog-height, 40rem), 92vh);
+  max-width: none;
+  max-height: none;
+}
+
 body.workspace-narrow {
   --code-font-size: 13px;
   // Keep this value equal to NARROW_ROW_HEIGHT in row-segments.ts.

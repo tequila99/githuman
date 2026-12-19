@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiArrowLeft, mdiSourceBranch } from '@mdi/js'
+import { mdiSourceBranch } from '@mdi/js'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
@@ -10,6 +10,7 @@ import { pathOf } from '@/utils/diff-file'
 import DiffFileCard from '@/components/DiffFileCard.vue'
 import StatusSwitcher from '@/components/StatusSwitcher.vue'
 import AppPage from '@/components/AppPage.vue'
+import BackButton from '@/components/buttons/BackButton.vue'
 import DownloadButton from '@/components/buttons/DownloadButton.vue'
 import type { ReviewStatus } from '@/api/types'
 import { provideCommentActions } from '@/composables/use-comment-actions'
@@ -103,14 +104,7 @@ function goBack() {
   <AppPage v-else class="review-detail-page column no-wrap q-pa-md">
     <div class="review-detail-page__header q-pa-sm">
       <div class="row items-center q-gutter-x-sm">
-        <q-btn
-          class="app-icon-control"
-          flat
-          dense
-          round
-          :icon="mdiArrowLeft"
-          @click="goBack"
-        />
+        <BackButton :tooltip="t('reviews.detail.back')" @click="goBack" />
         <div class="text-h6 ellipsis">
           {{ review.name ?? t('reviews.list.unnamed') }}
         </div>

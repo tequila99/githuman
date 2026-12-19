@@ -1,18 +1,9 @@
 <script setup lang="ts">
 import { mdiStethoscope } from '@mdi/js'
-import { TOOLTIP_DELAY_MS } from '@/utils/tooltip'
+import IconButton from './IconButton.vue'
 
 defineProps<{ tooltip: string }>()
 </script>
 <template>
-  <q-btn
-    flat
-    dense
-    round
-    class="app-icon-control"
-    :icon="mdiStethoscope"
-    :aria-label="tooltip"
-  >
-    <q-tooltip :delay="TOOLTIP_DELAY_MS">{{ tooltip }}</q-tooltip>
-  </q-btn>
+  <IconButton :icon="mdiStethoscope" :tooltip="tooltip" />
 </template>

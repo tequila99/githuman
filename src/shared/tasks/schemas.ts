@@ -9,6 +9,7 @@ import {
   TASK_TITLE_MAX_LENGTH
 } from './constants.ts'
 import { Nullable } from '../utils/schemas.ts'
+import { ARTIFACT_TYPE_LABEL_MAX_LENGTH } from '../artifacts/constants.ts'
 import {
   ArtifactActorSchema,
   ArtifactStatusSchema
@@ -101,7 +102,7 @@ export const ArtifactTypeInputSchema = Type.Object(
   {
     label: Type.String({
       minLength: 1,
-      maxLength: 256,
+      maxLength: ARTIFACT_TYPE_LABEL_MAX_LENGTH,
       description: 'Human-readable type label.'
     }),
     active: Type.Boolean({ description: 'Available for new type selections.' })

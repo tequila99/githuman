@@ -144,6 +144,9 @@ export type {
   TaskArtifacts,
   TaskList,
   ArtifactType,
+  ArtifactTypeInput,
+  ArtifactTypeCreateRequest,
+  ArtifactTypeUpdateRequest,
   ArtifactTypeList
 } from '../../shared/tasks/types.ts'
 
