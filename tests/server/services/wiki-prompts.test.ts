@@ -43,6 +43,13 @@ test('ingestPrompt names the three sections in the wiki language', () => {
   assert.match(en, /"## Open question"/)
 })
 
+test('ingestPrompt for an English wiki has no Cyrillic examples', () => {
+  const en = ingestPrompt(OPERATION, wiki('en'), 'note.md')
+  assert.doesNotMatch(en, /[\u0400-\u04FF]/)
+  const ru = ingestPrompt(OPERATION, wiki('ru'), 'note.md')
+  assert.match(ru, /автор считает/)
+})
+
 test('ingestPrompt keeps the See Also heading as a literal in both languages', () => {
   for (const language of ['ru', 'en'] as const) {
     const prompt = ingestPrompt(OPERATION, wiki(language), 'note.md')

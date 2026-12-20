@@ -62,9 +62,6 @@ importers:
       '@xterm/headless':
         specifier: 6.0.0
         version: 6.0.0
-      d3-force-3d:
-        specifier: 3.0.8
-        version: 3.0.8
       diff:
         specifier: ^5.2.0
         version: 5.2.2
@@ -153,6 +150,9 @@ importers:
       autoprefixer:
         specifier: ^10.4.27
         version: 10.5.5(postcss@8.5.28)
+      d3-force-3d:
+        specifier: 3.0.8
+        version: 3.0.8
       dompurify:
         specifier: ^3.4.16
         version: 3.4.16

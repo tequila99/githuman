@@ -11,21 +11,38 @@ const NOT_ENOUGH: Record<WikiLanguage, string> = {
   en: 'The wiki does not have enough information on this question. What is known: ...',
   ru: 'В wiki недостаточно информации по этому вопросу. Известно следующее: ...'
 }
-// Page style names three section headings in the wiki language.
+// Page style names three section headings and gives examples in the wiki language.
 // The "## See Also" heading is not here: it is a fixed part of the wiki format.
 const STYLE_SECTIONS: Record<
   WikiLanguage,
-  { limits: string; notSolved: string; openQuestion: string }
+  {
+    limits: string
+    notSolved: string
+    openQuestion: string
+    titleExamples: string
+    factContextExamples: string
+    hedgeExample: string
+  }
 > = {
   en: {
     limits: 'Limits',
     notSolved: 'What this does not solve',
-    openQuestion: 'Open question'
+    openQuestion: 'Open question',
+    titleExamples:
+      '"Vector or graph: how to split questions by type of knowledge"; "model_max_length: one number costs 14 pp of recall"',
+    factContextExamples:
+      '"on a corpus of 2,000 documents", "in the case [[case-slug]]"',
+    hedgeExample: 'the author believes'
   },
   ru: {
     limits: 'Ограничения',
     notSolved: 'Что это не решает',
-    openQuestion: 'Открытый вопрос'
+    openQuestion: 'Открытый вопрос',
+    titleExamples:
+      '"Вектор или граф: как разделить вопросы по типу знаний"; "model_max_length: одна цифра ценой 14 п.п. recall"',
+    factContextExamples:
+      '"на корпусе из 2 000 документов", "в кейсе [[case-slug]]"',
+    hedgeExample: 'автор считает'
   }
 }
 // Tag of a saved answer page, as in the user's query workflow.
@@ -106,7 +123,7 @@ function pageStylePrompt(language: WikiLanguage): string {
     'Page style. Follow these rules for every page that you create or rewrite:',
     'Naming:',
     '- slug: English kebab-case name of the concept, 2-5 words, at most 50 characters. Never transliterate words of the wiki language. Examples: vector-vs-graph-question-split, tokenizer-max-length-trap. An entity page uses the name of the entity: qdrant, ragas. The source page uses a short English name of the note.',
-    '- title: in the wiki language. Name the concept, or state its main claim or its boundary. Examples: "Вектор или граф: как разделить вопросы по типу знаний"; "model_max_length: одна цифра ценой 14 п.п. recall". Keep proper names and established terms in their original form.',
+    `- title: in the wiki language. Name the concept, or state its main claim or its boundary. Examples: ${sections.titleExamples}. Keep proper names and established terms in their original form.`,
     '- type: use only these values. "concept" for an idea, pattern, mechanism, failure mode or comparison. "entity" for a named tool, product, model, organization, project or case. "source" only for the page of the note snapshot.',
     '- sources: a page of type "source" keeps its raw/... snapshot. Every other page lists the slug of the source page of the note, never the file path. For an existing page of another type, add the slug of the new source page to its sources; do not replace them. An existing source page keeps its sources unchanged.',
     '- tags: 3-7 English lowercase kebab-case tags. Reuse the tags of existing pages; add a new tag only when no existing tag fits.',
@@ -121,8 +138,8 @@ function pageStylePrompt(language: WikiLanguage): string {
     '- Do not refer to the numbering of the source or of another page ("point 3", "section 2"). Name the idea instead.',
     '- A page has 25-70 lines. Split a page that covers more than one concept.',
     'Facts and their boundaries:',
-    '- Give each fact the context that the source gives: the case, the data set, its size, the model or the version. Example: "на корпусе из 2 000 документов", "в кейсе [[case-slug]]".',
-    '- Keep the hedges of the source. Mark an opinion of the author as an opinion, for example "автор считает".',
+    `- Give each fact the context that the source gives: the case, the data set, its size, the model or the version. Example: ${sections.factContextExamples}.`,
+    `- Keep the hedges of the source. Mark an opinion of the author as an opinion, for example "${sections.hedgeExample}".`,
     `- Add a section "## ${sections.limits}" or "## ${sections.notSolved}" only when the source states a real limit or trade-off of this concept, and name the limit in the section. Do not add the section to fill the page. Put at most one such section on a page; merge limits and open questions into it. Add "## ${sections.openQuestion}" only when the source leaves a question open.`,
     '- When the source disagrees with an existing page, state both positions with links. Do not resolve the disagreement.',
     'Links:',
