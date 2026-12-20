@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import WikiGraphBar from '@/components/wiki/WikiGraphBar.vue'
 import GraphCanvas from '@/components/graph/GraphCanvas.vue'
@@ -64,6 +64,11 @@ const showIsolated = computed({
   get: () => state.value.showIsolated,
   set: value => store.setFilters(wikiId, { showIsolated: value })
 })
+const showCanvas = computed(
+  () => paneVisible() && model.value !== null && nodes.value.length > 0
+)
+// Camera scale reported by the canvas.
+const zoom = ref(1)
 const totalNodes = computed(() => state.value.graph?.nodes.length ?? 0)
 
 onMounted(() => void store.attach(wikiId))
@@ -79,7 +84,11 @@ function saveLayout(layout: GraphLayout) {
       v-model:show-index="showIndex"
       v-model:show-isolated="showIsolated"
       :legend="legend"
+      :zoom="showCanvas ? zoom : null"
       @fit="canvas?.fit()"
+      @zoom-in="canvas?.zoomIn()"
+      @zoom-out="canvas?.zoomOut()"
+      @zoom-reset="canvas?.zoomReset()"
     />
     <div
       v-if="state.graph && state.error"
@@ -117,7 +126,7 @@ function saveLayout(layout: GraphLayout) {
         {{ t('wiki.graph.filtered') }}
       </div>
       <GraphCanvas
-        v-if="paneVisible() && model && nodes.length"
+        v-if="showCanvas && model"
         ref="canvas"
         :key="wikiId"
         data-graph-canvas
@@ -127,6 +136,7 @@ function saveLayout(layout: GraphLayout) {
         :layout="state.layout"
         @select="slug => emit('select', slug)"
         @layout="saveLayout"
+        @zoom="scale => (zoom = scale)"
       />
     </div>
   </div>

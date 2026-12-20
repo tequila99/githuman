@@ -1,12 +1,44 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { mdiFitToScreenOutline } from '@mdi/js'
+import {
+  mdiFitToScreenOutline,
+  mdiMagnifyMinusOutline,
+  mdiMagnifyPlusOutline,
+  mdiMagnifyScan
+} from '@mdi/js'
+import {
+  GRAPH_ZOOM_MAX,
+  GRAPH_ZOOM_MIN,
+  GRAPH_ZOOM_RESET
+} from '@/constants/graph'
 
-defineProps<{ legend: { kind: string; token: string }[] }>()
+// Half of one percent: the displayed value is rounded to whole percents.
+const ZOOM_EPSILON = 0.005
+
+const props = defineProps<{
+  legend: { kind: string; token: string }[]
+  // Camera scale; null while the graph is not shown.
+  zoom: number | null
+}>()
 const showIndex = defineModel<boolean>('showIndex', { required: true })
 const showIsolated = defineModel<boolean>('showIsolated', { required: true })
-defineEmits<{ fit: [] }>()
+defineEmits<{ fit: []; zoomIn: []; zoomOut: []; zoomReset: [] }>()
 const { t } = useI18n()
+const percent = computed(() =>
+  props.zoom === null ? '—' : `${Math.round(props.zoom * 100)}%`
+)
+const canZoomIn = computed(
+  () => props.zoom !== null && props.zoom < GRAPH_ZOOM_MAX - ZOOM_EPSILON
+)
+const canZoomOut = computed(
+  () => props.zoom !== null && props.zoom > GRAPH_ZOOM_MIN + ZOOM_EPSILON
+)
+const canReset = computed(
+  () =>
+    props.zoom !== null &&
+    Math.abs(props.zoom - GRAPH_ZOOM_RESET) > ZOOM_EPSILON
+)
 </script>
 
 <template>
@@ -25,6 +57,48 @@ const { t } = useI18n()
       />
       {{ t(`wiki.graph.legend.${item.kind}`) }}
     </span>
+    <span class="row items-center no-wrap">
+      <q-btn
+        flat
+        dense
+        round
+        :icon="mdiMagnifyMinusOutline"
+        :disable="!canZoomOut"
+        :aria-label="t('wiki.graph.zoomOut')"
+        @click="$emit('zoomOut')"
+      >
+        <q-tooltip>{{ t('wiki.graph.zoomOut') }}</q-tooltip>
+      </q-btn>
+      <span
+        class="wiki-graph-zoom text-caption text-center"
+        role="status"
+        aria-live="polite"
+        :aria-label="t('wiki.graph.zoom')"
+        >{{ percent }}</span
+      >
+      <q-btn
+        flat
+        dense
+        round
+        :icon="mdiMagnifyPlusOutline"
+        :disable="!canZoomIn"
+        :aria-label="t('wiki.graph.zoomIn')"
+        @click="$emit('zoomIn')"
+      >
+        <q-tooltip>{{ t('wiki.graph.zoomIn') }}</q-tooltip>
+      </q-btn>
+      <q-btn
+        flat
+        dense
+        round
+        :icon="mdiMagnifyScan"
+        :disable="!canReset"
+        :aria-label="t('wiki.graph.zoomReset')"
+        @click="$emit('zoomReset')"
+      >
+        <q-tooltip>{{ t('wiki.graph.zoomReset') }}</q-tooltip>
+      </q-btn>
+    </span>
     <q-btn
       flat
       dense
@@ -39,6 +113,9 @@ const { t } = useI18n()
 </template>
 
 <style scoped>
+.wiki-graph-zoom {
+  min-width: 3.5em;
+}
 .wiki-graph-dot {
   display: inline-block;
   width: 10px;

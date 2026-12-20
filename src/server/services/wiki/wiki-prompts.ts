@@ -11,6 +11,23 @@ const NOT_ENOUGH: Record<WikiLanguage, string> = {
   en: 'The wiki does not have enough information on this question. What is known: ...',
   ru: 'В wiki недостаточно информации по этому вопросу. Известно следующее: ...'
 }
+// Page style names three section headings in the wiki language.
+// The "## See Also" heading is not here: it is a fixed part of the wiki format.
+const STYLE_SECTIONS: Record<
+  WikiLanguage,
+  { limits: string; notSolved: string; openQuestion: string }
+> = {
+  en: {
+    limits: 'Limits',
+    notSolved: 'What this does not solve',
+    openQuestion: 'Open question'
+  },
+  ru: {
+    limits: 'Ограничения',
+    notSolved: 'Что это не решает',
+    openQuestion: 'Открытый вопрос'
+  }
+}
 // Tag of a saved answer page, as in the user's query workflow.
 const QUERY_ANSWER_TAG = 'query-answer'
 
@@ -82,6 +99,39 @@ export function answerIngestPrompt(
     .join('\n')
 }
 
+// Rules of the page style for a librarian. The checks of the server do not enforce them.
+function pageStylePrompt(language: WikiLanguage): string {
+  const sections = STYLE_SECTIONS[language]
+  return [
+    'Page style. Follow these rules for every page that you create or rewrite:',
+    'Naming:',
+    '- slug: English kebab-case name of the concept, 2-5 words, at most 50 characters. Never transliterate words of the wiki language. Examples: vector-vs-graph-question-split, tokenizer-max-length-trap. An entity page uses the name of the entity: qdrant, ragas. The source page uses a short English name of the note.',
+    '- title: in the wiki language. Name the concept, or state its main claim or its boundary. Examples: "Вектор или граф: как разделить вопросы по типу знаний"; "model_max_length: одна цифра ценой 14 п.п. recall". Keep proper names and established terms in their original form.',
+    '- type: use only these values. "concept" for an idea, pattern, mechanism, failure mode or comparison. "entity" for a named tool, product, model, organization, project or case. "source" only for the page of the note snapshot.',
+    '- sources: a page of type "source" keeps its raw/... snapshot. Every other page lists the slug of the source page of the note, never the file path. For an existing page of another type, add the slug of the new source page to its sources; do not replace them. An existing source page keeps its sources unchanged.',
+    '- tags: 3-7 English lowercase kebab-case tags. Reuse the tags of existing pages; add a new tag only when no existing tag fits.',
+    'Structure and brevity:',
+    '- The application shows the title, type, tags and dates above the body. Do not start the body with a "#" heading and do not repeat the title.',
+    '- Start the body with 1-3 sentences: the definition or the main claim.',
+    '- Mark in bold the main term of the page and, when useful, 1-3 other key terms, each at its first use.',
+    '- Then write 2-5 "##" sections named by their content, for example the mechanism, when to apply it, a comparison, the limits. One paragraph holds one idea. Use short sentences.',
+    '- Use a table only when the page compares two or more options on two or more properties. Most pages have no table. Use a list for steps and enumerations; use prose for an explanation.',
+    '- Do not retell the source in its order. Do not add an introduction or a conclusion that repeats the page.',
+    '- State each fact on one page only. When another page already holds the fact, the example or the numbers, write one sentence and link that page. Do not copy its paragraphs.',
+    '- Do not refer to the numbering of the source or of another page ("point 3", "section 2"). Name the idea instead.',
+    '- A page has 25-70 lines. Split a page that covers more than one concept.',
+    'Facts and their boundaries:',
+    '- Give each fact the context that the source gives: the case, the data set, its size, the model or the version. Example: "на корпусе из 2 000 документов", "в кейсе [[case-slug]]".',
+    '- Keep the hedges of the source. Mark an opinion of the author as an opinion, for example "автор считает".',
+    `- Add a section "## ${sections.limits}" or "## ${sections.notSolved}" only when the source states a real limit or trade-off of this concept, and name the limit in the section. Do not add the section to fill the page. Put at most one such section on a page; merge limits and open questions into it. Add "## ${sections.openQuestion}" only when the source leaves a question open.`,
+    '- When the source disagrees with an existing page, state both positions with links. Do not resolve the disagreement.',
+    'Links:',
+    '- Link every related page inline, in the sentence that mentions it: [[slug]], or [[slug|label]] when the sentence needs another word form. Inside a table cell write only [[slug]]: the "|" of a label breaks the table. A body that mentions a tool, a method or another concept of the wiki without a link is incomplete: aim for 3-6 inline links per page.',
+    '- End the page with "## See Also": one "- [[slug]]" per line, for every page that the body links and for other closely related pages. After a link whose relation is not clear from its title, add " — " and a short reason.',
+    'Priority: when the user instructions of this wiki conflict with these rules, follow the user instructions.'
+  ].join('\n')
+}
+
 export function ingestPrompt(
   operation: WikiOperationRow,
   wiki: Wiki,
@@ -102,12 +152,13 @@ export function ingestPrompt(
     `- create one source page of type "source" and name its snapshot: sources: ["raw/${sourceFile}"];`,
     '- an existing source page keeps its original raw/... snapshot; do not replace it with the current one;',
     '- in sources list only slugs of pages of type "source". Link to concept and other pages with [[slug]] in the body;',
-    '- name sources by their page slug or title; never number sources;',
+    '- name sources by the slug of their source page; never number sources;',
     '- never write the server-owned pages index and log; the server rebuilds them after the ingest;',
     '- every [[slug]] link in a changed page must point to an existing or newly drafted page;',
     '- end every page you write with a "## See Also" section that links to related pages with [[slug]];',
     '- backlink audit: for each new page, find existing pages where it is relevant and not yet linked. Update them with wiki.put_page so their See Also links to the new page. Do not change their other content. Updates do not count toward the new page limit;',
     `- this ingest may create at most ${wiki.newPageLimit} new pages.`,
+    pageStylePrompt(wiki.language),
     'Before commit, re-read every changed page against the source and remove these recurring mistakes:',
     '- details the source does not state: numbers, defaults, header names, options, versions, library behavior;',
     '- a risk, an option or one provider behavior restated as a requirement or a universal rule;',

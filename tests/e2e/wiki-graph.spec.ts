@@ -47,6 +47,32 @@ test('the graph toggle shows the graph, survives an article and Back, and turns 
   await expect(toggle).toHaveAttribute('aria-checked', 'true')
   await expect(browser.locator('[data-graph-canvas]')).toBeVisible()
 
+  const zoomValue = browser.getByRole('status', { name: 'Zoom' })
+  const zoomIn = browser.getByRole('button', { name: 'Zoom in' })
+  const zoomOut = browser.getByRole('button', { name: 'Zoom out' })
+  const zoomReset = browser.getByRole('button', {
+    name: 'Reset the zoom to 100%'
+  })
+  // The initial scale comes from fitting the graph, so start from 100%.
+  if (await zoomReset.isEnabled()) await zoomReset.click()
+  await expect(zoomValue).toHaveText('100%')
+  await expect(zoomReset).toBeDisabled()
+  await zoomIn.click()
+  await zoomIn.click()
+  await expect(zoomValue).toHaveText('225%')
+  await zoomOut.click()
+  await expect(zoomValue).toHaveText('150%')
+  await expect(zoomReset).toBeEnabled()
+  await zoomReset.click()
+  await expect(zoomValue).toHaveText('100%')
+  await expect(zoomReset).toBeDisabled()
+  // 1.5^5 is about 759%, so the sixth click reaches the 800% limit.
+  for (let i = 0; i < 6; i++) await zoomIn.click()
+  await expect(zoomIn).toBeDisabled()
+  await expect(zoomValue).toHaveText('800%')
+  await zoomReset.click()
+  await expect(zoomValue).toHaveText('100%')
+
   await tree.getByText('Alpha', { exact: true }).click()
   await expect(browser.getByRole('heading', { name: 'Alpha' })).toBeVisible()
   await expect(toggle).toHaveAttribute('aria-checked', 'true')
