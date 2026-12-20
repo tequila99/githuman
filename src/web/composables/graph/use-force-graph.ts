@@ -1,17 +1,26 @@
 import { markRaw, onBeforeUnmount, watch, type Ref } from 'vue'
 import ForceGraph, { type LinkObject } from 'force-graph'
+import { forceCollide } from 'd3-force-3d'
 import {
   GRAPH_ALPHA_DECAY,
   GRAPH_ALPHA_MIN,
   GRAPH_CAPTION_FONT,
   GRAPH_CAPTION_FONT_SAMPLE,
+  GRAPH_COLLIDE_GAP,
   GRAPH_FIT_MS,
   GRAPH_FIT_PADDING_PX,
-  GRAPH_UPDATE_ALPHA_DECAY
+  GRAPH_UPDATE_ALPHA_DECAY,
+  GRAPH_ZOOM_MAX,
+  GRAPH_ZOOM_MIN,
+  GRAPH_ZOOM_MS,
+  GRAPH_ZOOM_RESET,
+  GRAPH_ZOOM_STEP
 } from '@/constants/graph'
 import { useGraphColors } from '@/composables/graph/use-graph-colors'
 import {
+  clampGraphZoom,
   graphNodeDimmed,
+  graphNodePointerRadius,
   mergeGraphNodes,
   pinAnchoredNodes,
   pinForDrag,
@@ -36,6 +45,7 @@ export interface ForceGraphProps {
 export interface ForceGraphEvents {
   select: (id: string) => void
   layout: (layout: GraphLayout) => void
+  zoom: (scale: number) => void
 }
 
 function endpoint(value: LinkObject<GraphSimNode>['source']): string {
@@ -53,6 +63,8 @@ export function useForceGraph(
   let hovered: string | null = null
   let camera: GraphCamera = { k: 1, x: 0, y: 0 }
   let pendingCamera: GraphCamera | null = null
+  // Target of a running zoom animation; clicks in a series build on it, not on the mid-animation scale.
+  let zoomTarget: { scale: number; until: number } | null = null
   let disposed = false
   let updating = false
   const widths = new Map<string, number>()
@@ -65,13 +77,14 @@ export function useForceGraph(
   function paintNode(
     node: GraphSimNode,
     ctx: CanvasRenderingContext2D,
-    _scale: number
+    scale: number
   ) {
     paintGraphNode(
       ctx,
       node,
       graphNodeDimmed(node.id, hovered, props.neighbors),
-      colors.get(node.colorToken) || '#808080'
+      colors.get(node.colorToken) || '#808080',
+      scale
     )
   }
   function paintCaptions(ctx: CanvasRenderingContext2D, scale: number) {
@@ -142,10 +155,18 @@ export function useForceGraph(
       .nodeLabel(() => '')
       .linkLabel(() => '')
       .nodeCanvasObject(paintNode)
-      .nodePointerAreaPaint((node, color, ctx) => {
+      .minZoom(GRAPH_ZOOM_MIN)
+      .maxZoom(GRAPH_ZOOM_MAX)
+      .nodePointerAreaPaint((node, color, ctx, scale) => {
         ctx.fillStyle = color
         ctx.beginPath()
-        ctx.arc(node.x ?? 0, node.y ?? 0, node.radius, 0, 2 * Math.PI)
+        ctx.arc(
+          node.x ?? 0,
+          node.y ?? 0,
+          graphNodePointerRadius(node.radius, scale),
+          0,
+          2 * Math.PI
+        )
         ctx.fill()
       })
       .linkDirectionalArrowLength(0)
@@ -178,6 +199,7 @@ export function useForceGraph(
       })
       .onZoom(value => {
         camera = { ...value }
+        if (!disposed) events.zoom(value.k)
       })
       .d3AlphaMin(GRAPH_ALPHA_MIN)
       .warmupTicks(0)
@@ -196,6 +218,10 @@ export function useForceGraph(
           graph.zoom(restore.k).centerAt(restore.x, restore.y)
         }
       })
+    graph.d3Force(
+      'collide',
+      forceCollide<GraphSimNode>(node => node.radius + GRAPH_COLLIDE_GAP)
+    )
     // The first frames measure caption widths with the fallback font.
     // Remeasure after the real faces load, or the captions stay off center.
     if (typeof document !== 'undefined' && document.fonts) {
@@ -221,8 +247,24 @@ export function useForceGraph(
   }
   function fit() {
     pendingCamera = null
+    zoomTarget = null
     graph?.zoomToFit(GRAPH_FIT_MS, GRAPH_FIT_PADDING_PX)
   }
+  function zoomTo(scale: number) {
+    if (!graph) return
+    const target = clampGraphZoom(scale)
+    pendingCamera = null
+    zoomTarget = { scale: target, until: performance.now() + GRAPH_ZOOM_MS }
+    graph.zoom(target, GRAPH_ZOOM_MS)
+  }
+  function zoomBase(): number {
+    return zoomTarget && performance.now() < zoomTarget.until
+      ? zoomTarget.scale
+      : (graph?.zoom() ?? GRAPH_ZOOM_RESET)
+  }
+  const zoomIn = () => zoomTo(zoomBase() * GRAPH_ZOOM_STEP)
+  const zoomOut = () => zoomTo(zoomBase() / GRAPH_ZOOM_STEP)
+  const zoomReset = () => zoomTo(GRAPH_ZOOM_RESET)
   watch(() => [props.nodes, props.links, props.neighbors], updateData)
   onBeforeUnmount(() => {
     // An instance that never got a size has no layout; an empty one would erase the saved layout.
@@ -236,5 +278,5 @@ export function useForceGraph(
     simNodes.clear()
     widths.clear()
   })
-  return { resize, fit }
+  return { resize, fit, zoomIn, zoomOut, zoomReset }
 }

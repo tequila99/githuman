@@ -7,8 +7,11 @@ import {
   GRAPH_CAPTION_MAX_COUNT,
   GRAPH_CAPTION_MIN_PX,
   GRAPH_CAPTION_OFFSET_PX,
+  GRAPH_HIT_MIN_PX,
   GRAPH_NEW_NODE_OFFSET,
-  GRAPH_RING_GAP
+  GRAPH_RING_GAP,
+  GRAPH_ZOOM_MAX,
+  GRAPH_ZOOM_MIN
 } from '@/constants/graph'
 import type {
   GraphLayout,
@@ -81,6 +84,20 @@ export function truncateGraphCaption(text: string): string {
     : text
 }
 
+// Above scale 1 nodes keep their screen size; below it they shrink with the scale.
+export function graphNodeDrawRadius(radius: number, scale: number): number {
+  return radius / Math.max(scale, 1)
+}
+
+// Pointer target in graph units. It never falls below GRAPH_HIT_MIN_PX on screen.
+export function graphNodePointerRadius(radius: number, scale: number): number {
+  return Math.max(graphNodeDrawRadius(radius, scale), GRAPH_HIT_MIN_PX / scale)
+}
+
+export function clampGraphZoom(scale: number): number {
+  return Math.min(GRAPH_ZOOM_MAX, Math.max(GRAPH_ZOOM_MIN, scale))
+}
+
 export function graphCaptionAlpha(radius: number, scale: number): number {
   const start = GRAPH_CAPTION_MIN_PX - GRAPH_CAPTION_FADE_PX
   return Math.min(
@@ -139,7 +156,9 @@ export function planGraphCaptions(
     const width = measure(text)
     const centerX = (node.x ?? 0) * scale
     const top =
-      (node.y ?? 0) * scale + node.radius * scale + GRAPH_CAPTION_OFFSET_PX
+      (node.y ?? 0) * scale +
+      graphNodeDrawRadius(node.radius, scale) * scale +
+      GRAPH_CAPTION_OFFSET_PX
     const box = {
       left: centerX - width / 2 - GRAPH_CAPTION_GAP_PX,
       right: centerX + width / 2 + GRAPH_CAPTION_GAP_PX,
