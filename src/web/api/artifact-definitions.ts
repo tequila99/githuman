@@ -1,10 +1,13 @@
 import { DEFAULT_ARTIFACT_PAGE_SIZE } from '../../shared/artifacts/constants.ts'
-import { apiGet } from '@/api/client'
+import { apiGet, apiPatch, apiPost } from '@/api/client'
 import type {
   Task,
   TaskList,
   ArtifactType,
-  ArtifactTypeList
+  ArtifactTypeCreateRequest,
+  ArtifactTypeInput,
+  ArtifactTypeList,
+  ArtifactTypeUpdateRequest
 } from '@/api/types'
 
 function pageQuery(cursor?: string, search?: string, state?: Task['state']) {
@@ -36,5 +39,25 @@ export const artifactDefinitionsApi = {
     apiGet<ArtifactType>(
       '/api/artifact-types/' + encodeURIComponent(id),
       signal
+    ),
+  createType: (id: string, input: ArtifactTypeInput, requestId: string) => {
+    const body: ArtifactTypeCreateRequest = { requestId, id, input }
+    return apiPost<ArtifactType>('/api/artifact-types', body)
+  },
+  updateType: (
+    id: string,
+    expectedVersion: number,
+    input: ArtifactTypeInput,
+    requestId: string
+  ) => {
+    const body: ArtifactTypeUpdateRequest = {
+      requestId,
+      expectedVersion,
+      input
+    }
+    return apiPatch<ArtifactType>(
+      '/api/artifact-types/' + encodeURIComponent(id),
+      body
     )
+  }
 }

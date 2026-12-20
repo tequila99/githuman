@@ -301,7 +301,9 @@ export async function initializePiExtension(
     )
   }
   pi.on('before_agent_start', event => ({
-    systemPrompt: `${String(event.systemPrompt)}\n\n${instructions}`
+    systemPrompt: instructions
+      ? `${String(event.systemPrompt)}\n\n${instructions}`
+      : String(event.systemPrompt)
   }))
   pi.on('session_shutdown', shutdown)
 }

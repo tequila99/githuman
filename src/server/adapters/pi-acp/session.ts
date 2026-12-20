@@ -17,7 +17,6 @@ import { PiProcess } from './process.ts'
 import type { PiProfile } from './compatibility.ts'
 import type { ControlFrame } from './control.ts'
 import { BRIDGE_TIMEOUT_MS, MAX_PENDING_CALLS } from './control.ts'
-import { ARTIFACT_TASK_INSTRUCTIONS } from '../../../shared/artifact-tools/instructions.ts'
 import { isRecord } from '../../../shared/utils/guards.ts'
 
 // Stop a silent runtime without limiting the duration of active turns.
@@ -87,7 +86,8 @@ export class PiSession {
       if (this.#closed) throw new Error('Pi bridge closed during discovery')
       await this.process.start(cwd, this.profile, {
         tools: this.registry.tools,
-        instructions: `${this.registry.instructions}\n\n${ARTIFACT_TASK_INSTRUCTIONS}`
+        // The registry already holds the initialize instructions of every MCP server.
+        instructions: this.registry.instructions
       })
       this.#state = await this.process.request('get_state')
       if (!isRecord(this.#state.model)) {

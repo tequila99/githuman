@@ -45,3 +45,17 @@ export const GRAPH_ALPHA_DECAY = 0.08
 export const GRAPH_UPDATE_ALPHA_DECAY = 0.5
 // Keep unrelated nodes faint but visible on hover.
 export const GRAPH_DIM_ALPHA = 0.18
+// Keep a gap between node circles when the collision force separates them.
+export const GRAPH_COLLIDE_GAP = 2
+// Smallest pointer target radius on screen, so touch can hit small nodes.
+export const GRAPH_HIT_MIN_PX = 10
+// Each zoom button multiplies or divides the scale by this factor.
+export const GRAPH_ZOOM_STEP = 1.5
+// Lowest camera scale; the force-graph default of 0.01 is too far out.
+export const GRAPH_ZOOM_MIN = 0.05
+// Highest camera scale; the force-graph default of 1000 is too far in.
+export const GRAPH_ZOOM_MAX = 8
+// Scale of 100%: one graph unit equals one CSS pixel.
+export const GRAPH_ZOOM_RESET = 1
+// Duration of the zoom animation started by a button.
+export const GRAPH_ZOOM_MS = 150

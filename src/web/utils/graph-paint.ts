@@ -6,6 +6,7 @@ import {
   GRAPH_DIM_ALPHA
 } from '@/constants/graph'
 import {
+  graphNodeDrawRadius,
   planGraphCaptions,
   type GraphCaptionBounds
 } from '@/utils/graph-layout'
@@ -15,12 +16,19 @@ export function paintGraphNode(
   ctx: CanvasRenderingContext2D,
   node: GraphSimNode,
   dimmed: boolean,
-  color: string
+  color: string,
+  scale: number
 ) {
   ctx.globalAlpha = dimmed ? GRAPH_DIM_ALPHA : 1
   ctx.fillStyle = color
   ctx.beginPath()
-  ctx.arc(node.x ?? 0, node.y ?? 0, node.radius, 0, 2 * Math.PI)
+  ctx.arc(
+    node.x ?? 0,
+    node.y ?? 0,
+    graphNodeDrawRadius(node.radius, scale),
+    0,
+    2 * Math.PI
+  )
   ctx.fill()
   ctx.globalAlpha = 1
 }
@@ -63,7 +71,9 @@ export function paintGraphCaptions(
     ctx.save()
     ctx.translate(
       node.x ?? 0,
-      (node.y ?? 0) + node.radius + GRAPH_CAPTION_OFFSET_PX / scale
+      (node.y ?? 0) +
+        graphNodeDrawRadius(node.radius, scale) +
+        GRAPH_CAPTION_OFFSET_PX / scale
     )
     ctx.scale(1 / scale, 1 / scale)
     ctx.globalAlpha = alpha

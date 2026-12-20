@@ -10,6 +10,7 @@ import type {
   ArtifactSearchItem
 } from '@/api/types'
 import { createArtifactDetailPage } from '@/utils/artifact-detail-page'
+import { createArtifactTypeEditor } from '@/utils/artifact-type-editor'
 
 // Bound individual definition requests without adding a batch endpoint.
 const DEFINITION_LOOKUP_CONCURRENCY = 4
@@ -93,6 +94,25 @@ export function createArtifactDefinitions(
           remember(typeLabels, item, 'type')
         }
       }
+    },
+    { flush: 'sync' }
+  )
+
+  // A saved type refreshes every list that shows types, including the search pages.
+  function savedType(item: ArtifactType) {
+    remember(typeLabels, item, 'type')
+    void invalidate()
+  }
+  const typeEditor = createArtifactTypeEditor({
+    storeId,
+    api,
+    saved: savedType
+  })
+  // The open type follows the cache, which lists and server events fill.
+  watch(
+    () => typeLabels.get(typeEditor.state.id),
+    item => {
+      if (item) typeEditor.applyRemote(item)
     },
     { flush: 'sync' }
   )
@@ -293,6 +313,7 @@ export function createArtifactDefinitions(
     resolve,
     resolveCatalog,
     openSearch,
+    typeEditor,
     invalidate,
     retain
   }

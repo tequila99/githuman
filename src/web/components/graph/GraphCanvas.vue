@@ -12,14 +12,21 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [id: string]
   layout: [layout: GraphLayout]
+  zoom: [scale: number]
 }>()
 const root = useTemplateRef<HTMLDivElement>('root')
 const host = useTemplateRef<HTMLDivElement>('host')
-const { resize, fit } = useForceGraph(root, host, props, {
-  select: id => emit('select', id),
-  layout: layout => emit('layout', layout)
-})
-defineExpose({ fit })
+const { resize, fit, zoomIn, zoomOut, zoomReset } = useForceGraph(
+  root,
+  host,
+  props,
+  {
+    select: id => emit('select', id),
+    layout: layout => emit('layout', layout),
+    zoom: scale => emit('zoom', scale)
+  }
+)
+defineExpose({ fit, zoomIn, zoomOut, zoomReset })
 </script>
 
 <template>

@@ -23,6 +23,11 @@ export const MAX_ARTIFACT_METADATA_BYTES = 64 * 1024
 export const MAX_ARTIFACT_CHUNK_BYTES = 64 * 1024
 // Keep validator tool output below model output warnings (ADR 0120).
 export const VALIDATION_CHUNK_BYTES = 24 * 1024
+// Identifier of the built-in type that new documents get by default.
+// The server never deactivates this type.
+export const DEFAULT_ARTIFACT_TYPE_ID = 'generic'
+// Longest artifact type label, in UTF-16 code units.
+export const ARTIFACT_TYPE_LABEL_MAX_LENGTH = 256
 // Use the same normal query size for document and definition pages.
 export const DEFAULT_ARTIFACT_PAGE_SIZE = 50
 // Bound catalog and history pages.

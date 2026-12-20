@@ -9,10 +9,7 @@ import {
   TaskActivationResultSchema,
   TaskSchema
 } from '../../../src/shared/tasks/schemas.ts'
-import {
-  ARTIFACT_TASK_PROMPT_HINT,
-  ARTIFACT_TASK_INSTRUCTIONS
-} from '../../../src/shared/artifact-tools/instructions.ts'
+import { ARTIFACT_TASK_INSTRUCTIONS } from '../../../src/shared/artifact-tools/instructions.ts'
 import { isRecord } from '../../../src/shared/utils/guards.ts'
 
 function operationData(value: unknown) {
@@ -59,12 +56,7 @@ const app = acp
   .onRequest(acp.methods.agent.session.prompt, async ctx => {
     const text = ctx.params.prompt.find(block => block.type === 'text')
     assert.ok(text?.type === 'text')
-    assert.ok(
-      ctx.params.prompt.some(
-        block =>
-          block.type === 'text' && block.text === ARTIFACT_TASK_PROMPT_HINT
-      )
-    )
+    assert.deepEqual(ctx.params.prompt, [{ type: 'text', text: text.text }])
     const input: unknown = JSON.parse(text.text)
     assert.ok(isRecord(input) && typeof input.requestId === 'string')
     const before = await context()

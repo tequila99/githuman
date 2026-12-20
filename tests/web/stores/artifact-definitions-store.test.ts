@@ -329,3 +329,50 @@ test('a task search can request only open tasks', async () => {
   assert.ok(urls.some(url => url.includes('&state=open')))
   assert.ok(urls.some(url => !url.includes('state=')))
 })
+
+test('a saved type updates the cache without rolling back a newer version and keeps inactive types', async () => {
+  let created = 0
+  globalThis.fetch = async (input, init) => {
+    if (init?.method === 'POST') {
+      created++
+      return json({ ...type, active: false })
+    }
+    return json(data(type))
+  }
+  const definitions = createArtifactDefinitions('store')
+  definitions.typeLabels.set('custom', { ...type, version: 5, label: 'Newer' })
+  definitions.typeEditor.startCreate()
+  definitions.typeEditor.edit({ id: 'custom', label: 'Type name' })
+  definitions.typeEditor.edit({ active: false })
+  await definitions.typeEditor.save()
+  assert.equal(created, 1)
+  assert.equal(definitions.typeLabels.get('custom')?.version, 5)
+  assert.equal(definitions.typeEditor.state.base?.version, 1)
+
+  definitions.typeLabels.delete('custom')
+  definitions.typeEditor.startCreate()
+  definitions.typeEditor.edit({ id: 'custom', label: 'Type name' })
+  definitions.typeEditor.edit({ active: false })
+  await definitions.typeEditor.save()
+  assert.equal(definitions.typeLabels.get('custom')?.active, false)
+})
+
+test('a newer cached version marks the open type and a clean form takes it', () => {
+  const definitions = createArtifactDefinitions('store')
+  definitions.typeEditor.startEdit(type)
+  definitions.typeLabels.set('custom', { ...type, version: 2, label: 'Remote' })
+  assert.equal(definitions.typeEditor.state.input.label, 'Remote')
+  definitions.typeEditor.edit({ label: 'Mine' })
+  definitions.typeLabels.set('custom', { ...type, version: 3, label: 'Again' })
+  assert.equal(definitions.typeEditor.state.input.label, 'Mine')
+  assert.equal(definitions.typeEditor.state.staleRemote, true)
+})
+
+test('editors of different stores keep separate state', () => {
+  const first = createArtifactDefinitions('store')
+  const second = createArtifactDefinitions('other')
+  first.typeEditor.startEdit(type)
+  assert.equal(second.typeEditor.state.mode, 'create')
+  second.typeLabels.set('custom', { ...type, storeId: 'other', version: 9 })
+  assert.equal(first.typeEditor.state.base?.version, 1)
+})

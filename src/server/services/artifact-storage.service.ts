@@ -35,6 +35,7 @@ import {
 } from '../../shared/artifacts/schemas.ts'
 import type { TaskArtifact } from '../../shared/tasks/types.ts'
 import {
+  DEFAULT_ARTIFACT_TYPE_ID,
   MAX_ARTIFACT_BODY_BYTES,
   MAX_ARTIFACT_BYTES,
   MAX_ARTIFACT_CHUNK_BYTES,
@@ -342,7 +343,7 @@ export class ArtifactStorageService {
           ? {}
           : { sourcePath: input.metadata.sourcePath }),
         tags: [...input.metadata.tags],
-        typeId: input.metadata.typeId ?? 'generic',
+        typeId: input.metadata.typeId ?? DEFAULT_ARTIFACT_TYPE_ID,
         taskIds: [...taskIds],
         relations: structuredClone(input.metadata.relations ?? []),
         revisionOf: [...(input.revisionOf ?? [])],

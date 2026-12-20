@@ -150,6 +150,9 @@ importers:
       autoprefixer:
         specifier: ^10.4.27
         version: 10.5.5(postcss@8.5.28)
+      d3-force-3d:
+        specifier: 3.0.8
+        version: 3.0.8
       dompurify:
         specifier: ^3.4.16
         version: 3.4.16

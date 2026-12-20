@@ -8,10 +8,16 @@ import {
   unpinNodes,
   planGraphCaptions,
   truncateGraphCaption,
-  graphNodeDimmed
+  graphNodeDimmed,
+  graphNodeDrawRadius,
+  graphNodePointerRadius,
+  clampGraphZoom
 } from '../../../src/web/utils/graph-layout.ts'
 import {
   GRAPH_CAPTION_MIN_PX,
+  GRAPH_HIT_MIN_PX,
+  GRAPH_ZOOM_MAX,
+  GRAPH_ZOOM_MIN,
   GRAPH_RING_GAP,
   GRAPH_NEW_NODE_OFFSET
 } from '../../../src/web/constants/graph.ts'
@@ -137,4 +143,37 @@ test('pin helpers hold known nodes and release the neighbors of a dragged node',
   assert.equal(nodes[2]!.fx, 2)
   unpinNodes(nodes)
   assert.ok(nodes.every(item => item.fx === undefined && item.fy === undefined))
+})
+
+test('node draw radius keeps its screen size above scale 1 and shrinks below it', () => {
+  assert.equal(graphNodeDrawRadius(8, 0.5), 8)
+  assert.equal(graphNodeDrawRadius(8, 1), 8)
+  assert.equal(graphNodeDrawRadius(8, 4), 2)
+  // On screen: 8 * 0.5 = 4 px below scale 1, 8 px at scale 1, 8 px at scale 4.
+  assert.equal(graphNodeDrawRadius(8, 0.5) * 0.5, 4)
+  assert.equal(graphNodeDrawRadius(8, 4) * 4, 8)
+})
+
+test('pointer radius is never smaller than the minimum hit size on screen', () => {
+  assert.equal(graphNodePointerRadius(4, 1) * 1, GRAPH_HIT_MIN_PX)
+  assert.equal(graphNodePointerRadius(4, 4) * 4, GRAPH_HIT_MIN_PX)
+  assert.equal(graphNodePointerRadius(32, 1), 32)
+  assert.equal(graphNodePointerRadius(32, 0.5), 32)
+})
+
+test('zoom is limited to the configured range', () => {
+  assert.equal(clampGraphZoom(1e-6), GRAPH_ZOOM_MIN)
+  assert.equal(clampGraphZoom(1e6), GRAPH_ZOOM_MAX)
+  assert.equal(clampGraphZoom(1), 1)
+})
+
+test('caption box sits under the drawn radius, not the nominal one', () => {
+  const nodes = [make('top', 0, 20), make('below', 0, 4)]
+  nodes[1]!.y = 10
+  const bounds = { minX: -1e4, maxX: 1e4, minY: -1e4, maxY: 1e4 }
+  const plans = planGraphCaptions(nodes, 4, null, new Map(), bounds, () => 40)
+  assert.deepEqual(
+    plans.map(plan => plan.node.id),
+    ['top', 'below']
+  )
 })

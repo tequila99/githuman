@@ -30,7 +30,11 @@ import {
   type AgentStreamEnvelope
 } from '../../../shared/agents/types.ts'
 import { uniqueChatName } from '../../../shared/agents/chat-names.ts'
-import { AgentSession, type AgentPermissionPolicy } from './agent-session.ts'
+import {
+  AgentSession,
+  type AgentPermissionPolicy,
+  type AgentSessionOptions
+} from './agent-session.ts'
 import { isLocalPiLaunch } from '../../adapters/pi-acp/launch.ts'
 import { describePreset } from '../../config/agents.ts'
 import type {
@@ -166,9 +170,10 @@ export function createSessionRegistry(options: {
   taskAssignment?: (sessionId: string) => { version: number; taskIds: string[] }
   artifactUrl?: () => string | undefined
   connections?: DeviceConnections
-  onJournalEvent?: import('./agent-session.ts').AgentSessionOptions['onJournalEvent']
-  onTurnComplete?: import('./agent-session.ts').AgentSessionOptions['onTurnComplete']
+  onJournalEvent?: AgentSessionOptions['onJournalEvent']
+  onTurnComplete?: AgentSessionOptions['onTurnComplete']
   onJournalError?: (error: unknown) => void
+  onMissingInstructionChannel?: AgentSessionOptions['onMissingInstructionChannel']
   /** Called with the settings of every session of a preset, when they change. Must not throw. */
   onConfig?: (presetId: string, options: AgentConfigOption[]) => void
   /** Called after a chat clear; revokes what the old agent context requested. */
@@ -385,6 +390,7 @@ export function createSessionRegistry(options: {
         onJournalEvent: options.onJournalEvent,
         onTurnComplete: options.onTurnComplete,
         onJournalError: options.onJournalError,
+        onMissingInstructionChannel: options.onMissingInstructionChannel,
         onAccessChanged: () => broadcastSessions(kind),
         permissionPolicy,
         deleteOnClose: kind === 'validation' || kind === 'wiki',

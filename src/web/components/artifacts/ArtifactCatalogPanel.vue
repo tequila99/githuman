@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { mdiSourceBranch } from '@mdi/js'
-import { TOOLTIP_DELAY_MS } from '@/utils/tooltip'
+import { shallowRef, watch } from 'vue'
+import { mdiShapeOutline, mdiSourceBranch } from '@mdi/js'
 import { useI18n } from 'vue-i18n'
 import SearchInput from '@/components/SearchInput.vue'
+import IconButton from '@/components/buttons/IconButton.vue'
 import RefreshButton from '@/components/buttons/RefreshButton.vue'
 import { useArtifactsStore } from '@/stores/artifacts-store'
 import type { ArtifactSearchItem } from '@/api/types'
@@ -10,6 +11,7 @@ import type { ArtifactCatalogFilters } from '@/types/artifacts'
 import ArtifactCatalog from './ArtifactCatalog.vue'
 import ArtifactFilters from './ArtifactFilters.vue'
 import ArtifactStatusBanners from './ArtifactStatusBanners.vue'
+import ArtifactTypesDialog from './ArtifactTypesDialog.vue'
 
 const props = defineProps<{
   filters: ArtifactCatalogFilters
@@ -27,6 +29,14 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const store = useArtifactsStore()
+const typesOpen = shallowRef(false)
+// A dialog of another store must not stay open after the store changes.
+watch(
+  () => store.storeId,
+  () => {
+    typesOpen.value = false
+  }
+)
 </script>
 
 <template>
@@ -38,6 +48,12 @@ const store = useArtifactsStore()
           :tooltip="t('artifacts.refresh')"
           :loading="store.loading"
           @click="() => store.reload()"
+        />
+        <IconButton
+          :icon="mdiShapeOutline"
+          :tooltip="t('artifacts.types.open')"
+          :disable="store.storeId === null"
+          @click="typesOpen = true"
         />
         <ArtifactFilters
           :model-value="filters"
@@ -58,27 +74,18 @@ const store = useArtifactsStore()
             value => emit('update:query', value == null ? null : String(value))
           "
         />
-        <q-btn
-          class="app-icon-control"
-          flat
-          dense
-          round
+        <IconButton
           size="sm"
           :icon="mdiSourceBranch"
-          :color="filters.group === 'task' ? 'primary' : undefined"
-          :aria-label="t('artifacts.groupByTask')"
-          :aria-pressed="filters.group === 'task'"
+          :tooltip="t('artifacts.groupByTask')"
+          :pressed="filters.group === 'task'"
           @click="
             emit('update:filters', {
               ...filters,
               group: filters.group === 'task' ? 'none' : 'task'
             })
           "
-        >
-          <q-tooltip :delay="TOOLTIP_DELAY_MS">
-            {{ t('artifacts.groupByTask') }}
-          </q-tooltip>
-        </q-btn>
+        />
       </div>
     </div>
     <q-separator />
@@ -107,6 +114,12 @@ const store = useArtifactsStore()
         }}</div>
       </template>
     </ArtifactCatalog>
+    <ArtifactTypesDialog
+      v-if="store.storeId"
+      :key="store.storeId"
+      v-model="typesOpen"
+      :store-id="store.storeId"
+    />
   </section>
 </template>
 
