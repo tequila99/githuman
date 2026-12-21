@@ -1442,18 +1442,6 @@ export default {
         wikis: 'Wikis',
         save: 'Save'
       },
-      lifecycle: {
-        verdict: 'Validator',
-        documents: 'Documents that change: {count}',
-        more: 'and {count} more. Open the full scope to review them.',
-        blocked: 'The package cannot be confirmed now. Open the full scope.',
-        confirm: 'I reviewed this exact scope and confirm it',
-        approve: 'Allow the agent to apply it',
-        open: 'Open full scope',
-        pick: 'Confirm the scope first.',
-        granted: 'The permission went to the agent.',
-        rejected: 'The request was rejected.'
-      },
       waitingToast: 'Chat "{name}" waits for your answer'
     },
     chats: {

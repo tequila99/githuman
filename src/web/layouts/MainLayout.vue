@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import WindowHost from '@/components/windows/WindowHost.vue'
 import { storeToRefs } from 'pinia'
-import { onUnmounted, useTemplateRef, ref, computed, watch } from 'vue'
+import { onUnmounted, useTemplateRef, ref, computed } from 'vue'
 import { type QPageContainer, useQuasar } from 'quasar'
 import { useRepositoryStore } from '@/stores/repository-store'
 import { useServerEvents } from '@/composables/use-server-events'
@@ -15,7 +15,6 @@ import ArtifactActionsDialog from '@/components/artifacts/ArtifactActionsDialog.
 import WikiIngestDialog from '@/components/wiki/WikiIngestDialog.vue'
 import WikiQueryDialog from '@/components/wiki/WikiQueryDialog.vue'
 import WikiCatalogDialogs from '@/components/wiki/WikiCatalogDialogs.vue'
-import { useArtifactActionsStore } from '@/stores/artifact-actions-store'
 import { useArtifactActions } from '@/composables/artifacts/use-artifact-actions'
 import MainMenu from '@/components/MainMenu.vue'
 import DeviceRequestDialog from '@/components/devices/DeviceRequestDialog.vue'
@@ -49,13 +48,6 @@ useWikiShellSync()
 // One owner of the request queue for the whole shell, so it works on every page (ADR 0116).
 const artifactActions = useArtifactActions()
 const artifactActionsOpen = ref(false)
-// A chat card asks for the full scope: open the dialog on that request.
-const { openRequest } = storeToRefs(useArtifactActionsStore())
-watch(openRequest, request => {
-  if (!request) return
-  artifactActionsOpen.value = true
-  void artifactActions.model.value?.select(request.id)
-})
 const { enabled: agentEnabled } = storeToRefs(useAgentStore())
 // Only this machine answers pairing requests (ADR 0079).
 const { isLocal } = storeToRefs(useAccessStore())
