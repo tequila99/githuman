@@ -4,6 +4,10 @@ import { artifactActionsApi as api } from '@/api/artifact-actions'
 import { ApiRequestError } from '@/api/client'
 import { singleFlight } from '@/utils/single-flight'
 import { errorMessage } from '@/utils/error-message'
+import {
+  assertActionReady,
+  inspectionSignature
+} from '@/utils/artifact-action-state'
 import { requestAttempt, type RequestAttempt } from '@/utils/request-attempt'
 import type {
   ArtifactActionInspection,
@@ -13,6 +17,34 @@ import type {
 
 /** Outcome of the selected action that the pending list can no longer show. */
 export type ArtifactActionOutcome = 'granted' | 'applied' | 'revoked' | null
+
+/** Result of a decision made in a chat card; the pending list no longer shows it. */
+export interface ArtifactActionDecision {
+  sessionId: string
+  kind: 'granted' | 'rejected'
+  /** Unix milliseconds until the card shows the result. */
+  shownUntil: number
+}
+
+/** What a chat card shows of one request: the read scope and its signature. */
+export interface ArtifactActionDetail {
+  inspection: ArtifactActionInspection | null
+  signature: string | null
+  loading: boolean
+  error: string | null
+  /** HTTP status of a failed read, when the server answered. */
+  status: number | null
+}
+
+// How long a chat card keeps the result of a decision.
+export const DECISION_SHOWN_MS = 8000
+
+/** The request changed after the user read it. */
+export class ArtifactActionChangedError extends Error {
+  constructor() {
+    super('The action changed after it was shown.')
+  }
+}
 
 export function createArtifactActions(
   storeId: string,
@@ -51,6 +83,13 @@ export function createArtifactActions(
     unavailable: false,
     expired: false
   })
+  // Chat cards read requests by ID; they never touch the selection of the dialog.
+  const details = shallowReactive<Record<string, ArtifactActionDetail>>({})
+  const decisions = shallowReactive<Record<string, ArtifactActionDecision>>({})
+  const busyIds = shallowReactive<Record<string, boolean>>({})
+  const watchers = new Map<string, number>()
+  const detailControllers = new Map<string, AbortController>()
+  const detailGenerations = new Map<string, number>()
   const approvals = new Map<string, RequestAttempt>()
   const commits = new Map<string, RequestAttempt>()
   // Counts start/stop cycles: an answer from an older cycle never lands.
@@ -62,6 +101,7 @@ export function createArtifactActions(
   let listController: AbortController | null = null
   // The server announces a revoke before it answers the request: reading the request then fails with 404.
   let revoking: string | null = null
+  const revokingIds = new Set<string>()
 
   function reset() {
     state.confirmed = false
@@ -104,6 +144,116 @@ export function createArtifactActions(
       if (current === generation) state.loading = false
     }
   })
+  /** Reads one request for its chat card; the newest read of an ID wins. */
+  const detailFlights = new Map<string, () => Promise<void>>()
+  function loadDetail(id: string): Promise<void> {
+    let flight = detailFlights.get(id)
+    if (!flight) {
+      flight = singleFlight(async () => {
+        await readDetail(id)
+      })
+      detailFlights.set(id, flight)
+    }
+    return flight()
+  }
+  async function readDetail(id: string): Promise<ArtifactActionDetail | null> {
+    if (!active) return null
+    const current = (detailGenerations.get(id) ?? 0) + 1
+    detailGenerations.set(id, current)
+    const cycle = lifetime
+    detailControllers.get(id)?.abort()
+    const request = new AbortController()
+    detailControllers.set(id, request)
+    const before = details[id]
+    details[id] = {
+      inspection: before?.inspection ?? null,
+      signature: before?.signature ?? null,
+      loading: true,
+      error: null,
+      status: null
+    }
+    try {
+      const result = await api.inspect(id, request.signal)
+      if (
+        !active ||
+        cycle !== lifetime ||
+        current !== detailGenerations.get(id)
+      ) {
+        return null
+      }
+      if (result.storeId !== storeId || result.pending.id !== id) {
+        throw new Error('Action inspection identity changed.')
+      }
+      const read = {
+        inspection: result,
+        signature: inspectionSignature(result),
+        loading: false,
+        error: null,
+        status: null
+      }
+      details[id] = read
+      return read
+    } catch (error) {
+      if (
+        active &&
+        cycle === lifetime &&
+        current === detailGenerations.get(id)
+      ) {
+        // A missing request has no scope any more; a failed read keeps the last one.
+        const missing = error instanceof ApiRequestError && error.status === 404
+        const failed = {
+          inspection: missing ? null : (before?.inspection ?? null),
+          signature: missing ? null : (before?.signature ?? null),
+          loading: false,
+          error: errorMessage(error),
+          status: error instanceof ApiRequestError ? error.status : null
+        }
+        details[id] = failed
+        return failed
+      }
+    }
+    return null
+  }
+  /** A chat card shows this request: keep its detail read and current. */
+  function watchDetail(id: string) {
+    const before = watchers.get(id) ?? 0
+    watchers.set(id, before + 1)
+    // The first watcher rereads: an unwatched detail was not kept current.
+    if (before === 0 || !details[id] || details[id].error) void loadDetail(id)
+  }
+  function unwatchDetail(id: string) {
+    const left = (watchers.get(id) ?? 0) - 1
+    if (left > 0) {
+      watchers.set(id, left)
+      return
+    }
+    watchers.delete(id)
+  }
+  function dropDetail(id: string) {
+    detailControllers.get(id)?.abort()
+    detailControllers.delete(id)
+    detailGenerations.delete(id)
+    detailFlights.delete(id)
+    delete details[id]
+  }
+  /** Rereads a detail only when the list item or its expiry changed. */
+  function syncDetails(items: ArtifactActionListItem[]) {
+    const known = new Set(items.map(item => item.id))
+    for (const id of Object.keys(details)) {
+      if (!known.has(id)) dropDetail(id)
+    }
+    for (const item of items) {
+      const shown = details[item.id]?.inspection?.pending
+      if (
+        shown &&
+        (shown.actionDigest !== item.actionDigest ||
+          shown.manifestDigest !== item.manifestDigest ||
+          shown.expiresAt !== item.expiresAt)
+      ) {
+        if (watchers.has(item.id)) void loadDetail(item.id)
+      }
+    }
+  }
   function applyList(result: ArtifactActionList) {
     if (result.storeId !== storeId) {
       throw new Error('Actions belong to another artifact store.')
@@ -117,6 +267,7 @@ export function createArtifactActions(
     }
     state.items = result.items
     state.listError = null
+    syncDetails(result.items)
   }
   const list = singleFlight(async () => {
     if (!active) return
@@ -186,20 +337,7 @@ export function createArtifactActions(
     state.confirmed = value
   }
   function checkedInspection(phase: 'pending' | 'authorized') {
-    const value = state.inspection
-    if (
-      !value ||
-      state.stale ||
-      state.loading ||
-      !value.ready ||
-      value.phase !== phase ||
-      value.pending.expiresAt <= now()
-    ) {
-      throw new Error(
-        'The action is stale, expired or blocked. Refresh its scope.'
-      )
-    }
-    return value
+    return assertActionReady(state, state.inspection, phase, now())
   }
   async function approve() {
     if (state.busy) return
@@ -305,6 +443,73 @@ export function createArtifactActions(
       state.busy = false
     }
   }
+  function finish(
+    id: string,
+    sessionId: string,
+    kind: ArtifactActionDecision['kind']
+  ) {
+    decisions[id] = { sessionId, kind, shownUntil: now() + DECISION_SHOWN_MS }
+  }
+  /** Drops decisions whose time to show is over. */
+  function pruneDecisions() {
+    const current = now()
+    for (const id of Object.keys(decisions)) {
+      if (decisions[id]!.shownUntil <= current) delete decisions[id]
+    }
+  }
+  /** The nearest end of a shown decision, for the one timer of the owner. */
+  function nextDecisionEnd(): number | null {
+    const times = Object.values(decisions).map(item => item.shownUntil)
+    return times.length ? Math.min(...times) : null
+  }
+  /**
+   * Decides one request from a chat card. The decision binds to the signature
+   * that the user saw: a changed scope refuses it before any write.
+   */
+  async function decide(
+    id: string,
+    kind: 'approve' | 'reject',
+    shownSignature: string
+  ) {
+    if (busyIds[id]) return
+    const cycle = lifetime
+    busyIds[id] = true
+    try {
+      // A newer read may supersede ours; the decision needs the answer of a read of its own.
+      let detail = await readDetail(id)
+      if (!detail) detail = await readDetail(id)
+      if (cycle !== lifetime || !detail?.inspection || detail.error) {
+        if (detail?.status) {
+          throw new ApiRequestError(detail.error ?? '', detail.status)
+        }
+        throw new Error(detail?.error ?? 'The action is not available.')
+      }
+      const value = assertActionReady(
+        { stale: false, loading: false },
+        detail.inspection,
+        'pending',
+        now()
+      )
+      if (detail.signature !== shownSignature) {
+        throw new ArtifactActionChangedError()
+      }
+      if (kind === 'approve') {
+        const attempt = requestAttempt(approvals.get(id) ?? null, value.pending)
+        approvals.set(id, attempt)
+        revokingIds.delete(id)
+        await api.approve(id, attempt.requestId)
+        if (cycle === lifetime) finish(id, value.pending.sessionId, 'granted')
+      } else {
+        revokingIds.add(id)
+        await api.revoke(id)
+        if (cycle === lifetime) finish(id, value.pending.sessionId, 'rejected')
+      }
+      await list()
+    } finally {
+      revokingIds.delete(id)
+      delete busyIds[id]
+    }
+  }
   /**
    * Applies an announced state of a request. An end without a commit needs no
    * read; any other change rereads the queue and the selected request.
@@ -313,6 +518,7 @@ export function createArtifactActions(
     const listed = state.items.some(item => item.id === id)
     const selected = state.selectedId === id
     if (phase === 'revoked' || phase === 'expired') {
+      if (details[id] && !revokingIds.has(id)) dropDetail(id)
       if (listed) {
         state.items = state.items.filter(item => item.id !== id)
       }
@@ -324,6 +530,7 @@ export function createArtifactActions(
       }
       return
     }
+    if (watchers.has(id)) void loadDetail(id)
     if (phase === 'pending' || listed || selected) {
       void invalidate()
     }
@@ -349,6 +556,12 @@ export function createArtifactActions(
     ++listGeneration
     controller?.abort()
     listController?.abort()
+    for (const request of detailControllers.values()) request.abort()
+    detailControllers.clear()
+    detailGenerations.clear()
+    detailFlights.clear()
+    for (const id of Object.keys(details)) delete details[id]
+    for (const id of Object.keys(decisions)) delete decisions[id]
     reset()
     state.loading = false
     state.listLoading = false
@@ -356,6 +569,15 @@ export function createArtifactActions(
   return {
     storeId,
     state,
+    details,
+    decisions,
+    busyIds,
+    loadDetail,
+    watchDetail,
+    unwatchDetail,
+    decide,
+    pruneDecisions,
+    nextDecisionEnd,
     list,
     refresh,
     select,
@@ -380,6 +602,12 @@ export const useArtifactActionsStore = defineStore('artifact-actions', () => {
   const model = shallowRef<ArtifactActionsModel | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
+  // A chat card asks the layout to open the full dialog on this request.
+  const openRequest = shallowRef<{ id: string; nonce: number } | null>(null)
+  let openNonce = 0
+  function requestOpen(id: string) {
+    openRequest.value = { id, nonce: ++openNonce }
+  }
   function forStore(storeId: string) {
     let result = stores.get(storeId)
     if (!result) {
@@ -414,5 +642,14 @@ export const useArtifactActionsStore = defineStore('artifact-actions', () => {
     release(null)
     model.value = null
   }
-  return { model, loading, error, forStore, bootstrap, dispose }
+  return {
+    model,
+    loading,
+    error,
+    openRequest,
+    requestOpen,
+    forStore,
+    bootstrap,
+    dispose
+  }
 })

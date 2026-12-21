@@ -12,6 +12,9 @@ export type A2uiMessage = Record<string, unknown>
 /** The refusal of an action whose input no longer matches the request. */
 export class SystemRequestStaleError extends Error {}
 
+/** The refusal of an action on a request that someone else already decided. */
+export class SystemRequestResolvedError extends Error {}
+
 /** A built request: the A2UI messages and the labels of its host actions. */
 export interface SystemRequestSurface {
   messages: A2uiMessage[]

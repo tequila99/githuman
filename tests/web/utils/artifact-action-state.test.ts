@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  ArtifactActionNotReadyError,
+  assertActionReady,
+  inspectionSignature,
   actionAvailability,
   type ArtifactActionFlags
 } from '@/utils/artifact-action-state'
@@ -70,4 +73,59 @@ test('an agent-owned grant is reported as passed to the agent', () => {
   assert.equal(result.grantedToAgent, true)
   assert.equal(result.canExecute, false)
   assert.equal(actionAvailability(FLAGS, inspection()).grantedToAgent, false)
+})
+
+const refused = (
+  flags: { stale: boolean; loading: boolean },
+  next: ArtifactActionInspection | null,
+  phase: 'pending' | 'authorized' = 'pending',
+  now = 0
+) =>
+  assert.throws(
+    () => assertActionReady(flags, next, phase, now),
+    ArtifactActionNotReadyError
+  )
+function full(): ArtifactActionInspection {
+  return inspection({
+    storeId: 'store',
+    pending: {
+      id: 'p',
+      sessionId: 'chat',
+      expiresAt: 5000,
+      action: {} as never,
+      actionDigest: 'a',
+      manifestDigest: 'm'
+    },
+    proposal: null,
+    validation: null,
+    preview: null
+  })
+}
+
+test('assertActionReady refuses stale, loading, blocked, wrong-phase and expired scopes', () => {
+  const value = full()
+  const ok = { stale: false, loading: false }
+  assert.equal(assertActionReady(ok, value, 'pending', 0), value)
+  refused({ stale: true, loading: false }, value)
+  refused({ stale: false, loading: true }, value)
+  refused(ok, null)
+  refused(ok, { ...value, ready: false })
+  refused(ok, value, 'authorized')
+  refused(ok, value, 'pending', value.pending.expiresAt)
+})
+
+test('the signature changes with every shown field and not on a reread', () => {
+  const value = full()
+  const base = inspectionSignature(value)
+  assert.equal(inspectionSignature(structuredClone(value)), base)
+  const changed: ArtifactActionInspection[] = [
+    { ...value, pending: { ...value.pending, actionDigest: 'other' } },
+    { ...value, pending: { ...value.pending, manifestDigest: 'other' } },
+    { ...value, pending: { ...value.pending, expiresAt: 1 } },
+    { ...value, ready: !value.ready },
+    { ...value, phase: 'authorized' }
+  ]
+  for (const next of changed) {
+    assert.notEqual(inspectionSignature(next), base)
+  }
 })
