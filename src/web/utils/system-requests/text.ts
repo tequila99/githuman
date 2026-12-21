@@ -1,7 +1,5 @@
 // Longest reason text of an agent that the host shows (ADR 0169).
 export const AGENT_REASON_MAX = 300
-// Longest label of a template, preset or option in a choice list.
-export const OPTION_LABEL_MAX = 120
 // Longest name of a wiki that comes from an agent proposal.
 export const AGENT_NAME_MAX = 80
 // Most lines of agent text that the host shows.

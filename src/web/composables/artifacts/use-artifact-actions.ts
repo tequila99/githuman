@@ -29,17 +29,12 @@ export function useArtifactActions() {
   function scheduleExpiry() {
     removeTimeout()
     const value = model.value
-    // One timer serves the nearest request expiry and the nearest end of a shown decision.
-    const times = [value?.nextExpiry(), value?.nextDecisionEnd()].filter(
-      (item): item is number => typeof item === 'number'
-    )
-    const at = times.length ? Math.min(...times) : null
-    if (!value || at === null) return
+    const at = value?.nextExpiry()
+    if (!value || at === null || at === undefined) return
     registerTimeout(
       () => {
         // Drop confirmation first, then ask the server what is left.
         value.expire()
-        value.pruneDecisions()
         invalidate()
       },
       Math.min(Math.max(at - Date.now(), MIN_EXPIRY_DELAY_MS), MAX_TIMER_MS)
@@ -60,8 +55,7 @@ export function useArtifactActions() {
     () => [
       model.value,
       model.value?.state.items,
-      model.value?.state.inspection,
-      Object.keys(model.value?.decisions ?? {}).join()
+      model.value?.state.inspection
     ],
     scheduleExpiry,
     { immediate: true }

@@ -21,13 +21,6 @@ import {
   buildWikiTargets,
   readWikiTargets
 } from '@/utils/system-requests/wiki-targets'
-import {
-  LIFECYCLE_ACTIONS,
-  LIFECYCLE_TITLES_SHOWN,
-  buildLifecycleAction,
-  readLifecycleConfirmed,
-  type LifecycleLabels
-} from '@/utils/system-requests/lifecycle-action'
 import { buildWikiAnswer } from '@/utils/system-requests/wiki-answer'
 import {
   SystemRequestStaleError,
@@ -40,18 +33,6 @@ const CHOICE_LABELS = {
   start: 'Start',
   reject: 'Reject',
   pick: 'Pick an agent'
-}
-const LIFECYCLE_LABELS: LifecycleLabels = {
-  verdict: 'Validator',
-  reason: 'Text from the agent',
-  documents: 'Documents',
-  more: 'and more',
-  blocked: 'Blocked',
-  confirm: 'Confirm scope',
-  approve: 'Allow',
-  reject: 'Reject',
-  open: 'Open',
-  pick: 'Confirm first'
 }
 const TARGET_LABELS = {
   title: 'Targets',
@@ -257,63 +238,5 @@ test('the answer card needs a wiki before it saves', () => {
   const view = mount(messages)
   assert.deepEqual(view.errors, [])
   assert.equal(getValue(view.byId.get('save')!.props).isValid, false)
-  view.controller.dispose()
-})
-
-function lifecycle(count: number, problem: string | null = null) {
-  return buildLifecycleAction({
-    command: 'archive',
-    verdict: 'pass',
-    reason: 'Close **the** task',
-    documents: Array.from({ length: count }, (_, index) => ({
-      title: index === 0 ? '[x](http://e.com)' : `Doc ${index}`,
-      status: 'archived'
-    })),
-    problem,
-    labels: LIFECYCLE_LABELS
-  })
-}
-
-test('the lifecycle card blocks approve until the scope is confirmed', async () => {
-  const view = mount(lifecycle(2).messages)
-  assert.deepEqual(view.errors, [])
-  const approve = view.byId.get(LIFECYCLE_ACTIONS.approve)!
-  const picker = view.byId.get('confirm')!
-  assert.equal(getValue(approve.props).isValid, false)
-  ;(getValue(picker.props).value as { set(v: string[]): void }).set([
-    'confirmed'
-  ])
-  assert.equal(getValue(approve.props).isValid, true)
-  await view.controller.activate(getValue(approve.props).action)
-  assert.equal(view.actions[0]?.name, LIFECYCLE_ACTIONS.approve)
-  assert.doesNotThrow(() => readLifecycleConfirmed(view.actions[0]!.context))
-  assert.throws(
-    () => readLifecycleConfirmed({ confirmed: [] }),
-    SystemRequestStaleError
-  )
-  assert.throws(() => readLifecycleConfirmed({}), SystemRequestStaleError)
-  view.controller.dispose()
-})
-
-test('the lifecycle card lists a few titles, counts the rest and escapes Markdown', () => {
-  const view = mount(lifecycle(24).messages)
-  const lines = [...view.byId.keys()].filter(id => /^doc\d+$/.test(id))
-  assert.equal(lines.length, LIFECYCLE_TITLES_SHOWN)
-  assert.ok(view.byId.has('more'))
-  const first = String(getValue(view.byId.get('doc0')!.props).text)
-  assert.equal(markdown.render(first).includes('<a '), false)
-  assert.equal(view.byId.has('more'), true)
-  view.controller.dispose()
-  const few = mount(lifecycle(0).messages)
-  assert.equal(few.byId.has('more'), false)
-  few.controller.dispose()
-})
-
-test('a blocked lifecycle card has no approve button but keeps reject and open', () => {
-  const view = mount(lifecycle(1, 'Version moved').messages)
-  assert.equal(view.byId.has(LIFECYCLE_ACTIONS.approve), false)
-  assert.equal(view.byId.has('confirm'), false)
-  assert.ok(view.byId.has(LIFECYCLE_ACTIONS.reject))
-  assert.ok(view.byId.has(LIFECYCLE_ACTIONS.open))
   view.controller.dispose()
 })
