@@ -17,7 +17,7 @@ export interface SlashTrigger {
  * `@` ends the match: `/@x` is a mention.
  */
 export function findSlashTrigger(textBeforeCaret: string): SlashTrigger | null {
-  const match = /^\s*\/([^\s/@]*)$/.exec(textBeforeCaret.replace(/ /g, ' '))
+  const match = /^\s*\/([^\s/@]*)$/.exec(textBeforeCaret)
   return match ? { query: match[1] ?? '' } : null
 }
 
@@ -48,13 +48,15 @@ export function filterCommands(
   return [...prefix, ...inName, ...inDescription].slice(0, limit)
 }
 
-/** True when `query` is the whole name of a command: the user typed it out, so Enter should send. */
+/**
+ * True when `query` is the whole name of a command: the user typed it out, so Enter should send.
+ * Case matters: agents compare the name with case, so `/Review` would not run `review`.
+ */
 export function isExactCommand(
   commands: readonly AgentCommand[],
   query: string
 ): boolean {
-  const needle = query.toLowerCase()
-  return needle !== '' && commands.some(c => c.name.toLowerCase() === needle)
+  return query !== '' && commands.some(c => c.name === query)
 }
 
 /** The text that replaces the typed `/query`: the name and a blank for the arguments. */

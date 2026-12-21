@@ -43,7 +43,7 @@ test('filterCommands ranks name prefix, name part and description, without case'
 
 test('isExactCommand tells a typed-out name from a prefix', () => {
   assert.equal(isExactCommand(commands, 'usage'), true)
-  assert.equal(isExactCommand(commands, 'USAGE'), true)
+  assert.equal(isExactCommand(commands, 'USAGE'), false)
   assert.equal(isExactCommand(commands, 'usag'), false)
   assert.equal(isExactCommand(commands, ''), false)
 })
