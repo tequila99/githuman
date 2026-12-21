@@ -30,6 +30,8 @@ import {
   readLifecycleConfirmed
 } from '@/utils/system-requests/lifecycle-action'
 import {
+  SystemRequestExpiredError,
+  SystemRequestPartialScopeError,
   SystemRequestResolvedError,
   SystemRequestStaleError,
   optionsKey,
@@ -77,6 +79,7 @@ async function refreshAfter<T>(run: () => Promise<T>, reload: () => unknown) {
 function lifecycleError(cause: unknown): unknown {
   if (cause instanceof ApiRequestError) {
     if (cause.status === 404) return new SystemRequestResolvedError()
+    if (cause.status === 403) return new SystemRequestExpiredError()
     if (cause.status === 409) {
       return new SystemRequestStaleError('The package changed.')
     }
@@ -413,16 +416,23 @@ export function useChatSystemRequests(chatId: MaybeRefOrGetter<string>) {
         status: target.status
       }))
       const left = documents.length - LIFECYCLE_TITLES_SHOWN
+      // The card approves only a scope it shows in full: a hidden change must not pass.
+      const complete =
+        !change?.relationChanges.length &&
+        !change?.supplementDispositions.length &&
+        documents.length <= LIFECYCLE_TITLES_SHOWN
       const verdict =
         inspection.validation?.report?.verdict ??
         inspection.validation?.state ??
         null
-      const problem = inspection.ready
-        ? null
-        : limitLine(
+      const problem = !inspection.ready
+        ? limitLine(
             inspection.problem ?? t('agent.systemRequest.lifecycle.blocked'),
             AGENT_REASON_MAX
           )
+        : complete
+          ? null
+          : t('agent.systemRequest.lifecycle.partial')
       return [
         {
           id: `lifecycle:${item.id}`,
@@ -457,6 +467,7 @@ export function useChatSystemRequests(chatId: MaybeRefOrGetter<string>) {
               return
             }
             if (name === LIFECYCLE_ACTIONS.approve) {
+              if (!complete) throw new SystemRequestPartialScopeError()
               readLifecycleConfirmed(context)
             }
             try {
@@ -466,7 +477,9 @@ export function useChatSystemRequests(chatId: MaybeRefOrGetter<string>) {
                 shown
               )
             } catch (cause) {
-              void model.invalidate()
+              // Read only this card's data: a global reset would clear the queue dialog.
+              void model.list()
+              void model.loadDetail(item.id)
               throw lifecycleError(cause)
             }
           }

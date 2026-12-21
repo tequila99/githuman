@@ -24,6 +24,9 @@ import { wikiApi } from '@/api/wiki'
 import { agentTemplatesApi } from '@/api/agent-templates'
 import { ApiRequestError } from '@/api/client'
 import {
+  SystemRequestExpiredError,
+  SystemRequestNotConfirmedError,
+  SystemRequestPartialScopeError,
   SystemRequestResolvedError,
   SystemRequestStaleError
 } from '@/utils/system-requests/surface'
@@ -510,7 +513,7 @@ test('the lifecycle card opens the dialog without a request and approves with th
   assert.deepEqual(view.writes, [])
   await assert.rejects(
     request.perform('approve', { confirmed: [] }),
-    SystemRequestStaleError
+    SystemRequestNotConfirmedError
   )
   assert.deepEqual(view.writes, [])
   await request.perform('approve', { confirmed: ['confirmed'] })
@@ -550,4 +553,53 @@ test('a request that is gone refuses as resolved', async t => {
     request.perform('reject', {}),
     SystemRequestResolvedError
   )
+})
+
+test('the lifecycle card does not offer approve for a scope it cannot show in full', async t => {
+  const proposal = {
+    changeSet: {
+      command: 'submit_review',
+      reason: '',
+      targetStatuses: [],
+      relationChanges: [{}],
+      supplementDispositions: []
+    }
+  } as never
+  const values = new Map([['a', lifecycleInspection('a', 'c1', { proposal })]])
+  const view = withQueue(t, values)
+  await settle()
+  const request = view.requests()[0]!
+  assert.ok(!JSON.stringify(request.messages).includes('"confirm"'))
+  await assert.rejects(
+    request.perform('approve', { confirmed: ['confirmed'] }),
+    SystemRequestPartialScopeError
+  )
+  assert.deepEqual(view.writes, [])
+})
+
+test('a refused approval of an expired request maps to the expired error', async t => {
+  const values = new Map([['a', lifecycleInspection('a', 'c1')]])
+  const view = withQueue(t, values)
+  await settle()
+  const request = view.requests()[0]!
+  t.mock.method(artifactActionsApi, 'approve', async () => {
+    throw new ApiRequestError('expired', 403)
+  })
+  await assert.rejects(
+    request.perform('approve', { confirmed: ['confirmed'] }),
+    SystemRequestExpiredError
+  )
+})
+
+test('a failed card decision does not reset the queue dialog', async t => {
+  const values = new Map([['a', lifecycleInspection('a', 'c1')]])
+  const view = withQueue(t, values)
+  await settle()
+  const request = view.requests()[0]!
+  view.model.state.confirmed = true
+  t.mock.method(artifactActionsApi, 'approve', async () => {
+    throw new ApiRequestError('down', 500)
+  })
+  await assert.rejects(request.perform('approve', { confirmed: ['confirmed'] }))
+  assert.equal(view.model.state.confirmed, true)
 })

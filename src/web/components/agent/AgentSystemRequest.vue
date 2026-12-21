@@ -7,6 +7,9 @@ import { ApiRequestError } from '@/api/client'
 import type { ChatSystemRequest } from '@/composables/use-chat-system-requests'
 import { errorMessage } from '@/utils/error-message'
 import {
+  SystemRequestExpiredError,
+  SystemRequestNotConfirmedError,
+  SystemRequestPartialScopeError,
   SystemRequestResolvedError,
   SystemRequestStaleError
 } from '@/utils/system-requests/surface'
@@ -50,6 +53,12 @@ async function action(payload: A2uiActionPayload) {
         RESOLVED_STATUSES.includes(cause.status))
     ) {
       resolved.value = true
+    } else if (cause instanceof SystemRequestNotConfirmedError) {
+      error.value = t('agent.systemRequest.lifecycle.pick')
+    } else if (cause instanceof SystemRequestPartialScopeError) {
+      error.value = t('agent.systemRequest.lifecycle.partial')
+    } else if (cause instanceof SystemRequestExpiredError) {
+      error.value = t('agent.systemRequest.lifecycle.expired')
     } else if (cause instanceof SystemRequestStaleError) {
       error.value = t('agent.systemRequest.stale')
     } else {

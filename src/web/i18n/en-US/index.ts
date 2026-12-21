@@ -1451,6 +1451,9 @@ export default {
         approve: 'Allow the agent to apply it',
         open: 'Open full scope',
         pick: 'Confirm the scope first.',
+        partial:
+          'The card cannot show the full scope of this package. Open the full scope to decide.',
+        expired: 'The request expired or the chat was closed.',
         granted: 'The permission went to the agent.',
         rejected: 'The request was rejected.'
       },

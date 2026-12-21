@@ -4,7 +4,7 @@ import {
   choiceComponent,
   surfaceMessages,
   textComponent,
-  SystemRequestStaleError,
+  SystemRequestNotConfirmedError,
   type A2uiComponent,
   type SystemRequestSurface
 } from './surface'
@@ -165,6 +165,6 @@ export function buildLifecycleResult(text: string): SystemRequestSurface {
 export function readLifecycleConfirmed(context: Record<string, unknown>): void {
   const value = context.confirmed
   if (!Array.isArray(value) || !value.includes(CONFIRM_VALUE)) {
-    throw new SystemRequestStaleError('The package is not confirmed.')
+    throw new SystemRequestNotConfirmedError('The package is not confirmed.')
   }
 }

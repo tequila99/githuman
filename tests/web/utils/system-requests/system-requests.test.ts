@@ -30,6 +30,7 @@ import {
 } from '@/utils/system-requests/lifecycle-action'
 import { buildWikiAnswer } from '@/utils/system-requests/wiki-answer'
 import {
+  SystemRequestNotConfirmedError,
   SystemRequestStaleError,
   optionsKey
 } from '@/utils/system-requests/surface'
@@ -289,9 +290,12 @@ test('the lifecycle card blocks approve until the scope is confirmed', async () 
   assert.doesNotThrow(() => readLifecycleConfirmed(view.actions[0]!.context))
   assert.throws(
     () => readLifecycleConfirmed({ confirmed: [] }),
-    SystemRequestStaleError
+    SystemRequestNotConfirmedError
   )
-  assert.throws(() => readLifecycleConfirmed({}), SystemRequestStaleError)
+  assert.throws(
+    () => readLifecycleConfirmed({}),
+    SystemRequestNotConfirmedError
+  )
   view.controller.dispose()
 })
 

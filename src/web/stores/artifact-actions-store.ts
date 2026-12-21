@@ -236,14 +236,20 @@ export function createArtifactActions(
     detailFlights.delete(id)
     delete details[id]
   }
-  /** Rereads a detail only when the list item or its expiry changed. */
+  /** Rereads a detail when the list item or its expiry changed, or its first read failed. */
   function syncDetails(items: ArtifactActionListItem[]) {
     const known = new Set(items.map(item => item.id))
     for (const id of Object.keys(details)) {
       if (!known.has(id)) dropDetail(id)
     }
     for (const item of items) {
-      const shown = details[item.id]?.inspection?.pending
+      const detail = details[item.id]
+      // A failed first read leaves no card; retry on each list read.
+      if (detail?.error && !detail.inspection) {
+        if (watchers.has(item.id)) void loadDetail(item.id)
+        continue
+      }
+      const shown = detail?.inspection?.pending
       if (
         shown &&
         (shown.actionDigest !== item.actionDigest ||

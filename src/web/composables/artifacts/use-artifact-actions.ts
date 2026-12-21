@@ -30,17 +30,23 @@ export function useArtifactActions() {
     removeTimeout()
     const value = model.value
     // One timer serves the nearest request expiry and the nearest end of a shown decision.
-    const times = [value?.nextExpiry(), value?.nextDecisionEnd()].filter(
+    const expiry = value?.nextExpiry() ?? null
+    const times = [expiry, value?.nextDecisionEnd()].filter(
       (item): item is number => typeof item === 'number'
     )
     const at = times.length ? Math.min(...times) : null
     if (!value || at === null) return
     registerTimeout(
       () => {
-        // Drop confirmation first, then ask the server what is left.
-        value.expire()
         value.pruneDecisions()
-        invalidate()
+        // The end of a shown decision expires nothing: keep the open dialog as it is.
+        if (expiry !== null && expiry <= Date.now()) {
+          // Drop confirmation first, then ask the server what is left.
+          value.expire()
+          invalidate()
+        } else {
+          scheduleExpiry()
+        }
       },
       Math.min(Math.max(at - Date.now(), MIN_EXPIRY_DELAY_MS), MAX_TIMER_MS)
     )

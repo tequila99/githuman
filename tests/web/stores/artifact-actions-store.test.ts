@@ -565,3 +565,24 @@ test('a failed reread keeps the last scope and the next watcher reads again', as
   await model.loadDetail('a')
   assert.equal(model.details.a?.error, null)
 })
+
+test('a list read retries a watched detail whose first read failed', async () => {
+  const values = new Map([['a', chatInspection('a')]])
+  serveMany(values, [])
+  const model = createArtifactActions('store')
+  await model.start()
+  const served = globalThis.fetch
+  globalThis.fetch = async (input, init) =>
+    urlOf(input).includes('/api/artifact-actions/')
+      ? new Response('{"message":"down"}', { status: 500 })
+      : served(input, init)
+  model.watchDetail('a')
+  await model.loadDetail('a')
+  assert.ok(model.details.a?.error)
+  assert.ok(!model.details.a?.inspection)
+  globalThis.fetch = served
+  await model.list()
+  await model.loadDetail('a')
+  assert.ok(model.details.a?.inspection)
+  assert.equal(model.details.a?.error, null)
+})
