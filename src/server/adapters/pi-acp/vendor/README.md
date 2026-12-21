@@ -18,7 +18,7 @@ The published tarball is the selected baseline, including prompt.ts.
 | ACP agent/session                               | New SDK 1.5 builder API; one session; no restore/history handlers      |
 | RPC process                                     | New bounded transport; no session files; no Windows launchers          |
 | MCP/control/permissions                         | New GitHuman-owned registry, extension and ACP gate                    |
-| Upstream history, session store, slash commands | Excluded                                                               |
+| Upstream history, session store, slash commands | Excluded; the command list comes from pi RPC `get_commands`            |
 
 Keep LICENSE with the redistributed prompt conversion code. Runtime npx and
 pi SDK dependencies are not required. Maintainers compare upstream changes

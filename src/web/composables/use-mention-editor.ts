@@ -11,12 +11,16 @@ import {
   chipBeforeCaret,
   removeButtonOf
 } from '@/utils/mention-editor-dom'
+import type { AgentCommand } from '@/api/types'
 import { useMentionAutocomplete } from './use-mention-autocomplete'
+import { useSlashAutocomplete } from './use-slash-autocomplete'
 import { spokenTextToInsert } from '@/utils/speech'
 
 interface EditorOptions {
   disabled: MaybeRefOrGetter<boolean | undefined>
   cycleMode: MaybeRefOrGetter<boolean | undefined>
+  /** Slash commands of the agent for the `/` list. */
+  commands: MaybeRefOrGetter<readonly AgentCommand[]>
   onSubmit: () => void
   onCycleMode: () => void
   onEmptyChange: (empty: boolean) => void
@@ -29,8 +33,26 @@ export function useMentionEditor(
   const { t, locale } = useI18n()
   const root = toRef(target)
   const empty = shallowRef(true)
-  const { popup, closePopup, updateTrigger, pick, handleKeydown } =
-    useMentionAutocomplete(target, { disabled: options.disabled, onChanged })
+  const mention = useMentionAutocomplete(target, {
+    disabled: options.disabled,
+    onChanged
+  })
+  const slash = useSlashAutocomplete(target, {
+    disabled: options.disabled,
+    commands: options.commands,
+    onChanged
+  })
+  const { popup } = mention
+  const slashPopup = slash.popup
+  /** Both lists share the caret, so every way out closes both. */
+  function closePopup(): void {
+    mention.closePopup()
+    slash.closePopup()
+  }
+  function updateTrigger(): void {
+    slash.updateTrigger()
+    mention.updateTrigger()
+  }
   function serialize(): SerializedMessage {
     return root.value
       ? serializeEditor(nodesOf(root.value))
@@ -89,7 +111,13 @@ export function useMentionEditor(
   function onKeydown(event: KeyboardEvent): void {
     // Enter that confirms an IME composition must neither send nor pick.
     if (event.isComposing || event.keyCode === 229) return
-    if (toValue(options.disabled) || handleKeydown(event)) return
+    if (
+      toValue(options.disabled) ||
+      slash.handleKeydown(event) ||
+      mention.handleKeydown(event)
+    ) {
+      return
+    }
     if (event.key === 'Tab' && event.shiftKey && toValue(options.cycleMode)) {
       event.preventDefault()
       options.onCycleMode()
@@ -232,6 +260,7 @@ export function useMentionEditor(
   return {
     empty,
     popup,
+    slashPopup,
     serialize,
     clear,
     focus,
@@ -239,7 +268,8 @@ export function useMentionEditor(
     saveCaret,
     insertText,
     closePopup,
-    pick,
+    pick: mention.pick,
+    pickCommand: slash.pick,
     onInput,
     onKeydown,
     onKeyup,

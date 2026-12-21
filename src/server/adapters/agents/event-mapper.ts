@@ -1,4 +1,5 @@
 import type {
+  AvailableCommand,
   RequestPermissionRequest,
   SessionConfigOption,
   SessionUpdate,
@@ -6,10 +7,17 @@ import type {
 } from '@agentclientprotocol/sdk'
 import type {
   AgentChatEvent,
+  AgentCommand,
   AgentConfigChoice,
   AgentConfigOption,
   AgentToolDiff
 } from '../../../shared/agents/types.ts'
+import {
+  MAX_AGENT_COMMANDS,
+  MAX_COMMAND_DESCRIPTION_CHARS,
+  MAX_COMMAND_HINT_CHARS,
+  MAX_COMMAND_NAME_CHARS
+} from '../../../shared/agents/constants.ts'
 import { toAgentToolStatus } from '../../../shared/agents/types.ts'
 import { truncateText } from '../../utils/text.ts'
 
@@ -19,6 +27,10 @@ const MAX_TOOL_OUTPUT_CHARS = 20_000
 const MAX_TOOL_DIFF_CHARS = 20_000
 /** Cap for a permission request: the user decides on what the diff shows. */
 const MAX_PERMISSION_DIFF_CHARS = 100_000
+
+// Names that the input trigger `[^\s/@]*` can't type are useless, so they are dropped.
+const INVALID_COMMAND_NAME = /[\s/@\p{Cc}]/u
+const CONTROL_CHARS = /\p{Cc}/gu
 
 /** Flattens ACP select options (plain or grouped) into one list. */
 function flattenChoices(
@@ -54,6 +66,52 @@ export function mapConfigOptions(
       ? { options: flattenChoices(option.options) }
       : {})
   }))
+}
+
+function cleanText(text: unknown, max: number): string {
+  return typeof text === 'string'
+    ? text.replace(CONTROL_CHARS, ' ').trim().slice(0, max)
+    : ''
+}
+
+/**
+ * Normalizes the slash commands of an agent. The strings come from the agent,
+ * so this drops what the input can't type and caps lengths and count.
+ */
+export function mapAvailableCommands(
+  commands: readonly AvailableCommand[] | null | undefined
+): AgentCommand[] {
+  const result: AgentCommand[] = []
+  const seen = new Set<string>()
+  for (const command of commands ?? []) {
+    if (result.length >= MAX_AGENT_COMMANDS) break
+    const raw: unknown = command?.name
+    const name = typeof raw === 'string' ? raw.replace(/^\//, '') : ''
+    if (
+      name === '' ||
+      name.length > MAX_COMMAND_NAME_CHARS ||
+      INVALID_COMMAND_NAME.test(name) ||
+      seen.has(name)
+    ) {
+      continue
+    }
+    seen.add(name)
+    const input: unknown = command.input
+    const rawHint =
+      typeof input === 'object' && input !== null && 'hint' in input
+        ? input.hint
+        : undefined
+    const hint = cleanText(rawHint, MAX_COMMAND_HINT_CHARS)
+    result.push({
+      name,
+      description: cleanText(
+        command.description,
+        MAX_COMMAND_DESCRIPTION_CHARS
+      ),
+      ...(hint ? { hint } : {})
+    })
+  }
+  return result
 }
 
 /** Cuts both texts of a diff; `truncated` tells the reader that the diff is partial. */
@@ -152,9 +210,14 @@ export function mapSessionUpdate(update: SessionUpdate): AgentChatEvent | null {
       }
     case 'config_option_update':
       return { type: 'config', options: mapConfigOptions(update.configOptions) }
+    case 'available_commands_update':
+      return {
+        type: 'commands',
+        commands: mapAvailableCommands(update.availableCommands)
+      }
     default:
-      // user_message_chunk (we already know what the user typed), command/mode/
-      // config/session-info updates, …
+      // user_message_chunk (we already know what the user typed), mode/
+      // session-info updates, …
       return null
   }
 }

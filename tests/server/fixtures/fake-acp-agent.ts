@@ -6,6 +6,8 @@
 //   "askfail" → asks permission, then fails the turn without waiting for the answer
 //   "mcp-key" → the artifact key from the MCP server environment of session/new
 //   "history" → how many prompts this process has handled, this one included
+//   "commands-update" → replaces the slash command list (FAKE_COMMANDS=1) with one command
+//   "commands-repeat" → sends the current slash command list again, unchanged
 //   "echo:*" → anything else replies with the concatenated text of all prompt blocks
 // Launch templates (ADR 0136):
 //   FAKE_LEVELS="low,high"      → a thought_level setting that the agent lists and accepts
@@ -13,6 +15,8 @@
 //   FAKE_IGNORE_MODEL=1         → the agent accepts a model change but keeps the old model
 //   FAKE_REFUSE_LEVEL=1         → the agent refuses to set the level
 //   FAKE_REFUSE_MODEL=m2        → the agent refuses to switch to this model
+// Slash commands (ADR 0176):
+//   FAKE_COMMANDS=1             → announces the slash commands right after session/new
 // Chat clear (ADR 0163):
 //   FAKE_STARTS_FILE=path       → counts the processes started with this file
 //   FAKE_REFUSE_MODEL_LATER=1   → with FAKE_STARTS_FILE, later processes refuse a model change
@@ -34,6 +38,11 @@ if (startsFile) {
   }
   writeFileSync(startsFile, String(starts))
 }
+
+let commands = [
+  { name: 'usage', description: 'Show usage' },
+  { name: 'review', description: 'Review changes', input: { hint: 'path' } }
+]
 
 // Session settings (ACP configOptions): a grouped select and a boolean.
 const settings = { model: 'm1', fast: false, mode: 'agent', level: '' }
@@ -144,12 +153,24 @@ const app = acp
     protocolVersion: acp.PROTOCOL_VERSION,
     agentCapabilities: { promptCapabilities: { embeddedContext, image } }
   }))
-  .onRequest(acp.methods.agent.session.new, ({ params }) => {
+  .onRequest(acp.methods.agent.session.new, ({ params, client }) => {
     mcpServerNames = params.mcpServers.map(server => server.name)
     mcpKey =
       params.mcpServers
         .flatMap(server => ('env' in server ? server.env : []))
         .find(entry => entry.name === 'GITHUMAN_AGENT_KEY')?.value ?? ''
+    if (process.env.FAKE_COMMANDS === '1') {
+      // The update follows the response, as real agents send it.
+      setTimeout(() => {
+        void client.notify(acp.methods.client.session.update, {
+          sessionId: 'fake-session',
+          update: {
+            sessionUpdate: 'available_commands_update',
+            availableCommands: commands
+          }
+        })
+      }, 10)
+    }
     return { sessionId: 'fake-session', configOptions: configOptions() }
   })
   .onRequest(acp.methods.agent.session.setConfigOption, ctx => {
@@ -268,6 +289,19 @@ const app = acp
     if (text.startsWith('crash')) {
       await say('about to crash')
       process.exit(3)
+    }
+    if (text.startsWith('commands-')) {
+      if (text.startsWith('commands-update')) {
+        commands = [{ name: 'compact', description: 'Compact the chat' }]
+      }
+      await ctx.client.notify(acp.methods.client.session.update, {
+        sessionId,
+        update: {
+          sessionUpdate: 'available_commands_update',
+          availableCommands: commands
+        }
+      })
+      return { stopReason: 'end_turn' }
     }
     if (text.startsWith('reconfig')) {
       withTurbo = true

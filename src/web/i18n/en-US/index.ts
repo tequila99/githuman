@@ -1334,6 +1334,9 @@ export default {
         other: 'Voice input failed.'
       }
     },
+    commands: {
+      list: 'Slash commands'
+    },
     mention: {
       list: 'Files and folders',
       noFiles: 'No matching files or folders',

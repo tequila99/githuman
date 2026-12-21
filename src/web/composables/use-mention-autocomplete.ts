@@ -13,10 +13,9 @@ import {
   validTrigger,
   type EditorTrigger
 } from '@/utils/mention-editor-dom'
+import { AGENT_POPUP_WIDTH } from '@/constants/agent-popup'
 import { useMentionSearch } from './use-mention-search'
 
-// Match the existing popup width when clamping it to the viewport.
-const POPUP_WIDTH = 340
 interface PopupState {
   items: string[]
   active: number
@@ -43,7 +42,7 @@ export function useMentionAutocomplete(
         popup.value = {
           items: paths,
           active: 0,
-          ...caretAnchor(toValue(root), POPUP_WIDTH)
+          ...caretAnchor(toValue(root), AGENT_POPUP_WIDTH)
         }
       } else {
         closePopup()
