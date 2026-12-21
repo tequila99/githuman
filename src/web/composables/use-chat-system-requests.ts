@@ -1,12 +1,17 @@
 import { computed, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAgentStore } from '@/stores/agent-store'
+import { useArtifactActionsStore } from '@/stores/artifact-actions-store'
 import { useAgentTemplateStore } from '@/stores/agent-template-store'
 import { useValidatorChoiceStore } from '@/stores/validator-choice-store'
 import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
 import { useWikiStore } from '@/stores/wiki-store'
+import { ApiRequestError } from '@/api/client'
 import { DEFAULT_LIBRARIAN_ROLE, type AgentStartChoice } from '@/api/types'
 import type { WikiOperation } from '@/api/types'
+import { useArtifactCommandLabel } from '@/composables/artifacts/use-artifact-command-label'
+import { ArtifactActionChangedError } from '@/stores/artifact-actions-store'
+import { ArtifactActionNotReadyError } from '@/utils/artifact-action-state'
 import { templateCaption } from '@/utils/agent-preset-options'
 import { requestPlacement } from '@/utils/request-placement'
 import {
@@ -18,11 +23,25 @@ import {
   type AgentChoiceOption
 } from '@/utils/system-requests/agent-choice'
 import {
+  LIFECYCLE_ACTIONS,
+  buildLifecycleAction,
+  LIFECYCLE_TITLES_SHOWN,
+  buildLifecycleResult,
+  readLifecycleConfirmed
+} from '@/utils/system-requests/lifecycle-action'
+import {
+  SystemRequestExpiredError,
+  SystemRequestPartialScopeError,
+  SystemRequestResolvedError,
   SystemRequestStaleError,
   optionsKey,
   type A2uiMessage
 } from '@/utils/system-requests/surface'
-import { AGENT_REASON_MAX, limitLine } from '@/utils/system-requests/text'
+import {
+  AGENT_REASON_MAX,
+  OPTION_LABEL_MAX,
+  limitLine
+} from '@/utils/system-requests/text'
 import { buildWikiAnswer } from '@/utils/system-requests/wiki-answer'
 import {
   wikiRequestKind,
@@ -35,13 +54,10 @@ import {
   type WikiTargetOption
 } from '@/utils/system-requests/wiki-targets'
 
-// Longest label of a template or preset in a choice list.
-const OPTION_LABEL_MAX = 120
-
 export interface ChatSystemRequest {
   /** Unique per question; a new question of one operation has a new id. */
   id: string
-  kind: 'validator' | WikiRequestKind
+  kind: 'validator' | 'lifecycle' | WikiRequestKind
   /** The surface is rebuilt only when this changes. */
   key: string
   messages: A2uiMessage[]
@@ -59,13 +75,43 @@ async function refreshAfter<T>(run: () => Promise<T>, reload: () => unknown) {
   }
 }
 
+/** Maps a store refusal to the error class that the card shows. */
+function lifecycleError(cause: unknown): unknown {
+  if (cause instanceof ApiRequestError) {
+    if (cause.status === 404) return new SystemRequestResolvedError()
+    if (cause.status === 403) return new SystemRequestExpiredError()
+    if (cause.status === 409) {
+      return new SystemRequestStaleError('The package changed.')
+    }
+  }
+  if (
+    cause instanceof ArtifactActionChangedError ||
+    cause instanceof ArtifactActionNotReadyError
+  ) {
+    return new SystemRequestStaleError('The package changed.')
+  }
+  return cause
+}
+
 /** The `chatId` of every chat that has an open system request, for the tabs. */
 export function useChatsWithSystemRequests() {
   const agent = useAgentStore()
   const validators = useValidatorChoiceStore()
   const wiki = useWikiOperationsStore()
+  const actions = useArtifactActionsStore()
   return computed(() => {
     const ids = new Set<string>()
+    const model = actions.model
+    for (const item of model?.state.items ?? []) {
+      if (requestPlacement(agent, item.sessionId, 'hold') === 'chat') {
+        ids.add(item.sessionId)
+      }
+    }
+    for (const item of Object.values(model?.decisions ?? {})) {
+      if (requestPlacement(agent, item.sessionId, 'hold') === 'chat') {
+        ids.add(item.sessionId)
+      }
+    }
     for (const item of validators.requests) {
       if (requestPlacement(agent, item.sessionId, 'hold') === 'chat') {
         ids.add(item.sessionId)
@@ -97,6 +143,8 @@ export function useChatSystemRequests(chatId: MaybeRefOrGetter<string>) {
   const validators = useValidatorChoiceStore()
   const wiki = useWikiOperationsStore()
   const wikis = useWikiStore()
+  const actions = useArtifactActionsStore()
+  const commandLabel = useArtifactCommandLabel()
 
   const choiceLabels = () => ({
     agent: t('agent.systemRequest.agent'),
@@ -339,9 +387,148 @@ export function useChatSystemRequests(chatId: MaybeRefOrGetter<string>) {
     })
   }
 
+  const lifecycleItems = computed(() => {
+    const id = toValue(chatId)
+    return (actions.model?.state.items ?? []).filter(
+      item =>
+        item.sessionId === id &&
+        requestPlacement(agent, item.sessionId, 'hold') === 'chat'
+    )
+  })
+
+  function lifecycleRequests(id: string): ChatSystemRequest[] {
+    const model = actions.model
+    if (!model) return []
+    const cards = lifecycleItems.value.flatMap((item): ChatSystemRequest[] => {
+      const detail = model.details[item.id]
+      const inspection = detail?.inspection
+      // No card before the scope is read: it would flash and then change.
+      if (!inspection || inspection.phase !== 'pending' || !detail.signature) {
+        return []
+      }
+      const shown = detail.signature
+      const change = inspection.proposal?.changeSet
+      const titles = new Map(
+        (inspection.preview?.postState ?? []).map(doc => [doc.id, doc.title])
+      )
+      const documents = (change?.targetStatuses ?? []).map(target => ({
+        title: titles.get(target.artifactId) ?? target.artifactId,
+        status: target.status
+      }))
+      const left = documents.length - LIFECYCLE_TITLES_SHOWN
+      // The card approves only a scope it shows in full: a hidden change must not pass.
+      const complete =
+        !change?.relationChanges.length &&
+        !change?.supplementDispositions.length &&
+        documents.length <= LIFECYCLE_TITLES_SHOWN
+      const verdict =
+        inspection.validation?.report?.verdict ??
+        inspection.validation?.state ??
+        null
+      const problem = !inspection.ready
+        ? limitLine(
+            inspection.problem ?? t('agent.systemRequest.lifecycle.blocked'),
+            AGENT_REASON_MAX
+          )
+        : complete
+          ? null
+          : t('agent.systemRequest.lifecycle.partial')
+      return [
+        {
+          id: `lifecycle:${item.id}`,
+          kind: 'lifecycle',
+          key: `${item.id}:${shown}`,
+          messages: buildLifecycleAction({
+            command: commandLabel(
+              change?.command ?? item.summary?.command ?? ''
+            ),
+            verdict,
+            reason: change?.reason ?? item.summary?.reason ?? '',
+            documents,
+            problem,
+            labels: {
+              verdict: t('agent.systemRequest.lifecycle.verdict'),
+              reason: t('agent.systemRequest.agentText'),
+              documents: t('agent.systemRequest.lifecycle.documents', {
+                count: documents.length
+              }),
+              more: t('agent.systemRequest.lifecycle.more', { count: left }),
+              blocked: t('agent.systemRequest.lifecycle.blocked'),
+              confirm: t('agent.systemRequest.lifecycle.confirm'),
+              approve: t('agent.systemRequest.lifecycle.approve'),
+              reject: t('agent.systemRequest.reject'),
+              open: t('agent.systemRequest.lifecycle.open'),
+              pick: t('agent.systemRequest.lifecycle.pick')
+            }
+          }).messages,
+          perform: async (name, context) => {
+            if (name === LIFECYCLE_ACTIONS.open) {
+              actions.requestOpen(item.id)
+              return
+            }
+            if (name === LIFECYCLE_ACTIONS.approve) {
+              if (!complete) throw new SystemRequestPartialScopeError()
+              readLifecycleConfirmed(context)
+            }
+            try {
+              await model.decide(
+                item.id,
+                name === LIFECYCLE_ACTIONS.approve ? 'approve' : 'reject',
+                shown
+              )
+            } catch (cause) {
+              // Read only this card's data: a global reset would clear the queue dialog.
+              void model.list()
+              void model.loadDetail(item.id)
+              throw lifecycleError(cause)
+            }
+          }
+        }
+      ]
+    })
+    const results = Object.entries(model.decisions)
+      .filter(
+        ([, decision]) =>
+          decision.sessionId === id &&
+          requestPlacement(agent, decision.sessionId, 'hold') === 'chat'
+      )
+      .map(([decided, decision]): ChatSystemRequest => ({
+        id: `lifecycle:${decided}:result`,
+        kind: 'lifecycle',
+        key: `${decided}:result:${decision.kind}`,
+        messages: buildLifecycleResult(
+          t(`agent.systemRequest.lifecycle.${decision.kind}`)
+        ).messages,
+        perform: async () => {}
+      }))
+    return [...cards, ...results]
+  }
+
+  // The cards read their requests by ID; keep the reads while a card shows.
+  watch(
+    () => [
+      actions.model?.storeId,
+      lifecycleItems.value.map(item => item.id).join('\n')
+    ],
+    (_value, _old, onCleanup) => {
+      const model = actions.model
+      const ids = lifecycleItems.value.map(item => item.id)
+      if (!model) return
+      for (const id of ids) model.watchDetail(id)
+      onCleanup(() => {
+        for (const id of ids) model.unwatchDetail(id)
+      })
+    },
+    { immediate: true }
+  )
+
   const requests = computed(() => {
     const id = toValue(chatId)
-    return [...validatorRequests(id), ...wikiRequests(id)]
+    return [
+      ...validatorRequests(id),
+      ...wikiRequests(id),
+      ...lifecycleRequests(id)
+    ]
   })
 
   // Options of the cards come from these lists; read them once a request shows.

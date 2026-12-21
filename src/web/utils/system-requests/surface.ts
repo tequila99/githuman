@@ -12,6 +12,18 @@ export type A2uiMessage = Record<string, unknown>
 /** The refusal of an action whose input no longer matches the request. */
 export class SystemRequestStaleError extends Error {}
 
+/** The refusal of an action on a request that someone else already decided. */
+export class SystemRequestResolvedError extends Error {}
+
+/** The refusal of an approval that lacks the explicit confirmation. */
+export class SystemRequestNotConfirmedError extends Error {}
+
+/** The refusal of an approval whose scope the card cannot show in full. */
+export class SystemRequestPartialScopeError extends Error {}
+
+/** The refusal of an action after the request expired or its chat closed. */
+export class SystemRequestExpiredError extends Error {}
+
 /** A built request: the A2UI messages and the labels of its host actions. */
 export interface SystemRequestSurface {
   messages: A2uiMessage[]
