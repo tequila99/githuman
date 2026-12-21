@@ -8,6 +8,11 @@ import { useAgentStore } from '@/stores/agent-store'
 import { useAgentTemplateStore } from '@/stores/agent-template-store'
 import { useValidatorChoiceStore } from '@/stores/validator-choice-store'
 import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
+import {
+  useArtifactActionsStore,
+  createArtifactActions
+} from '@/stores/artifact-actions-store'
+import { artifactActionsApi } from '@/api/artifact-actions'
 import { useWikiStore } from '@/stores/wiki-store'
 import {
   useChatSystemRequests,
@@ -18,9 +23,16 @@ import { wikiOperationsApi } from '@/api/wiki-operations'
 import { wikiApi } from '@/api/wiki'
 import { agentTemplatesApi } from '@/api/agent-templates'
 import { ApiRequestError } from '@/api/client'
-import { SystemRequestStaleError } from '@/utils/system-requests/surface'
+import {
+  SystemRequestResolvedError,
+  SystemRequestStaleError
+} from '@/utils/system-requests/surface'
 import type { AgentChatEntry } from '@/utils/agent-chat'
-import type { PendingValidatorChoice, Wiki } from '@/api/types'
+import type {
+  ArtifactActionInspection,
+  PendingValidatorChoice,
+  Wiki
+} from '@/api/types'
 import { operation } from '../fixtures/wiki-operation.ts'
 
 const PRESET = {
@@ -125,6 +137,7 @@ function mount(t: { after: (fn: () => void) => void; mock: any }) {
   return {
     agent,
     wiki,
+    actions: useArtifactActionsStore(pinia),
     validators,
     calls,
     requests: () => requests.value,
@@ -408,4 +421,133 @@ test('a retained targets action rejects a wiki removed after rendering', async t
     SystemRequestStaleError
   )
   assert.equal(confirm.mock.callCount(), 0)
+})
+
+function lifecycleInspection(
+  id: string,
+  sessionId: string,
+  over: Partial<ArtifactActionInspection> = {}
+): ArtifactActionInspection {
+  return {
+    storeId: 'store',
+    pending: {
+      id,
+      sessionId,
+      expiresAt: Date.now() + 60000,
+      action: {} as never,
+      actionDigest: 'a',
+      manifestDigest: 'm'
+    },
+    phase: 'pending',
+    canExecute: false,
+    ready: true,
+    problem: null,
+    proposal: null,
+    validation: null,
+    preview: null,
+    authorizationId: null,
+    ...over
+  }
+}
+
+/** A lifecycle queue with the given requests; the API answers from `values`. */
+function withQueue(
+  t: Parameters<typeof mount>[0],
+  values: Map<string, ArtifactActionInspection>
+) {
+  const view = mount(t)
+  const model = createArtifactActions('store')
+  const writes: string[] = []
+  t.mock.method(artifactActionsApi, 'inspect', async (id: string) => {
+    const found = values.get(id)
+    if (!found) throw new ApiRequestError('gone', 404)
+    return found
+  })
+  t.mock.method(artifactActionsApi, 'list', async () => ({
+    storeId: 'store',
+    items: [...values.values()].map(item => item.pending)
+  }))
+  t.mock.method(artifactActionsApi, 'approve', async (id: string) => {
+    writes.push(`approve:${id}`)
+    return { authorizationId: 'g', expiresAt: 0 }
+  })
+  t.mock.method(artifactActionsApi, 'revoke', async (id: string) => {
+    writes.push(`revoke:${id}`)
+    return { revoked: true }
+  })
+  view.actions.model = model
+  model.state.items = [...values.values()].map(item => ({
+    ...item.pending,
+    summary: null
+  }))
+  return { ...view, model, writes }
+}
+
+test('a lifecycle card appears for its chat only after the scope is read', async t => {
+  const values = new Map([
+    ['a', lifecycleInspection('a', 'c1')],
+    ['b', lifecycleInspection('b', 'c2')]
+  ])
+  const view = withQueue(t, values)
+  assert.deepEqual(view.requests(), [])
+  await settle()
+  assert.deepEqual(
+    view.requests().map(item => item.id),
+    ['lifecycle:a']
+  )
+  assert.deepEqual([...view.waiting()].sort(), ['c1', 'c2'])
+  view.agent.chatsLoaded = false
+  assert.deepEqual(view.requests(), [])
+})
+
+test('the lifecycle card opens the dialog without a request and approves with the shown scope', async t => {
+  const values = new Map([['a', lifecycleInspection('a', 'c1')]])
+  const view = withQueue(t, values)
+  await settle()
+  const request = view.requests()[0]!
+  await request.perform('open', {})
+  assert.equal(view.actions.openRequest?.id, 'a')
+  assert.deepEqual(view.writes, [])
+  await assert.rejects(
+    request.perform('approve', { confirmed: [] }),
+    SystemRequestStaleError
+  )
+  assert.deepEqual(view.writes, [])
+  await request.perform('approve', { confirmed: ['confirmed'] })
+  assert.deepEqual(view.writes, ['approve:a'])
+  values.clear()
+  await view.model.list()
+  assert.deepEqual(
+    view.requests().map(item => item.id),
+    ['lifecycle:a:result']
+  )
+})
+
+test('a changed scope turns the retained action into a stale refusal', async t => {
+  const values = new Map([['a', lifecycleInspection('a', 'c1')]])
+  const view = withQueue(t, values)
+  await settle()
+  const request = view.requests()[0]!
+  const original = values.get('a')!
+  values.set('a', {
+    ...original,
+    pending: { ...original.pending, actionDigest: 'moved' }
+  })
+  await assert.rejects(
+    request.perform('approve', { confirmed: ['confirmed'] }),
+    SystemRequestStaleError
+  )
+  assert.deepEqual(view.writes, [])
+})
+
+test('a request that is gone refuses as resolved', async t => {
+  const values = new Map([['a', lifecycleInspection('a', 'c1')]])
+  const view = withQueue(t, values)
+  await settle()
+  const request = view.requests()[0]!
+  values.clear()
+  await assert.rejects(
+    request.perform('reject', {}),
+    SystemRequestResolvedError
+  )
 })

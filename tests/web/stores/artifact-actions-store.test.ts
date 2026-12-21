@@ -383,3 +383,185 @@ test('an authorized event for a listed request rereads the queue', async () => {
   await new Promise(resolve => setTimeout(resolve, 10))
   assert.ok(calls.includes('/api/artifact-actions'))
 })
+
+function chatInspection(
+  id: string,
+  digest = 'action'
+): ArtifactActionInspection {
+  const base = inspection()
+  return {
+    ...base,
+    pending: {
+      ...base.pending,
+      id,
+      sessionId: 'chat',
+      actionDigest: digest
+    }
+  }
+}
+/** Serves several requests; every write is recorded. */
+function serveMany(
+  values: Map<string, ArtifactActionInspection>,
+  writes: { url: string; method: string }[]
+) {
+  globalThis.fetch = async (input, init) => {
+    const url = urlOf(input)
+    if (init?.method) writes.push({ url, method: init.method })
+    if (init?.method) return new Response('{}')
+    if (url === '/api/artifact-actions') {
+      return new Response(
+        JSON.stringify({
+          storeId: 'store',
+          items: [...values.values()].map(item => item.pending)
+        })
+      )
+    }
+    const found = values.get(decodeURIComponent(url.split('/').pop() ?? ''))
+    return found
+      ? new Response(JSON.stringify(found))
+      : new Response('{"message":"gone"}', { status: 404 })
+  }
+}
+test('a decision on one request leaves the selection of the dialog alone', async () => {
+  const values = new Map([
+    ['a', chatInspection('a')],
+    ['b', chatInspection('b')]
+  ])
+  const writes: { url: string; method: string }[] = []
+  serveMany(values, writes)
+  const model = createArtifactActions('store')
+  await model.start()
+  await model.select('b')
+  model.confirm(true)
+  await model.loadDetail('a')
+  await model.decide('a', 'approve', model.details.a!.signature!)
+  assert.equal(model.state.selectedId, 'b')
+  assert.equal(model.state.confirmed, true)
+  assert.equal(model.decisions.a?.kind, 'granted')
+  assert.equal(model.decisions.a?.sessionId, 'chat')
+  assert.equal(writes.filter(item => item.method === 'POST').length, 1)
+})
+test('a changed scope refuses the decision before any write', async () => {
+  const values = new Map([['a', chatInspection('a')]])
+  const writes: { url: string; method: string }[] = []
+  serveMany(values, writes)
+  const model = createArtifactActions('store')
+  await model.start()
+  await model.loadDetail('a')
+  const shown = model.details.a!.signature!
+  values.set('a', chatInspection('a', 'moved'))
+  await assert.rejects(
+    model.decide('a', 'approve', shown),
+    /changed after it was shown/
+  )
+  assert.equal(writes.length, 0)
+})
+test('reject needs a pending phase and a revoke writes once', async () => {
+  const original = chatInspection('a')
+  const values = new Map([['a', original]])
+  const writes: { url: string; method: string }[] = []
+  serveMany(values, writes)
+  const model = createArtifactActions('store')
+  await model.start()
+  await model.loadDetail('a')
+  const shown = model.details.a!.signature!
+  values.set('a', { ...original, phase: 'authorized' })
+  await assert.rejects(model.decide('a', 'reject', shown), /stale, expired/)
+  assert.equal(writes.length, 0)
+  values.set('a', original)
+  await model.decide('a', 'reject', shown)
+  assert.deepEqual(
+    writes.map(item => item.method),
+    ['DELETE']
+  )
+  assert.equal(model.decisions.a?.kind, 'rejected')
+})
+test('a second approve while one runs writes once', async () => {
+  const values = new Map([['a', chatInspection('a')]])
+  const writes: { url: string; method: string }[] = []
+  serveMany(values, writes)
+  const model = createArtifactActions('store')
+  await model.start()
+  await model.loadDetail('a')
+  const shown = model.details.a!.signature!
+  await Promise.all([
+    model.decide('a', 'approve', shown),
+    model.decide('a', 'approve', shown)
+  ])
+  assert.equal(writes.filter(item => item.method === 'POST').length, 1)
+})
+test('details follow the list: a gone request drops its detail, a quiet refetch keeps it', async () => {
+  const values = new Map([['a', chatInspection('a')]])
+  const writes: { url: string; method: string }[] = []
+  serveMany(values, writes)
+  const model = createArtifactActions('store')
+  await model.start()
+  await model.loadDetail('a')
+  const before = model.details.a
+  await model.list()
+  assert.equal(model.details.a, before)
+  values.delete('a')
+  await model.list()
+  assert.equal(model.details.a, undefined)
+})
+test('an answer after stop is not stored and decisions expire by time', async () => {
+  const values = new Map([['a', chatInspection('a')]])
+  const writes: { url: string; method: string }[] = []
+  serveMany(values, writes)
+  let clock = 1000
+  const model = createArtifactActions('store', () => clock)
+  await model.start()
+  const reading = model.loadDetail('a')
+  model.stop()
+  await reading
+  assert.equal(model.details.a, undefined)
+  await model.start()
+  await model.loadDetail('a')
+  await model.decide('a', 'reject', model.details.a!.signature!)
+  assert.ok(model.nextDecisionEnd())
+  clock += 60_000
+  model.pruneDecisions()
+  assert.equal(model.nextDecisionEnd(), null)
+})
+test('a chat card asks the layout to open a request', () => {
+  setActivePinia(createPinia())
+  const store = useArtifactActionsStore()
+  store.requestOpen('a')
+  const first = store.openRequest
+  store.requestOpen('a')
+  assert.equal(first?.id, 'a')
+  assert.notEqual(store.openRequest?.nonce, first?.nonce)
+})
+test('a read that supersedes the decision read does not let a stale scope pass', async () => {
+  const original = chatInspection('a')
+  const values = new Map([['a', original]])
+  const writes: { url: string; method: string }[] = []
+  serveMany(values, writes)
+  const model = createArtifactActions('store')
+  await model.start()
+  model.watchDetail('a')
+  await model.loadDetail('a')
+  const shown = model.details.a!.signature!
+  values.set('a', chatInspection('a', 'moved'))
+  const deciding = model.decide('a', 'approve', shown)
+  void model.loadDetail('a')
+  await assert.rejects(deciding, /changed after it was shown/)
+  assert.equal(writes.length, 0)
+})
+test('a failed reread keeps the last scope and the next watcher reads again', async () => {
+  const values = new Map([['a', chatInspection('a')]])
+  serveMany(values, [])
+  const model = createArtifactActions('store')
+  await model.start()
+  await model.loadDetail('a')
+  const served = globalThis.fetch
+  globalThis.fetch = async () =>
+    new Response('{"message":"down"}', { status: 500 })
+  await model.loadDetail('a')
+  assert.ok(model.details.a?.inspection)
+  assert.ok(model.details.a?.error)
+  globalThis.fetch = served
+  model.watchDetail('a')
+  await model.loadDetail('a')
+  assert.equal(model.details.a?.error, null)
+})
