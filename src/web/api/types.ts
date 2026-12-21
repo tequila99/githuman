@@ -82,6 +82,7 @@ export type {
   AgentChainStopRequest,
   AgentFileSearchResponse,
   AgentPermissionAnswer,
+  AgentCommand,
   AgentConfigOption,
   AgentConfigChoice,
   AgentSetConfigRequest

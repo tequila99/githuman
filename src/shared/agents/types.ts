@@ -84,6 +84,8 @@ export type AgentChatEvent =
   | { type: 'status'; status: AgentSessionStatus; error?: string }
   /** The full, current set of settings; each event replaces the previous one. */
   | { type: 'config'; options: AgentConfigOption[] }
+  /** The full, current list of slash commands; each event replaces the previous one. */
+  | { type: 'commands'; commands: AgentCommand[] }
   /** What the user sent. Part of the stream so a reloaded page or a second tab rebuilds the whole transcript. */
   | { type: 'user'; text: string; context: AgentContextItem[] }
   | { type: 'message'; role: 'agent' | 'thought'; text: string }
@@ -148,6 +150,8 @@ export interface AgentSessionState {
   status: AgentSessionStatus
   autoApprove: boolean
   config: AgentConfigOption[]
+  /** Slash commands of the agent. Absent in states of older servers. */
+  commands?: AgentCommand[]
   /** Requests still waiting for an answer. */
   permissions: AgentPermissionRequest[]
 }
@@ -192,6 +196,18 @@ export interface AgentConfigOption {
   currentValue: string | boolean
   /** Only for `select`. */
   options?: AgentConfigChoice[]
+}
+
+/**
+ * A slash command that the agent announces (ACP `available_commands_update`).
+ * The agent sends the strings: show them as plain text only.
+ */
+export interface AgentCommand {
+  /** Name without the leading slash. */
+  name: string
+  description: string
+  /** Hint for the arguments (ACP `input.hint`). */
+  hint?: string
 }
 
 export interface AgentConfigChoice {

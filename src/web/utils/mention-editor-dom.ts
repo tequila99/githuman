@@ -110,26 +110,70 @@ export function validTrigger(
     at.node.data.slice(at.start, at.end) === at.text
   )
 }
+function placeCaret(node: Text, offset: number): void {
+  const caret = document.createRange()
+  caret.setStart(node, offset)
+  caret.collapse(true)
+  const sel = window.getSelection()
+  sel?.removeAllRanges()
+  sel?.addRange(caret)
+}
+
+/** The range of the typed trigger text, or null when the editor changed under it. */
+function triggerRange(
+  root: HTMLElement | null,
+  at: EditorTrigger
+): Range | null {
+  if (!validTrigger(root, at)) return null
+  const range = document.createRange()
+  range.setStart(at.node, at.start)
+  range.setEnd(at.node, at.end)
+  return range
+}
+
 export function insertMention(
   root: HTMLElement | null,
   at: EditorTrigger,
   path: string
 ): boolean {
-  if (!validTrigger(root, at)) return false
-  const range = document.createRange()
-  range.setStart(at.node, at.start)
-  range.setEnd(at.node, at.end)
+  const range = triggerRange(root, at)
+  if (!range) return false
   range.deleteContents()
   const chip = createChip(path)
   range.insertNode(chip)
   // Firefox needs a text node after a non-editable chip for a usable caret.
   const space = document.createTextNode(' ')
   chip.after(space)
-  const caret = document.createRange()
-  caret.setStart(space, 1)
-  caret.collapse(true)
-  const sel = window.getSelection()
-  sel?.removeAllRanges()
-  sel?.addRange(caret)
+  placeCaret(space, 1)
   return true
+}
+
+/** Replaces the typed `/query` with `text` in the same text node and puts the caret after it. */
+export function insertCommandText(
+  root: HTMLElement | null,
+  at: EditorTrigger,
+  text: string
+): boolean {
+  const range = triggerRange(root, at)
+  if (!range) return false
+  at.node.replaceData(at.start, at.end - at.start, text)
+  placeCaret(at.node, at.start + text.length)
+  return true
+}
+
+/**
+ * The text from the start of the editor to the collapsed caret, with the caret
+ * node. Null for a selection outside the editor or a range selection.
+ */
+export function textBeforeCaret(
+  root: HTMLElement | null
+): { text: string; node: Text; offset: number } | null {
+  const sel = window.getSelection()
+  const node = sel?.focusNode
+  if (!root || !sel || !sel.isCollapsed || !(node instanceof Text)) return null
+  if (!root.contains(node)) return null
+  const range = document.createRange()
+  range.setStart(root, 0)
+  range.setEnd(node, sel.focusOffset)
+  return { text: range.toString(), node, offset: sel.focusOffset }
 }

@@ -188,6 +188,7 @@ defineExpose({ focus: () => editor.value?.focus() })
           :placeholder="t('agent.placeholder')"
           :label="t('agent.title')"
           :cycle-mode="modeOption !== undefined"
+          :commands="entry?.chat.commands"
           @submit="send"
           @cycle-mode="cycleMode"
           @empty-change="empty => (isEmpty = empty)"

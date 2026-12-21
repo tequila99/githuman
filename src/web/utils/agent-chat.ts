@@ -2,6 +2,7 @@ import type { UiEvent, UiSurfaceState } from '../../shared/a2ui/types.ts'
 import type {
   BusPreview,
   AgentChatEnvelope,
+  AgentCommand,
   AgentConfigOption,
   AgentContextItem,
   AgentPermissionOption,
@@ -71,6 +72,7 @@ export interface ChatState {
   usage: { used: number; size: number; cost: number | undefined } | null
   /** The agent's settings (model, mode, …) as last published. */
   config: AgentConfigOption[]
+  commands: AgentCommand[]
   /** The server answers the agent's permission requests itself. */
   autoApprove: boolean
   /** Sequence number of the last event applied; replays of older ones are ignored. */
@@ -94,6 +96,7 @@ export function createChatState(): ChatState {
     status: 'starting',
     usage: null,
     config: [],
+    commands: [],
     autoApprove: false,
     lastEventId: 0,
     lastStopReason: null
@@ -153,6 +156,9 @@ export function applyEnvelope(
       break
     case 'config':
       state.config = event.options
+      break
+    case 'commands':
+      state.commands = event.commands
       break
     case 'user':
       state.items.push({
@@ -273,6 +279,7 @@ export function applyEnvelope(
       state.items = []
       state.permissions = []
       state.config = []
+      state.commands = []
       state.usage = null
       state.lastStopReason = null
       state.status = 'starting'
@@ -295,6 +302,7 @@ export function applySessionState(
   state.status = session.status
   state.autoApprove = session.autoApprove
   state.config = session.config
+  state.commands = session.commands ?? []
   state.permissions = session.permissions.map(
     ({ requestId, toolCallId, title, options, diffs }) => ({
       requestId,
