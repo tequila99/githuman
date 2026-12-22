@@ -69,6 +69,18 @@ export function noteActionTarget(
   )
 }
 
+/**
+ * The route watcher puts the open note in the selection.
+ * Thus a multi-selection wins only when the focused entry belongs to it.
+ */
+export function selectionOwnsAction(
+  selectedCount: number,
+  focused: NoteEntryRef | null,
+  isSelected: (path: string) => boolean
+) {
+  return selectedCount > 1 && (!focused || isSelected(focused.path))
+}
+
 export function noteShortcutAllowed(
   event: KeyboardEvent,
   panel: HTMLElement | null,

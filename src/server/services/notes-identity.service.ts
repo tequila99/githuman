@@ -920,7 +920,23 @@ export class NotesIdentityService {
           })
         }
       }
-      if (this.catalog.operations().length) {
+      const touched = (path: string) =>
+        [...body.items.map(item => item.path), body.target].some(
+          root => path === root || path.startsWith(root + '/')
+        ) ||
+        body.items.some(item => item.path.startsWith(path + '/')) ||
+        body.target.startsWith(path + '/')
+      if (
+        this.catalog
+          .operations()
+          .some(
+            operation =>
+              operation.moves.some(
+                move => touched(move.from) || touched(move.to)
+              ) ||
+              operation.writes.some(write => !write.done && touched(write.path))
+          )
+      ) {
         conflicts.push(
           ...body.items.map(item => ({
             path: item.path,
@@ -930,7 +946,7 @@ export class NotesIdentityService {
       }
       if (conflicts.length) return { status: 'conflict', conflicts }
       if (!batch.length) {
-        return { status: 'applied', operationId: randomUUID(), complete: true }
+        return { status: 'applied', complete: true }
       }
       await this.writer.acquire(true)
       await this.writer.assertOwner()

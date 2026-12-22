@@ -7,7 +7,11 @@ import { createTestDatabase } from '../db/index.ts'
 import { NotesIdentityService } from './notes-identity.service.ts'
 import { NotesRepository } from '../repositories/notes.repo.ts'
 import { noteMetadata } from '../../shared/notes/document.ts'
-import type { NotesIndex } from '../../shared/notes/types.ts'
+import type {
+  NotesDeleteItemsBody,
+  NotesIndex,
+  NotesMoveBody
+} from '../../shared/notes/types.ts'
 import type { EventBus } from '../event-bus.ts'
 import { BadRequestError } from '../errors/http.ts'
 import { errorMessage } from '../../shared/utils/error-message.ts'
@@ -127,14 +131,12 @@ export class NotesService {
     this.bus.publish({ type: 'notes:changed' })
     return note
   }
-  async deleteItems(
-    body: import('../../shared/notes/types.ts').NotesDeleteItemsBody
-  ) {
+  async deleteItems(body: NotesDeleteItemsBody) {
     const result = await this.identity.deleteItems(body)
     if (result.status === 'deleted') this.bus.publish({ type: 'notes:changed' })
     return result
   }
-  async moveItems(body: import('../../shared/notes/types.ts').NotesMoveBody) {
+  async moveItems(body: NotesMoveBody) {
     const result = await this.identity.moveItems(body)
     if (result.status === 'applied') this.bus.publish({ type: 'notes:changed' })
     return result

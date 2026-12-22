@@ -13,6 +13,7 @@ import { useDeleteNote } from '@/composables/notes/use-delete-note'
 import {
   focusedNoteEntry,
   noteActionTarget,
+  selectionOwnsAction,
   noteShortcutAllowed
 } from '@/utils/notes/entry-actions'
 
@@ -179,16 +180,23 @@ export function useNotesEntryWorkflow(
       ) {
         return
       }
+      const focused = focusedNoteEntry(event.target)
       const entry = noteActionTarget(
         store.index.entries,
         activeFolder.value,
         store.selected,
-        focusedNoteEntry(event.target)
+        focused
       )
-      const selectedEntry = selection.selection.items[0]
+      // The route watcher puts the open note in the selection, so the
+      // selection wins only when the focused element belongs to it.
       const target =
-        selectedEntry && (event.key === 'Delete' || event.key === 'F6')
-          ? selectedEntry
+        (event.key === 'Delete' || event.key === 'F6') &&
+        selectionOwnsAction(
+          selection.selection.items.length,
+          focused,
+          selection.has
+        )
+          ? selection.selection.items[0]
           : entry
       if (!target) return
       event.preventDefault()

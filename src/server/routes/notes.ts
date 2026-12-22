@@ -1,14 +1,10 @@
-import {
-  NotesDeleteItemsBody,
-  NotesDeleteItemsResultSchema
-} from '../../shared/notes/schemas.ts'
-import {
-  NotesMoveBody,
-  NotesMoveResultSchema
-} from '../../shared/notes/schemas.ts'
 import { NotesExternalAssetsService } from '../services/notes-external-assets.service.ts'
 import {
   DeleteNoteFolderBody,
+  NotesDeleteItemsBody,
+  NotesDeleteItemsResultSchema,
+  NotesMoveBody,
+  NotesMoveResultSchema,
   DeleteNoteFolderResultSchema,
   NotesWriterLockSchema,
   RecoverNotesWriterLockBody,
