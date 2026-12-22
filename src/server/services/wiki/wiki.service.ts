@@ -7,6 +7,7 @@ import { sha256Hex } from '../../utils/hash.ts'
 import { RootLock } from '../../utils/root-lock.ts'
 import { decodeCursor, encodeCursor } from '../../utils/cursor.ts'
 import { canonicalJson } from '../../../shared/utils/canonical-json.ts'
+import { isUuid } from '../../../shared/utils/is-uuid.ts'
 import { isRecord } from '../../../shared/utils/guards.ts'
 import {
   WikiRepository,
@@ -274,8 +275,8 @@ export class WikiService {
       }
       const known = new Set(rows.map(wiki => wiki.id))
       for (const name of await this.files.rootEntries()) {
-        const match = /^\.(?:staging|deleting)-([0-9a-f-]{36})$/.exec(name)
-        if (match && !known.has(match[1] ?? '')) {
+        const match = /^\.(?:staging|deleting)-(.+)$/.exec(name)
+        if (match && isUuid(match[1]) && !known.has(match[1])) {
           await this.files.removeTree(join(this.root, name))
         }
       }

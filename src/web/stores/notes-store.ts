@@ -1,3 +1,4 @@
+import type { NotesBatchItem } from '../../shared/notes/types.ts'
 import { noteChildPath, noteParentPath } from '../../shared/notes/note-path.ts'
 import { computed, reactive, ref } from 'vue'
 import { defineStore } from 'pinia'
@@ -345,6 +346,108 @@ export const useNotesStore = defineStore('notes', () => {
       return false
     }
   }
+  async function saveGroup(items: NotesBatchItem[], all: boolean) {
+    for (const key of Object.keys(drafts)) {
+      const draft = drafts[key]!
+      const affected = items.some(
+        item =>
+          draft.path === item.path ||
+          (item.folder && draft.path.startsWith(item.path + '/'))
+      )
+      if (!affected && (!all || draft.kept)) continue
+      if (!(await save(key))) {
+        error.value = draft.error || 'Save the note before this operation.'
+        return false
+      }
+    }
+    return true
+  }
+  async function moveItems(
+    items: NotesBatchItem[],
+    target: string
+  ): Promise<boolean> {
+    if (!(await saveGroup(items, true))) return false
+    try {
+      await refresh()
+      const storageId = index.value.storageId
+      if (!storageId) throw new Error('Notes storage is unavailable.')
+      const result = await notesApi.moveItems({
+        storageId,
+        items,
+        target,
+        ...(index.value.revision ? { revision: index.value.revision } : {})
+      })
+      if (result.status === 'conflict') {
+        throw new Error(
+          result.conflicts
+            ?.map(item => item.path + ': ' + item.reason)
+            .join(', ') || 'The entries changed. Try again.'
+        )
+      }
+      for (const draft of Object.values(drafts)) {
+        const item = items.find(
+          candidate =>
+            draft.path === candidate.path ||
+            (candidate.folder && draft.path.startsWith(candidate.path + '/'))
+        )
+        if (item) {
+          draft.path =
+            noteChildPath(target, item.path.split('/').at(-1)!) +
+            draft.path.slice(item.path.length)
+        }
+      }
+      await refresh()
+      return true
+    } catch (err) {
+      error.value = errorMessage(err)
+      await refresh()
+      error.value = errorMessage(err)
+      return false
+    }
+  }
+  async function removeItems(
+    items: NotesBatchItem[],
+    confirmedRevision?: string
+  ) {
+    if (!(await saveGroup(items, false))) return null
+    try {
+      const storageId = index.value.storageId
+      if (!storageId) throw new Error('Notes storage is unavailable.')
+      const result = await notesApi.deleteItems({
+        storageId,
+        items,
+        ...(confirmedRevision ? { confirmedRevision } : {})
+      })
+      if (result.status === 'conflict') {
+        throw new Error(
+          result.conflicts
+            ?.map(item => item.path + ': ' + item.reason)
+            .join(', ') || 'The entries changed. Try again.'
+        )
+      }
+      if (result.status === 'deleted') {
+        for (const key of Object.keys(drafts)) {
+          const draft = drafts[key]!
+          if (
+            !items.some(
+              item =>
+                draft.path === item.path ||
+                (item.folder && draft.path.startsWith(item.path + '/'))
+            )
+          ) {
+            continue
+          }
+          delete drafts[key]
+          if (selectedId.value === key) clearSelection()
+        }
+        await refresh()
+      }
+      return result
+    } catch (err) {
+      error.value = errorMessage(err)
+      return null
+    }
+  }
   async function remove(
     path: string,
     expectedId?: string,
@@ -537,6 +640,8 @@ export const useNotesStore = defineStore('notes', () => {
     saveCopy,
     remove,
     removeFolder,
+    moveItems,
+    removeItems,
     rename
   }
 })

@@ -716,3 +716,75 @@ test('note deletion refuses a path reused by a different identity or storage dur
   )
   assert.equal(deletion.mock.callCount(), 0)
 })
+
+test('a group move saves affected drafts and sends one batch request', async () => {
+  const id = '00000000-0000-4000-8000-000000000001'
+  const storageId = '00000000-0000-4000-8000-000000000002'
+  const entry = {
+    path: 'a.md',
+    folder: false,
+    id,
+    tags: [],
+    presence: 'present' as const
+  }
+  let moved = false
+  const order: string[] = []
+  mock.method(notesApi, 'read', async () => ({ ...note, id, storageId }))
+  mock.method(notesApi, 'readId', async () => ({
+    ...note,
+    id,
+    storageId,
+    path: moved ? 'target/a.md' : 'a.md',
+    text: 'edited',
+    version: 'v2'
+  }))
+  mock.method(notesApi, 'index', async () => ({
+    entries: [{ ...entry, path: moved ? 'target/a.md' : 'a.md' }],
+    storage: '',
+    storageId,
+    warning: null,
+    revision: 'r1'
+  }))
+  mock.method(notesApi, 'save', async () => {
+    order.push('save')
+    return { ...note, id, storageId, text: 'edited', version: 'v2' }
+  })
+  mock.method(
+    notesApi,
+    'moveItems',
+    async (body: Parameters<typeof notesApi.moveItems>[0]) => {
+      order.push('move')
+      assert.deepEqual(body.items, [{ path: 'a.md', folder: false, id }])
+      moved = true
+      return { status: 'applied', operationId: id, complete: true }
+    }
+  )
+  const store = useNotesStore()
+  await store.select('a.md')
+  store.edit('a.md', 'edited')
+  assert.equal(
+    await store.moveItems([{ path: 'a.md', folder: false, id }], 'target'),
+    true
+  )
+  assert.deepEqual(order, ['save', 'move'])
+  assert.equal(store.current?.path, 'target/a.md')
+})
+
+test('a failed draft save blocks group deletion before the batch request', async () => {
+  const id = '00000000-0000-4000-8000-000000000001'
+  mock.method(notesApi, 'read', async () => ({ ...note, id }))
+  mock.method(notesApi, 'save', async () => {
+    throw new Error('conflict')
+  })
+  const remove = mock.method(notesApi, 'deleteItems', async () => ({
+    status: 'deleted'
+  }))
+  const store = useNotesStore()
+  await store.select('a.md')
+  store.edit('a.md', 'edited')
+  assert.equal(
+    await store.removeItems([{ path: 'a.md', folder: false, id }]),
+    null
+  )
+  assert.equal(remove.mock.callCount(), 0)
+})

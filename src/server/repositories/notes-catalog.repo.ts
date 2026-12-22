@@ -15,6 +15,15 @@ export interface CatalogLink {
   anchor: string
   ambiguous: boolean
 }
+export interface NoteOperationEntry {
+  source: string
+  target: string
+  folder: boolean
+  /** Archive name of a deleted folder. Group archives share one parent. */
+  archiveId?: string
+  fingerprint: string
+  moved: boolean
+}
 export interface NoteOperation {
   id: string
   moves: { id: string; from: string; to: string; version?: string }[]
@@ -26,6 +35,8 @@ export interface NoteOperation {
   temporary?: string
   sourceFingerprint?: string
   deletion?: { deletedAt: string }
+  /** Present only in a group operation: one disk entry per item. */
+  entries?: NoteOperationEntry[]
   restore?: {
     previousId: string
     candidateId: string

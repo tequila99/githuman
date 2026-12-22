@@ -584,6 +584,8 @@ test('recipient close completes open asks exactly once', async t => {
 
 test('recovery reloads persisted deadlines and closes missing recipients', async t => {
   const { service, a, b, registry } = await setup(t)
+  // Database reopen must not consume the question's remaining lifetime.
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   const root = mkdtempSync(join(tmpdir(), 'ght-ask-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const path = join(root, 'bus.db')
@@ -625,7 +627,10 @@ test('recovery reloads persisted deadlines and closes missing recipients', async
   assert.equal(repo.get(overdue.id)?.askState, 'expired')
   assert.equal(repo.get(missing.id)?.askState, 'recipient_closed')
   assert.equal(repo.get(future.id)?.askState, 'waiting')
-  await waitFor(() => repo.get(future.id)?.askState === 'expired')
+  t.mock.timers.tick(99)
+  assert.equal(repo.get(future.id)?.askState, 'waiting')
+  t.mock.timers.tick(1)
+  assert.equal(repo.get(future.id)?.askState, 'expired')
   assert.equal(
     repo.pending(a.id).filter(message => message.type === 'ask_timeout').length,
     2

@@ -14,6 +14,7 @@ import {
 } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { BadRequestError, NotFoundError } from '../errors/http.ts'
+import { isUuid } from '../../shared/utils/is-uuid.ts'
 import { isSystemError } from '../utils/system-error.ts'
 import { sha256Hex } from '../utils/hash.ts'
 import { NoteConflictError, NoteExistsError } from '../errors/notes.ts'
@@ -364,10 +365,7 @@ export class NotesRepository {
   }
 
   async archiveFolder(path: string, operationId: string, fingerprint: string) {
-    if (
-      !/^[a-f0-9-]{36}$/.test(operationId) ||
-      path.split('/')[0] === 'assets'
-    ) {
+    if (!isUuid(operationId) || path.split('/')[0] === 'assets') {
       throw new BadRequestError('Invalid folder archive.')
     }
     const source = await this.path(path, false)
@@ -387,6 +385,20 @@ export class NotesRepository {
       return
     }
     if (!matches(original)) throw new NoteConflictError()
+    await rename(source, target)
+  }
+
+  async restoreFolder(path: string, operationId: string, fingerprint: string) {
+    if (!isUuid(operationId)) {
+      throw new BadRequestError('Invalid folder archive.')
+    }
+    const target = await this.path(path, false)
+    const source = join(dirname(target), '.githuman-deleted-' + operationId)
+    const stat = await lstat(source)
+    if (!stat.isDirectory() || stat.dev + ':' + stat.ino !== fingerprint) {
+      throw new NoteConflictError()
+    }
+    if (await this.exists(path)) throw new NoteExistsError()
     await rename(source, target)
   }
 

@@ -127,6 +127,18 @@ export class NotesService {
     this.bus.publish({ type: 'notes:changed' })
     return note
   }
+  async deleteItems(
+    body: import('../../shared/notes/types.ts').NotesDeleteItemsBody
+  ) {
+    const result = await this.identity.deleteItems(body)
+    if (result.status === 'deleted') this.bus.publish({ type: 'notes:changed' })
+    return result
+  }
+  async moveItems(body: import('../../shared/notes/types.ts').NotesMoveBody) {
+    const result = await this.identity.moveItems(body)
+    if (result.status === 'applied') this.bus.publish({ type: 'notes:changed' })
+    return result
+  }
   async deleteFolder(
     path: string,
     storageId: string,

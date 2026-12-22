@@ -6,6 +6,7 @@ import { createPinia } from 'pinia'
 import { routeLocationKey, routerKey } from 'vue-router'
 import en from '@/i18n/en-US/index'
 import { useNotesStore } from '@/stores/notes-store'
+import { useNotesSelectionStore } from '@/stores/notes-selection-store'
 import { useDeleteNote } from '@/composables/notes/use-delete-note'
 import { useNotesEntryWorkflow } from '@/composables/notes/use-notes-entry-workflow'
 
@@ -44,9 +45,15 @@ function deleted(removedSelection: boolean): FolderResult {
  * Mounts both composables with stub dialogs and a stub router.
  * Each dialog answer comes from `answers`; a missing answer keeps the dialog open.
  */
-function mount(t: TestContext, answers: boolean[]) {
+function mount(
+  t: TestContext,
+  answers: boolean[],
+  initialize?: (selection: ReturnType<typeof useNotesSelectionStore>) => void
+) {
   const pinia = createPinia()
   const store = useNotesStore(pinia)
+  const selection = useNotesSelectionStore(pinia)
+  initialize?.(selection)
   store.index = { ...store.index, storageId: 's1', entries: [] }
   const messages: string[] = []
   const notices: string[] = []
@@ -90,13 +97,18 @@ function mount(t: TestContext, answers: boolean[]) {
     }
   } as never
   app.provide(routerKey, { replace: async () => {} } as never)
-  app.provide(routeLocationKey, { name: 'notes', params: {} } as never)
+  app.provide(routeLocationKey, {
+    name: 'notes',
+    params: {},
+    query: {}
+  } as never)
   app.use(pinia)
   app.use(createI18n({ legacy: false, locale: 'en', messages: { en } }))
   app.mount({})
   t.after(() => app.unmount())
   return {
     store,
+    selection,
     remove,
     workflow,
     messages,
@@ -192,4 +204,16 @@ test('a rename of the open folder or its parent follows the new path', t => {
   env.workflow.renamed('a/b', 'a/c')
   env.workflow.renamed('other', 'x')
   assert.deepEqual(env.folders, ['z/b', 'a/c'])
+})
+
+test('entering the notes page clears the selection from a previous visit', t => {
+  const env = mount(t, [], selection => {
+    selection.selection = {
+      folder: 'previous',
+      items: [{ path: 'previous/folder', folder: true }],
+      anchor: { path: 'previous/folder', folder: true }
+    }
+  })
+  assert.deepEqual(env.selection.selection.items, [])
+  assert.equal(env.selection.selection.anchor, null)
 })

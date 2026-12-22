@@ -612,12 +612,12 @@ test('a busy database keeps the operation applying and the next pass commits it'
   const draft = create('draft')
   const { operation } = begin(draft, 'accepted')
   const original = storage.lifecycle.commitConfirmed.bind(storage.lifecycle)
-  let calls = 0
+  let busy = true
   t.mock.method(
     storage.lifecycle,
     'commitConfirmed',
     (...args: Parameters<typeof original>) => {
-      if (calls++ === 0) {
+      if (busy) {
         throw artifactBusyError('Artifact database is busy.')
       }
       return original(...args)
@@ -627,6 +627,11 @@ test('a busy database keeps the operation applying and the next pass commits it'
   await settle()
   assert.equal(transitions.operation(operation.id).stage, 'applying')
   assert.equal(storage.get(draft.id).status, 'draft')
+  // Background reconciliation must keep retrying while the lock is held.
+  transitions.reconcile()
+  transitions.reconcile()
+  assert.equal(transitions.operation(operation.id).stage, 'applying')
+  busy = false
   transitions.reconcile()
   assert.equal(transitions.operation(operation.id).stage, 'succeeded')
   assert.equal(storage.get(draft.id).status, 'accepted')

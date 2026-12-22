@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { NotesBatchItem } from '../../../shared/notes/types.ts'
+import { useNotesSelectionStore } from '@/stores/notes-selection-store'
 import {
   noteBasename,
   noteParentPath
@@ -9,12 +11,18 @@ import { validNoteEntryName } from '@/utils/notes/entry-name'
 import { computed, shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useNotesStore } from '@/stores/notes-store'
-const props = defineProps<{ path: string; folder: boolean; move?: boolean }>()
+const props = defineProps<{
+  path: string
+  folder: boolean
+  move?: boolean
+  items?: NotesBatchItem[]
+}>()
 const emit = defineEmits<{
   close: []
   renamed: [path: string, target: string]
 }>()
 const store = useNotesStore()
+const selection = useNotesSelectionStore()
 const confirmRootMove = useConfirmRootMove()
 const { t } = useI18n()
 const basename = noteBasename(props.path)
@@ -26,14 +34,31 @@ const parent = shallowRef(noteParentPath(props.path))
 const busy = shallowRef(false)
 const error = shallowRef('')
 const options = computed(() =>
-  props.move
+  props.items?.length
     ? noteFolderOptions(
         store.index.entries,
         props.path,
         props.folder,
         t('notes.root')
-      )
-    : []
+      ).map(option => ({
+        ...option,
+        disable:
+          option.disable ||
+          props.items!.some(
+            item =>
+              item.folder &&
+              (option.value === item.path ||
+                option.value.startsWith(item.path + '/'))
+          )
+      }))
+    : props.move
+      ? noteFolderOptions(
+          store.index.entries,
+          props.path,
+          props.folder,
+          t('notes.root')
+        )
+      : []
 )
 const actionLabel = computed(() =>
   t(props.move ? 'notes.move' : 'notes.rename')
@@ -69,13 +94,29 @@ async function submit() {
     if (
       props.move &&
       !parent.value &&
-      !(await confirmRootMove(props.path, props.folder))
+      !(await confirmRootMove(props.path, props.folder, props.items?.length))
     ) {
       return
     }
     await store.refresh()
     if (!valid.value) return
     const target = [parent.value, filename].filter(Boolean).join('/')
+    if (props.items?.length) {
+      if (await store.moveItems(props.items, parent.value)) {
+        for (const item of props.items) {
+          emit(
+            'renamed',
+            item.path,
+            [parent.value, noteBasename(item.path)].filter(Boolean).join('/')
+          )
+        }
+        selection.clear()
+        emit('close')
+      } else {
+        error.value = store.error
+      }
+      return
+    }
     if (
       await store.rename(
         props.path,

@@ -71,16 +71,17 @@ export function noteActionTarget(
 
 export function noteShortcutAllowed(
   event: KeyboardEvent,
-  panel: HTMLElement | null
+  panel: HTMLElement | null,
+  allowCommand = false
 ): boolean {
   const target = event.target
   return (
     !event.defaultPrevented &&
     !event.repeat &&
     !event.isComposing &&
-    !event.ctrlKey &&
+    (allowCommand || !event.ctrlKey) &&
     !event.altKey &&
-    !event.metaKey &&
+    (allowCommand || !event.metaKey) &&
     !event.shiftKey &&
     target instanceof Node &&
     Boolean(panel?.contains(target)) &&

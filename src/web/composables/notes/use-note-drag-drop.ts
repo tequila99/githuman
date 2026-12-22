@@ -1,3 +1,5 @@
+import { useNotesSelectionStore } from '@/stores/notes-selection-store'
+import { selectionBatchItems } from '@/utils/notes/selection'
 import { noteBasename } from '../../../shared/notes/note-path.ts'
 import { useEventListener } from 'quasar'
 import { shallowRef } from 'vue'
@@ -9,6 +11,7 @@ import {
   NOTE_DRAG_TYPE,
   parseNoteDrag,
   noteDropTarget,
+  noteGroupDropTargets,
   type NoteDragPayload
 } from '@/utils/notes/drag-drop'
 
@@ -24,6 +27,7 @@ export function useNoteDragDrop(
   onMoved: (path: string, target: string) => void
 ) {
   const notes = useNotesStore()
+  const selection = useNotesSelectionStore()
   const confirmRootMove = useConfirmRootMove()
   const { t } = useI18n()
   const notifyError = useNotifyError()
@@ -50,9 +54,18 @@ export function useNoteDragDrop(
       event.preventDefault()
       return
     }
-    const payload: NoteDragPayload = entry.folder
-      ? { kind: 'folder', path: entry.path, storageId: notes.index.storageId }
-      : { kind: 'note', id: entry.id!, storageId: notes.index.storageId }
+    selection.context(path, notes.index.entries)
+    const items = selectionBatchItems(selection.selection, notes.index.entries)
+    const payload: NoteDragPayload =
+      items.length > 1
+        ? { kind: 'group', items, storageId: notes.index.storageId }
+        : entry.folder
+          ? {
+              kind: 'folder',
+              path: entry.path,
+              storageId: notes.index.storageId
+            }
+          : { kind: 'note', id: entry.id!, storageId: notes.index.storageId }
     event.stopPropagation()
     event.dataTransfer.effectAllowed = 'copyMove'
     event.dataTransfer.setData(NOTE_DRAG_TYPE, JSON.stringify(payload))
@@ -65,7 +78,7 @@ export function useNoteDragDrop(
     // A drag from another tab has no local payload, and drop checks it.
     if (
       active.value &&
-      !noteDropTarget(
+      !(active.value.kind === 'group' ? noteGroupDropTargets : noteDropTarget)(
         active.value,
         notes.index.storageId,
         notes.index.entries,
@@ -101,6 +114,35 @@ export function useNoteDragDrop(
     if (busy.value) return
     const payload = parseNoteDrag(event.dataTransfer.getData(NOTE_DRAG_TYPE))
     if (!payload) return
+    if (payload.kind === 'group') {
+      const moves = noteGroupDropTargets(
+        payload,
+        notes.index.storageId,
+        notes.index.entries,
+        folder
+      )
+      if (!moves) return
+      busy.value = true
+      try {
+        if (
+          !folder &&
+          !(await confirmRootMove('', false, payload.items.length))
+        ) {
+          return
+        }
+        if (await notes.moveItems(payload.items, folder)) {
+          selection.clear()
+          for (const move of moves) onMoved(move.path, move.target)
+        } else {
+          notifyError(t('notes.moveFailed'), notes.error)
+        }
+      } catch (error) {
+        notifyError(t('notes.moveFailed'), error)
+      } finally {
+        busy.value = false
+      }
+      return
+    }
     const move = noteDropTarget(
       payload,
       notes.index.storageId,
