@@ -10,6 +10,9 @@ export const MAX_NOTE_BODY_BYTES =
 // Bound image uploads in both the browser and the multipart parser.
 export const MAX_NOTE_ASSET_BYTES = 10_000_000
 
+// Bound the entries of one group move or delete, so one request keeps a short file phase.
+export const NOTES_BATCH_LIMIT = 200
+
 // PDF imports require confirmation above the smaller threshold.
 export const NOTE_PDF_WARNING_BYTES = 50_000_000
 export const MAX_NOTE_PDF_BYTES = 100_000_000

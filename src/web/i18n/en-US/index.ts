@@ -448,6 +448,11 @@ export default {
     }
   },
   notes: {
+    deleteItemsConfirm:
+      'Delete the selected items ({count})? Files will be kept in the archive.',
+    deleteItemsContentsConfirm:
+      'The selected folders contain {count} notes. Delete them with their contents?',
+    moveItemsToRoot: 'Move the selected items ({count}) to the notes root?',
     confirmMove: 'Confirm move',
     moveNoteToRoot:
       'Do you really want to move the note “{path}” to the notes root folder?',

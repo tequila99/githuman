@@ -431,6 +431,13 @@ test('restart recovers provisioning and deleting rows and cleans staging', async
   await mkdir(join(root, '.staging-22222222-2222-4222-8222-222222222222'), {
     recursive: true
   })
+  const ignored = [
+    '.staging-' + '-'.repeat(36),
+    '.deleting-' + 'f'.repeat(36),
+    '.staging-22222222-2222-0222-8222-222222222222',
+    '.deleting-22222222-2222-4222-7222-222222222222'
+  ]
+  for (const name of ignored) await mkdir(join(root, name))
   await writeFile(join(root, keep.dirSlug, '.githuman-wiki.json'), 'corrupt')
 
   const second = buildApp({ projectPath: project, db })
@@ -440,7 +447,8 @@ test('restart recovers provisioning and deleting rows and cleans staging', async
   const names = await readdir(root)
   assert.ok(!names.includes(doomed.dirSlug))
   assert.ok(names.includes('half'))
-  assert.ok(!names.some(name => name.startsWith('.staging-')))
+  assert.ok(!names.includes('.staging-22222222-2222-4222-8222-222222222222'))
+  for (const name of ignored) assert.ok(names.includes(name), name)
   const metadata = JSON.parse(
     await readFile(join(root, keep.dirSlug, '.githuman-wiki.json'), 'utf8')
   )

@@ -328,6 +328,12 @@ export default {
   },
   notes: {
     ...enUS.notes,
+    deleteItemsConfirm:
+      'Выбранных элементов: {count}. Удалить их? Файлы сохранятся в архиве.',
+    deleteItemsContentsConfirm:
+      'В выбранных папках заметок: {count}. Удалить вместе с содержимым?',
+    moveItemsToRoot:
+      'Переместить выбранные элементы ({count}) в корень заметок?',
     confirmMove: 'Подтверждение переноса',
     moveNoteToRoot:
       'Вы действительно хотите перенести заметку «{path}» в корневую папку заметок?',

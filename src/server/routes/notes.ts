@@ -1,6 +1,10 @@
 import { NotesExternalAssetsService } from '../services/notes-external-assets.service.ts'
 import {
   DeleteNoteFolderBody,
+  NotesDeleteItemsBody,
+  NotesDeleteItemsResultSchema,
+  NotesMoveBody,
+  NotesMoveResultSchema,
   DeleteNoteFolderResultSchema,
   NotesWriterLockSchema,
   RecoverNotesWriterLockBody,
@@ -61,6 +65,30 @@ export async function notesRoutes(
   })
   const typed = app.withTypeProvider<TypeBoxTypeProvider>()
   app.addHook('onRequest', requireNotesOrigin)
+  typed.post(
+    '/api/notes/items/delete',
+    {
+      schema: {
+        tags: ['notes'],
+        summary: 'Delete a group of notes and folders',
+        body: NotesDeleteItemsBody,
+        response: { 200: NotesDeleteItemsResultSchema, ...ERROR_RESPONSES }
+      }
+    },
+    async request => service.deleteItems(request.body)
+  )
+  typed.post(
+    '/api/notes/items/move',
+    {
+      schema: {
+        tags: ['notes'],
+        summary: 'Move a group of notes and folders',
+        body: NotesMoveBody,
+        response: { 200: NotesMoveResultSchema, ...ERROR_RESPONSES }
+      }
+    },
+    async request => service.moveItems(request.body)
+  )
   typed.get(
     '/api/notes/writer-lock',
     {

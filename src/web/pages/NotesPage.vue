@@ -55,6 +55,7 @@ function retry() {
         :path="renameTarget.path"
         :folder="renameTarget.folder"
         :move="renameTarget.move"
+        :items="renameTarget.items ?? []"
         @close="closeRename"
         @renamed="renamed"
       />

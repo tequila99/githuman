@@ -60,3 +60,14 @@
   outline-offset: -2px;
   background: rgba(128, 128, 128, 0.12);
 }
+
+.notes-tree-header.is-selected,
+.notes-folder-item.is-selected {
+  background: color-mix(in srgb, var(--q-primary), transparent 82%);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--q-primary), transparent 45%);
+  border-radius: 4px;
+}
+.notes-tree-header {
+  user-select: none;
+}

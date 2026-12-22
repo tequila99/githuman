@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useNotesSelectionStore } from '@/stores/notes-selection-store'
 import {
   mdiBookPlusOutline,
   mdiFolderMoveOutline,
@@ -14,7 +16,11 @@ import { useNoteActions } from '@/composables/notes/use-note-actions'
 import { useI18n } from 'vue-i18n'
 import { useAddNoteToAgent } from '@/composables/notes/use-add-note-to-agent'
 import { useIngestNote } from '@/composables/wiki/use-ingest-note'
-defineProps<{ path: string; folder: boolean }>()
+const props = defineProps<{ path: string; folder: boolean }>()
+const selection = useNotesSelectionStore()
+const group = computed(
+  () => selection.has(props.path) && selection.selection.items.length > 1
+)
 const { t } = useI18n()
 const actions = useNoteActions()
 const addToAgent = useAddNoteToAgent()
@@ -36,9 +42,18 @@ function ingestFolder(folder: string) {
 }
 </script>
 <template>
-  <q-menu context-menu touch-position>
+  <q-menu
+    context-menu
+    touch-position
+    @before-show="selection.context(path, notes.index.entries)"
+  >
     <q-list dense style="min-width: 160px">
-      <q-item clickable v-close-popup @click="actions.rename(path, folder)">
+      <q-item
+        clickable
+        :disable="group"
+        v-close-popup
+        @click="actions.rename(path, folder)"
+      >
         <q-item-section side class="q-pr-sm"
           ><q-icon class="app-icon-neutral" :name="mdiPencilOutline" size="xs"
         /></q-item-section>
@@ -59,6 +74,7 @@ function ingestFolder(folder: string) {
       </q-item>
       <q-item
         v-if="!folder && agent.enabled"
+        :disable="group"
         clickable
         v-close-popup
         @click="addToAgent(path)"
@@ -70,6 +86,7 @@ function ingestFolder(folder: string) {
       </q-item>
       <q-item
         v-if="agent.enabled && (!folder || notes.index.storageId)"
+        :disable="group"
         clickable
         v-close-popup
         @click="folder ? ingestFolder(path) : ingest(path)"

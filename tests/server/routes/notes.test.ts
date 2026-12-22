@@ -828,3 +828,80 @@ test('folder deletion API rechecks confirmations, archives files and rejects uns
   const missing = await post(payload)
   assert.equal(missing.statusCode, 404, missing.body)
 })
+
+test('batch routes preserve full results and accept a move to the root', async t => {
+  const project = await mkdtemp(join(tmpdir(), 'notes-batch-routes-'))
+  t.after(() => rm(project, { recursive: true, force: true }))
+  const app = buildApp({ projectPath: project })
+  t.after(() => app.close())
+  const a = (
+    await app.inject({
+      method: 'POST',
+      url: '/api/notes/document',
+      payload: { path: 'source/a.md', text: '# A' }
+    })
+  ).json<Note>()
+  const b = (
+    await app.inject({
+      method: 'POST',
+      url: '/api/notes/document',
+      payload: { path: 'source/b.md', text: '# B' }
+    })
+  ).json<Note>()
+  const index = (await app.inject('/api/notes')).json<NotesIndex>()
+  const moved = await app.inject({
+    method: 'POST',
+    url: '/api/notes/items/move',
+    payload: {
+      storageId: index.storageId,
+      target: '',
+      items: [a, b].map(note => ({
+        path: note.path,
+        id: note.id,
+        folder: false
+      }))
+    }
+  })
+  assert.equal(moved.statusCode, 200, moved.body)
+  assert.equal(moved.json().status, 'applied')
+  assert.equal(moved.json().complete, true)
+  assert.ok(moved.json().operationId)
+  const deleted = await app.inject({
+    method: 'POST',
+    url: '/api/notes/items/delete',
+    payload: {
+      storageId: index.storageId,
+      items: [
+        { path: 'a.md', id: a.id, folder: false },
+        { path: 'b.md', id: b.id, folder: false }
+      ]
+    }
+  })
+  assert.equal(deleted.statusCode, 200, deleted.body)
+  assert.equal(deleted.json().status, 'deleted')
+})
+
+test('batch schemas reject UUIDs with invalid versions and variants', async t => {
+  const project = await mkdtemp(join(tmpdir(), 'notes-batch-uuid-'))
+  t.after(() => rm(project, { recursive: true, force: true }))
+  const app = buildApp({ projectPath: project })
+  t.after(() => app.close())
+  for (const operation of ['move', 'delete']) {
+    for (const id of [
+      '11111111-1111-0111-8111-111111111111',
+      '11111111-1111-4111-7111-111111111111',
+      '11111111-1111-4111-8111-111111111111\n'
+    ]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/notes/items/${operation}`,
+        payload: {
+          storageId: '11111111-1111-4111-8111-111111111111',
+          ...(operation === 'move' ? { target: '' } : {}),
+          items: [{ path: 'a.md', folder: false, id }]
+        }
+      })
+      assert.equal(response.statusCode, 400, response.body)
+    }
+  }
+})

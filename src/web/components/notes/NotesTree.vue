@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useNotesSelectionStore } from '@/stores/notes-selection-store'
+import { isNoteSelectionClick } from '@/utils/notes/selection'
 import { mdiFileOutline, mdiFolderOpenOutline, mdiFolderOutline } from '@mdi/js'
 import { watch, nextTick, useTemplateRef, computed } from 'vue'
 import type { QTree } from 'quasar'
@@ -18,6 +20,7 @@ const emit = defineEmits<{
   create: [folder: boolean]
   moved: [path: string, target: string]
 }>()
+const selection = useNotesSelectionStore()
 const { t } = useI18n()
 const drag = useNoteDragDrop((path, target) => emit('moved', path, target))
 const { isDark } = useAppTheme()
@@ -30,6 +33,38 @@ const {
   entryByPath,
   reveal
 } = useNotesTree(() => props.entries)
+const filteredPaths = computed(() => {
+  const paths = new Set<string>()
+  function visit(items: typeof nodes.value) {
+    for (const node of items) {
+      paths.add(node.id)
+      visit(node.children)
+    }
+  }
+  visit(nodes.value)
+  return paths
+})
+watch([query, filter], () => selection.clear())
+watch(
+  filteredPaths,
+  paths => {
+    selection.visibleEntries = props.entries.filter(entry =>
+      paths.has(entry.path)
+    )
+  },
+  { immediate: true }
+)
+function click(event: MouseEvent, path: string) {
+  selection.click(path, props.entries, event, true)
+  if (isNoteSelectionClick(event)) {
+    event.preventDefault()
+    event.stopPropagation()
+    const header = (event.currentTarget as HTMLElement).closest<HTMLElement>(
+      '.q-tree__node-header'
+    )
+    header?.focus({ preventScroll: true })
+  }
+}
 const tree = useTemplateRef<QTree>('tree')
 const selectedHidden = computed(
   () =>
@@ -102,8 +137,12 @@ function select(path: string | null) {
         <div
           class="notes-tree-header row items-center no-wrap q-gutter-x-xs note-drop-zone"
           :class="{
-            'note-drop-active': node.folder && drag.hovered.value === node.id
+            'note-drop-active': node.folder && drag.hovered.value === node.id,
+            'is-selected': selection.has(node.id)
           }"
+          :aria-selected="selection.has(node.id)"
+          @click.capture="click($event, node.id)"
+          @contextmenu="selection.context(node.id, entries)"
           :data-note-path="node.id"
           :data-note-folder="String(node.folder)"
           draggable="true"

@@ -1,6 +1,6 @@
 {
   "name": "@tequila99/githuman",
-  "version": "0.32.0",
+  "version": "0.33.0",
   "description": "Review AI agent code changes before commit — Vue edition",
   "homepage": "https://github.com/tequila99/githuman#readme",
   "bugs": {
@@ -31,7 +31,7 @@
     "build:web": "quasar build",
     "start": "node dist/cli/index.js serve",
     "test": "pnpm run test:server && pnpm run test:cli && pnpm run test:shared && pnpm run test:web && pnpm run test:lint-rules && pnpm run test:a2ui-quasar",
-    "test:server": "node --test 'tests/server/**/*.test.ts'",
+    "test:server": "node --test --test-concurrency=4 'tests/server/**/*.test.ts'",
     "test:cli": "node --test 'tests/cli/**/*.test.ts'",
     "test:web": "node --import ./tests/web/register-web-alias-loader.mjs --test 'tests/web/**/*.test.ts'",
     "test:lint-rules": "node --test 'tests/lint-rules/**/*.test.ts'",
