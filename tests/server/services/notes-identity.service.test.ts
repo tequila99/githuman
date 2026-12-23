@@ -667,3 +667,100 @@ test('rename from a folder chooser rejects a disappeared parent without creating
     !(await service.index()).entries.some(entry => entry.path === 'gone')
   )
 })
+
+test('group move preserves mixed entries and rewrites references between them', async t => {
+  const { service } = await setup(t)
+  const a = await service.save('a.md', '[B](folder/b.md)')
+  await service.save('folder/b.md', '[A](../a.md)')
+  await service.folder('target')
+  const index = await service.index()
+  const result = await service.moveItems({
+    storageId: index.storageId!,
+    items: [
+      { path: 'a.md', folder: false, id: a.id! },
+      { path: 'folder', folder: true }
+    ],
+    target: 'target'
+  })
+  assert.equal(result.status, 'applied')
+  assert.equal((await service.read('target/a.md')).id, a.id)
+  assert.match(
+    (await service.read('target/a.md')).text,
+    /\[B\]\(folder\/b.md\)/
+  )
+  assert.match(
+    (await service.read('target/folder/b.md')).text,
+    /\[A\]\(\.\.\/a.md\)/
+  )
+})
+
+test('group move validates every destination before moving any source', async t => {
+  const { service } = await setup(t)
+  const a = await service.save('a.md', '# A')
+  const b = await service.save('b.md', '# B')
+  await service.save('target/b.md', '# Occupied')
+  const index = await service.index()
+  const result = await service.moveItems({
+    storageId: index.storageId!,
+    items: [
+      { path: 'a.md', folder: false, id: a.id! },
+      { path: 'b.md', folder: false, id: b.id! }
+    ],
+    target: 'target'
+  })
+  assert.equal(result.status, 'conflict')
+  assert.deepEqual(result.conflicts, [{ path: 'b.md', reason: 'exists' }])
+  assert.equal((await service.read('a.md')).id, a.id)
+  assert.equal((await service.read('b.md')).id, b.id)
+})
+
+test('group deletion confirms folder contents and journals notes with folders', async t => {
+  const { service, root } = await setup(t)
+  const a = await service.save('a.md', '# A')
+  const b = await service.save('folder/b.md', '# B')
+  const index = await service.index()
+  const body = {
+    storageId: index.storageId!,
+    items: [
+      { path: 'a.md', folder: false, id: a.id! },
+      { path: 'folder', folder: true }
+    ]
+  }
+  const preview = await service.deleteItems(body)
+  assert.equal(preview.status, 'confirmation-required')
+  assert.equal(preview.count, 1)
+  assert.equal((await service.read('a.md')).id, a.id)
+  const result = await service.deleteItems({
+    ...body,
+    confirmedRevision: preview.revision!
+  })
+  assert.equal(result.status, 'deleted')
+  assert.equal((await service.index()).entries.length, 0)
+  assert.ok(service.identity.catalog.get(a.id!)!.deletedAt)
+  assert.ok(service.identity.catalog.get(b.id!)!.deletedAt)
+  assert.ok((await readdir(root)).some(path => path.includes('_deleted_')))
+  assert.equal(service.identity.catalog.operations().length, 0)
+})
+
+test('a stale group deletion confirmation does not delete any entry', async t => {
+  const { service } = await setup(t)
+  const a = await service.save('a.md', '# A')
+  const b = await service.save('folder/b.md', '# B')
+  const index = await service.index()
+  const body = {
+    storageId: index.storageId!,
+    items: [
+      { path: 'a.md', folder: false, id: a.id! },
+      { path: 'folder', folder: true }
+    ]
+  }
+  const preview = await service.deleteItems(body)
+  await service.save('folder/b.md', '# Changed', b.version)
+  const result = await service.deleteItems({
+    ...body,
+    confirmedRevision: preview.revision!
+  })
+  assert.equal(result.status, 'confirmation-required')
+  assert.notEqual(result.revision, preview.revision)
+  assert.equal((await service.read('a.md')).id, a.id)
+})

@@ -18,6 +18,7 @@ import type { PiProfile } from './compatibility.ts'
 import type { ControlFrame } from './control.ts'
 import { BRIDGE_TIMEOUT_MS, MAX_PENDING_CALLS } from './control.ts'
 import { isRecord } from '../../../shared/utils/guards.ts'
+import { mapPiCommands } from './commands.ts'
 
 // Stop a silent runtime without limiting the duration of active turns.
 const TURN_IDLE_TIMEOUT_MS = 300000
@@ -115,6 +116,25 @@ export class PiSession {
     } catch (error) {
       this.close()
       throw error
+    }
+  }
+
+  /**
+   * Tells the client which slash commands pi has. Best effort: a pi without
+   * `get_commands` or a closed bridge leaves the list as it is. The validator
+   * refuses slash commands, so it gets no list.
+   */
+  async announceCommands(): Promise<void> {
+    if (this.profile === 'validator' || !this.#ready || this.#closed) return
+    try {
+      const data = await this.process.request('get_commands')
+      if (this.#closed) return
+      await this.callbacks.update(this.id, {
+        sessionUpdate: 'available_commands_update',
+        availableCommands: mapPiCommands(data)
+      })
+    } catch {
+      // Autocomplete is optional; typed commands still reach pi.
     }
   }
 

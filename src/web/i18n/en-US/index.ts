@@ -448,6 +448,11 @@ export default {
     }
   },
   notes: {
+    deleteItemsConfirm:
+      'Delete the selected items ({count})? Files will be kept in the archive.',
+    deleteItemsContentsConfirm:
+      'The selected folders contain {count} notes. Delete them with their contents?',
+    moveItemsToRoot: 'Move the selected items ({count}) to the notes root?',
     confirmMove: 'Confirm move',
     moveNoteToRoot:
       'Do you really want to move the note “{path}” to the notes root folder?',
@@ -1334,6 +1339,9 @@ export default {
         other: 'Voice input failed.'
       }
     },
+    commands: {
+      list: 'Slash commands'
+    },
     mention: {
       list: 'Files and folders',
       noFiles: 'No matching files or folders',
@@ -1441,6 +1449,21 @@ export default {
         title: 'Save the answer to wikis',
         wikis: 'Wikis',
         save: 'Save'
+      },
+      lifecycle: {
+        verdict: 'Validator',
+        documents: 'Documents that change: {count}',
+        more: 'and {count} more. Open the full scope to review them.',
+        blocked: 'The package cannot be confirmed now. Open the full scope.',
+        confirm: 'I reviewed this exact scope and confirm it',
+        approve: 'Allow the agent to apply it',
+        open: 'Open full scope',
+        pick: 'Confirm the scope first.',
+        partial:
+          'The card cannot show the full scope of this package. Open the full scope to decide.',
+        expired: 'The request expired or the chat was closed.',
+        granted: 'The permission went to the agent.',
+        rejected: 'The request was rejected.'
       },
       waitingToast: 'Chat "{name}" waits for your answer'
     },

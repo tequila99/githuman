@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { useId, useTemplateRef } from 'vue'
+import { computed, useId, useTemplateRef } from 'vue'
+import type { AgentCommand } from '@/api/types'
 import { useMentionEditor } from '@/composables/use-mention-editor'
+import AgentCommandPopup from './AgentCommandPopup.vue'
 import AgentMentionPopup from './AgentMentionPopup.vue'
 
 const props = defineProps<{
@@ -9,6 +11,8 @@ const props = defineProps<{
   label: string
   /** Shift+Tab is handed to the parent (to cycle the mode) instead of moving focus. */
   cycleMode?: boolean
+  /** Slash commands that the agent announced; empty means no `/` list. */
+  commands?: readonly AgentCommand[]
 }>()
 const emit = defineEmits<{
   (e: 'submit'): void
@@ -19,9 +23,11 @@ const emit = defineEmits<{
 
 const root = useTemplateRef<HTMLDivElement>('root')
 const listId = useId()
+const commandListId = `${listId}-commands`
 const {
   empty,
   popup,
+  slashPopup,
   serialize,
   clear,
   focus,
@@ -30,6 +36,7 @@ const {
   insertText,
   closePopup,
   pick,
+  pickCommand,
   onInput,
   onKeydown,
   onKeyup,
@@ -39,11 +46,20 @@ const {
 } = useMentionEditor(root, {
   disabled: () => props.disabled,
   cycleMode: () => props.cycleMode,
+  commands: () => props.commands ?? [],
   onSubmit: () => emit('submit'),
   onCycleMode: () => emit('cycle-mode'),
   onEmptyChange: isEmpty => emit('empty-change', isEmpty),
   onFiles: files => emit('files', files)
 })
+// aria describes the open list; the two lists never open together.
+const activeList = computed(() =>
+  slashPopup.value
+    ? { id: commandListId, active: slashPopup.value.active }
+    : popup.value
+      ? { id: listId, active: popup.value.active }
+      : null
+)
 defineExpose({
   serialize,
   clear,
@@ -66,9 +82,11 @@ defineExpose({
       aria-autocomplete="list"
       :aria-label="label"
       :aria-disabled="disabled ? 'true' : undefined"
-      :aria-expanded="popup ? 'true' : 'false'"
-      :aria-controls="popup ? listId : undefined"
-      :aria-activedescendant="popup ? `${listId}-${popup.active}` : undefined"
+      :aria-expanded="activeList ? 'true' : 'false'"
+      :aria-controls="activeList?.id"
+      :aria-activedescendant="
+        activeList ? `${activeList.id}-${activeList.active}` : undefined
+      "
       :data-placeholder="placeholder"
       spellcheck="true"
       @input="onInput"
@@ -78,6 +96,15 @@ defineExpose({
       @mousedown="onMousedown"
       @click="onClick"
       @blur="closePopup"
+    />
+    <AgentCommandPopup
+      v-if="slashPopup"
+      :items="slashPopup.items"
+      :active="slashPopup.active"
+      :left="slashPopup.left"
+      :bottom="slashPopup.bottom"
+      :id-prefix="commandListId"
+      @pick="pickCommand"
     />
     <AgentMentionPopup
       v-if="popup"

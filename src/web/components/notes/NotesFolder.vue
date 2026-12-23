@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useNotesSelectionStore } from '@/stores/notes-selection-store'
+import { isNoteSelectionClick } from '@/utils/notes/selection'
 import AddButton from '@/components/buttons/AddButton.vue'
 import {
   mdiArrowUp,
@@ -25,10 +27,21 @@ const emit = defineEmits<{
   create: [folder: boolean]
   moved: [path: string, target: string]
 }>()
+const selection = useNotesSelectionStore()
 const { t } = useI18n()
 const drag = useNoteDragDrop((path, target) => emit('moved', path, target))
 const parent = computed(() => noteParentPath(props.folder))
 const children = computed(() => noteFolderChildren(props.entries, props.folder))
+function click(event: Event, path: string, folder: boolean) {
+  if (!(event instanceof MouseEvent)) return
+  selection.click(path, props.entries, event)
+  if (isNoteSelectionClick(event)) return
+  if (folder) {
+    emit('folder', path)
+  } else {
+    emit('select', path)
+  }
+}
 </script>
 
 <template>
@@ -65,8 +78,11 @@ const children = computed(() => noteFolderChildren(props.entries, props.folder))
         no-caps
         class="folder-item notes-folder-item note-drop-zone"
         :class="{
-          'note-drop-active': child.folder && drag.hovered.value === child.path
+          'note-drop-active': child.folder && drag.hovered.value === child.path,
+          'is-selected': selection.has(child.path)
         }"
+        :aria-selected="selection.has(child.path)"
+        @contextmenu="selection.context(child.path, entries)"
         :data-note-path="child.path"
         :data-note-folder="String(child.folder)"
         draggable="true"
@@ -75,9 +91,7 @@ const children = computed(() => noteFolderChildren(props.entries, props.folder))
         @dragover="child.folder && drag.over($event, child.path)"
         @dragleave="child.folder && drag.leave($event)"
         @drop="child.folder && drag.drop($event, child.path)"
-        @click="
-          child.folder ? emit('folder', child.path) : emit('select', child.path)
-        "
+        @click="click($event, child.path, child.folder)"
       >
         <NoteContextMenu :path="child.path" :folder="child.folder" />
         <span class="column items-center full-width">

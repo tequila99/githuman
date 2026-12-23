@@ -1,3 +1,11 @@
+import { notesBatchProblem } from '../../shared/notes/batch.ts'
+import type {
+  NotesDeleteItemsBody,
+  NotesDeleteItemsResult,
+  NotesMoveBody,
+  NotesMoveResult,
+  NotesBatchConflict
+} from '../../shared/notes/types.ts'
 import PQueue from 'p-queue'
 import {
   noteBasename,
@@ -835,6 +843,279 @@ export class NotesIdentityService {
         throw error
       }
       return { operationId: operation.id, complete }
+    })
+  }
+  moveItems(body: NotesMoveBody): Promise<NotesMoveResult> {
+    return this.run(async () => {
+      this.assertStorage(body.storageId)
+      const problem = notesBatchProblem(body.items)
+      if (problem) throw new BadRequestError(problem)
+      const entries = await this.synchronize()
+      const conflicts: NotesBatchConflict[] = []
+      if (body.revision && body.revision !== this.revision(entries)) {
+        return {
+          status: 'conflict',
+          conflicts: body.items.map(item => ({
+            path: item.path,
+            reason: 'changed'
+          }))
+        }
+      }
+      if (
+        body.target &&
+        !entries.some(entry => entry.folder && entry.path === body.target)
+      ) {
+        return {
+          status: 'conflict',
+          conflicts: body.items.map(item => ({
+            path: item.path,
+            reason: 'missing'
+          }))
+        }
+      }
+      const batch: NonNullable<NoteOperation['entries']> = []
+      for (const item of body.items) {
+        const source = entries.find(
+          entry => entry.path === item.path && entry.folder === item.folder
+        )
+        const target = noteChildPath(body.target, noteBasename(item.path))
+        if (!source) {
+          conflicts.push({ path: item.path, reason: 'missing' })
+        } else if (
+          !item.folder &&
+          !this.catalog
+            .all()
+            .some(
+              note =>
+                note.id === item.id &&
+                note.path === item.path &&
+                note.presence === 'present' &&
+                !note.deletedAt &&
+                !note.redirectId
+            )
+        ) {
+          conflicts.push({ path: item.path, reason: 'changed' })
+        } else if (
+          item.path === body.target ||
+          (item.folder && body.target.startsWith(item.path + '/'))
+        ) {
+          conflicts.push({ path: item.path, reason: 'invalid' })
+        } else if (
+          target !== item.path &&
+          ((await this.files.exists(target)) ||
+            this.catalog
+              .all()
+              .some(note => note.path === target && note.deletedAt))
+        ) {
+          conflicts.push({ path: item.path, reason: 'exists' })
+        } else if (target !== item.path) {
+          portablePath(target)
+          await this.files.path(target, !item.folder)
+          batch.push({
+            source: item.path,
+            target,
+            folder: item.folder,
+            fingerprint: '',
+            moved: false
+          })
+        }
+      }
+      const touched = (path: string) =>
+        [...body.items.map(item => item.path), body.target].some(
+          root => path === root || path.startsWith(root + '/')
+        ) ||
+        body.items.some(item => item.path.startsWith(path + '/')) ||
+        body.target.startsWith(path + '/')
+      if (
+        this.catalog
+          .operations()
+          .some(
+            operation =>
+              operation.moves.some(
+                move => touched(move.from) || touched(move.to)
+              ) ||
+              operation.writes.some(write => !write.done && touched(write.path))
+          )
+      ) {
+        conflicts.push(
+          ...body.items.map(item => ({
+            path: item.path,
+            reason: 'busy' as const
+          }))
+        )
+      }
+      if (conflicts.length) return { status: 'conflict', conflicts }
+      if (!batch.length) {
+        return { status: 'applied', complete: true }
+      }
+      await this.writer.acquire(true)
+      await this.writer.assertOwner()
+      const moves = this.catalog.all().flatMap(note => {
+        const entry = batch.find(
+          candidate =>
+            note.path === candidate.source ||
+            (candidate.folder && note.path.startsWith(candidate.source + '/'))
+        )
+        return entry && note.presence === 'present' && !note.redirectId
+          ? [
+              {
+                id: note.id,
+                from: note.path,
+                to: entry.target + note.path.slice(entry.source.length)
+              }
+            ]
+          : []
+      })
+      const operation = await this.operations.prepare(
+        moves,
+        '',
+        '',
+        false,
+        false,
+        undefined,
+        undefined,
+        batch
+      )
+      const complete = await this.operations.execute(operation)
+      return { status: 'applied', operationId: operation.id, complete }
+    })
+  }
+  deleteItems(body: NotesDeleteItemsBody): Promise<NotesDeleteItemsResult> {
+    return this.run(async () => {
+      this.assertStorage(body.storageId)
+      const problem = notesBatchProblem(body.items)
+      if (problem) throw new BadRequestError(problem)
+      const entries = await this.synchronize()
+      const conflicts: NotesBatchConflict[] = []
+      const affected = (path: string) =>
+        body.items.some(
+          item =>
+            path === item.path ||
+            (item.folder && path.startsWith(item.path + '/'))
+        )
+      for (const item of body.items) {
+        await this.files.path(item.path, !item.folder)
+        const source = entries.find(
+          entry => entry.path === item.path && entry.folder === item.folder
+        )
+        if (item.path.split('/')[0] === 'assets') {
+          conflicts.push({ path: item.path, reason: 'invalid' })
+        } else if (!source) {
+          conflicts.push({ path: item.path, reason: 'missing' })
+        } else if (
+          !item.folder &&
+          !this.catalog
+            .all()
+            .some(
+              note =>
+                note.id === item.id &&
+                note.path === item.path &&
+                note.presence === 'present' &&
+                !note.deletedAt &&
+                !note.redirectId
+            )
+        ) {
+          conflicts.push({ path: item.path, reason: 'changed' })
+        }
+      }
+      if (
+        this.catalog
+          .operations()
+          .some(
+            operation =>
+              operation.moves.some(
+                move => affected(move.from) || affected(move.to)
+              ) ||
+              operation.writes.some(
+                write => !write.done && affected(write.path)
+              )
+          )
+      ) {
+        conflicts.push(
+          ...body.items.map(item => ({
+            path: item.path,
+            reason: 'busy' as const
+          }))
+        )
+      }
+      if (conflicts.length) return { status: 'conflict', conflicts }
+      const records = this.catalog.all().filter(note => affected(note.path))
+      const fingerprints = await Promise.all(
+        body.items.map(async item => {
+          const stat = await lstat(
+            await this.files.path(item.path, !item.folder)
+          )
+          return stat.dev + ':' + stat.ino
+        })
+      )
+      const revision = sha256Hex(
+        JSON.stringify([
+          body.items,
+          fingerprints,
+          entries.filter(entry => affected(entry.path)),
+          records
+        ])
+      )
+      const count = records.filter(
+        note =>
+          note.presence === 'present' &&
+          !note.deletedAt &&
+          !note.redirectId &&
+          body.items.some(
+            item => item.folder && note.path.startsWith(item.path + '/')
+          )
+      ).length
+      if (
+        body.confirmedRevision !== revision &&
+        (count > 0 || body.confirmedRevision !== undefined)
+      ) {
+        return { status: 'confirmation-required', count, revision }
+      }
+      await this.writer.acquire(true)
+      await this.writer.assertOwner()
+      const batch = body.items.map((item, index) => {
+        const archiveId = randomUUID()
+        return {
+          source: item.path,
+          target: item.folder
+            ? noteChildPath(
+                noteParentPath(item.path),
+                '.githuman-deleted-' + archiveId
+              )
+            : deletedNotePath(item.path, archiveId),
+          folder: item.folder,
+          ...(item.folder ? { archiveId } : {}),
+          fingerprint: fingerprints[index],
+          moved: false
+        }
+      })
+      const operation: NoteOperation = {
+        id: randomUUID(),
+        source: '',
+        target: '',
+        folder: false,
+        moved: false,
+        committed: false,
+        deletion: { deletedAt: new Date().toISOString() },
+        entries: batch,
+        writes: [],
+        moves: records.map(note => {
+          const entry = batch.find(
+            candidate =>
+              note.path === candidate.source ||
+              (candidate.folder && note.path.startsWith(candidate.source + '/'))
+          )!
+          return {
+            id: note.id,
+            from: note.path,
+            to: entry.target + note.path.slice(entry.source.length),
+            version: note.version
+          }
+        })
+      }
+      this.catalog.operation(operation)
+      await this.operations.execute(operation)
+      return { status: 'deleted', count }
     })
   }
   deleteFolder(

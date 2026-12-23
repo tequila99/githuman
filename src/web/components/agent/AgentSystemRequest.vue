@@ -6,7 +6,13 @@ import type { A2uiActionPayload } from '@tequila99/a2ui-quasar'
 import { ApiRequestError } from '@/api/client'
 import type { ChatSystemRequest } from '@/composables/use-chat-system-requests'
 import { errorMessage } from '@/utils/error-message'
-import { SystemRequestStaleError } from '@/utils/system-requests/surface'
+import {
+  SystemRequestExpiredError,
+  SystemRequestNotConfirmedError,
+  SystemRequestPartialScopeError,
+  SystemRequestResolvedError,
+  SystemRequestStaleError
+} from '@/utils/system-requests/surface'
 
 // The server refuses a decision that another tab or a restart already made.
 const RESOLVED_STATUSES: readonly number[] = [409, 410]
@@ -42,10 +48,17 @@ async function action(payload: A2uiActionPayload) {
     )
   } catch (cause) {
     if (
-      cause instanceof ApiRequestError &&
-      RESOLVED_STATUSES.includes(cause.status)
+      cause instanceof SystemRequestResolvedError ||
+      (cause instanceof ApiRequestError &&
+        RESOLVED_STATUSES.includes(cause.status))
     ) {
       resolved.value = true
+    } else if (cause instanceof SystemRequestNotConfirmedError) {
+      error.value = t('agent.systemRequest.lifecycle.pick')
+    } else if (cause instanceof SystemRequestPartialScopeError) {
+      error.value = t('agent.systemRequest.lifecycle.partial')
+    } else if (cause instanceof SystemRequestExpiredError) {
+      error.value = t('agent.systemRequest.lifecycle.expired')
     } else if (cause instanceof SystemRequestStaleError) {
       error.value = t('agent.systemRequest.stale')
     } else {

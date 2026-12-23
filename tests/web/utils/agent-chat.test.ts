@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   applyEnvelope,
+  applySessionState,
   canClearChat,
   createChatState,
   hasReviewContext,
@@ -267,6 +268,38 @@ test('a config event replaces the whole option set', () => {
     state.config.map(o => o.id),
     ['fast']
   )
+})
+
+test('a commands event replaces the list, a clear empties it and a state without the field gives none', () => {
+  const state = feed([
+    { type: 'commands', commands: [{ name: 'a', description: 'A' }] },
+    { type: 'commands', commands: [{ name: 'b', description: 'B' }] }
+  ])
+  assert.deepEqual(
+    state.commands.map(c => c.name),
+    ['b']
+  )
+  applyEnvelope(state, { id: 9, at: 9, event: { type: 'clear' } })
+  assert.deepEqual(state.commands, [])
+  applySessionState(state, {
+    uiSurfaces: [],
+    sessionId: 's',
+    status: 'ready',
+    autoApprove: false,
+    config: [],
+    permissions: []
+  })
+  assert.deepEqual(state.commands, [])
+  applySessionState(state, {
+    uiSurfaces: [],
+    sessionId: 's',
+    status: 'ready',
+    autoApprove: false,
+    config: [],
+    commands: [{ name: 'c', description: '' }],
+    permissions: []
+  })
+  assert.deepEqual(state.commands, [{ name: 'c', description: '' }])
 })
 
 test('note context deduplicates by storage and UUID after rename', async () => {

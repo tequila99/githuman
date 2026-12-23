@@ -75,6 +75,7 @@ import type {
 import type {
   AgentChatEnvelope,
   AgentChatEvent,
+  AgentCommand,
   AgentConfigOption,
   AgentPermissionOption,
   AgentPermissionRequest,
@@ -230,6 +231,7 @@ export class AgentSession {
   #embeddedContext = false
   #image = false
   #config: AgentConfigOption[] = []
+  #commands: AgentCommand[] = []
   #blockedBySessionId: string | undefined
   #reserved = false
   #initialContext:
@@ -604,6 +606,7 @@ export class AgentSession {
       status: this.#status,
       autoApprove: this.#autoApprove,
       config: this.#config,
+      commands: this.#commands,
       permissions: [...this.#pendingPermissions.values()].map(p => p.request)
     }
   }
@@ -1032,6 +1035,24 @@ export class AgentSession {
     if (this.#closing || !this.#confirmValidatorProfile(options)) return
     this.#config = options
     this.#emit({ type: 'config', options })
+  }
+
+  /** Replaces the slash commands. Agents repeat their list, so an equal list sends no event. */
+  #setCommands(commands: AgentCommand[]): void {
+    if (this.#closing) return
+    const same =
+      commands.length === this.#commands.length &&
+      commands.every((command, i) => {
+        const old = this.#commands[i]
+        return (
+          old?.name === command.name &&
+          old.description === command.description &&
+          old.hint === command.hint
+        )
+      })
+    if (same) return
+    this.#commands = commands
+    this.#emit({ type: 'commands', commands })
   }
 
   /**
@@ -1572,6 +1593,8 @@ export class AgentSession {
     if (event?.type === 'config') {
       // Keep `#config` current: `setConfig` checks values against it.
       this.#setConfig(event.options)
+    } else if (event?.type === 'commands') {
+      this.#setCommands(event.commands)
     } else if (event) {
       this.#emit(event)
     }
@@ -1783,6 +1806,7 @@ export class AgentSession {
     this.#embeddedContext = false
     this.#image = false
     this.#config = []
+    this.#commands = []
     this.#stderrTail = ''
     this.#mcpSecrets = []
     this.#turnTaskContext = undefined

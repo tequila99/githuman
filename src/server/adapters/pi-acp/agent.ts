@@ -52,6 +52,8 @@ export function createPiAgent(
           githumanBridge: { version: 1, profile, phase: 'startup' }
         })
       }
+      // The request to pi takes a round trip, so the update follows the response.
+      void session.announceCommands()
       return {
         sessionId: session.id,
         configOptions: session.config,
@@ -66,7 +68,10 @@ export function createPiAgent(
       }
       session.assertSession(ctx.params.sessionId)
       try {
-        return await session.prompt(ctx.params.prompt)
+        const response = await session.prompt(ctx.params.prompt)
+        // Extensions and templates can change during a turn.
+        void session.announceCommands()
+        return response
       } catch (error) {
         throw new acp.RequestError(-32000, errorMessage(error), {
           githumanBridge: { version: 1, profile, phase: 'prompt' }

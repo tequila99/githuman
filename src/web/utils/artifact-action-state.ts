@@ -45,3 +45,59 @@ export function actionAvailability(
     grantedToAgent: inspection.phase === 'authorized' && !inspection.canExecute
   }
 }
+
+/** The store fields that make a read of an action trustworthy. */
+export interface ArtifactActionReadFlags {
+  stale: boolean
+  loading: boolean
+}
+
+/** Refusal of an action that is stale, expired or blocked. */
+export class ArtifactActionNotReadyError extends Error {
+  constructor() {
+    super('The action is stale, expired or blocked. Refresh its scope.')
+  }
+}
+
+/** The inspection when it allows the next step of `phase`; otherwise throws. */
+export function assertActionReady(
+  flags: ArtifactActionReadFlags,
+  inspection: ArtifactActionInspection | null,
+  phase: 'pending' | 'authorized',
+  now: number
+): ArtifactActionInspection {
+  if (
+    !inspection ||
+    flags.stale ||
+    flags.loading ||
+    !inspection.ready ||
+    inspection.phase !== phase ||
+    inspection.pending.expiresAt <= now
+  ) {
+    throw new ArtifactActionNotReadyError()
+  }
+  return inspection
+}
+
+/**
+ * Fingerprint of what the user sees and decides on. A decision that carries an
+ * older signature is refused: the scope changed after the user read it.
+ */
+export function inspectionSignature(
+  inspection: ArtifactActionInspection
+): string {
+  return JSON.stringify([
+    inspection.pending.id,
+    inspection.pending.actionDigest,
+    inspection.pending.manifestDigest,
+    inspection.proposal?.changeDigest ?? null,
+    inspection.proposal?.version ?? null,
+    inspection.preview?.changeDigest ?? null,
+    inspection.validation?.report?.verdict ??
+      inspection.validation?.state ??
+      null,
+    inspection.ready,
+    inspection.phase,
+    inspection.pending.expiresAt
+  ])
+}

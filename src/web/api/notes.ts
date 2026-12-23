@@ -1,4 +1,10 @@
 import type {
+  NotesMoveBody,
+  NotesMoveResult,
+  NotesDeleteItemsBody,
+  NotesDeleteItemsResult
+} from '../../shared/notes/types.ts'
+import type {
   ImportExternalAsset,
   ExternalAssetResult,
   ExternalAssetInspection,
@@ -42,6 +48,10 @@ function notesPostBlob(...args: Parameters<typeof apiPostBlob>) {
   return withRecovery(() => apiPostBlob(...args))
 }
 export const notesApi = {
+  moveItems: (body: NotesMoveBody) =>
+    notesPost<NotesMoveResult>('/api/notes/items/move', body),
+  deleteItems: (body: NotesDeleteItemsBody) =>
+    notesPost<NotesDeleteItemsResult>('/api/notes/items/delete', body),
   deleteFolder: (path: string, storageId: string, confirmedRevision?: string) =>
     notesPost<DeleteNoteFolderResult>('/api/notes/folder/delete', {
       path,

@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { AgentSession } from '../../../../src/server/services/agent/agent-session.ts'
+
+// Subscribe before prompt(), because a loaded process can deliver several status updates together.
+function nextStatus(session: AgentSession, wanted: 'ready' | 'closed') {
+  const result = Promise.withResolvers<void>()
+  const unsubscribe = session.onEvent(({ event }) => {
+    if (event.type === 'status' && event.status === wanted) {
+      unsubscribe()
+      result.resolve()
+    }
+  })
+  return { promise: result.promise, unsubscribe }
+}
 
 for (const incoming of [false, true]) {
   test(
@@ -39,13 +50,13 @@ for (const incoming of [false, true]) {
       t.after(() => session.close())
       await session.start()
       assert.equal(session.info().status, 'ready', session.info().error ?? '')
+      const active = nextStatus(session, 'ready')
+      t.after(active.unsubscribe)
       session.prompt([{ type: 'text', text: 'active' }], { text: 'active' })
-      const activeDeadline = Date.now() + 5000
-      while (session.status === 'busy') {
-        assert.ok(Date.now() < activeDeadline, 'active turn did not finish')
-        await delay(20)
-      }
+      await active.promise
       assert.equal(session.info().status, 'ready', session.info().error ?? '')
+      const closed = nextStatus(session, 'closed')
+      t.after(closed.unsubscribe)
       session.prompt(
         [{ type: 'text', text: 'silent' }],
         { text: 'silent' },
@@ -64,11 +75,7 @@ for (const incoming of [false, true]) {
             }
           : undefined
       )
-      const closedDeadline = Date.now() + 5000
-      while (session.status !== 'closed') {
-        assert.ok(Date.now() < closedDeadline, 'silent bridge did not close')
-        await delay(20)
-      }
+      await closed.promise
       if (incoming) await failed.promise
       assert.match(
         session.info().error ?? '',

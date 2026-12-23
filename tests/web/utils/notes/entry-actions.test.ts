@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   noteActionTarget,
-  noteFolderOptions
+  noteFolderOptions,
+  selectionOwnsAction
 } from '@/utils/notes/entry-actions'
 import type { NoteEntry } from '../../../../src/shared/notes/types.ts'
 
@@ -57,5 +58,24 @@ test('keyboard target prefers the focused entry over the open folder', () => {
   assert.equal(
     noteActionTarget(entries, 'a', '', { path: 'missing.md', folder: false }),
     null
+  )
+})
+
+// Only the path `a` belongs to the selection in these tests.
+const has = (path: string) => path === 'a'
+
+test('a multi-selection owns the action without focus or with a selected focus', () => {
+  assert.equal(selectionOwnsAction(2, null, has), true)
+  assert.equal(selectionOwnsAction(2, { path: 'a', folder: false }, has), true)
+})
+
+test('a focused entry outside the selection keeps the action', () => {
+  assert.equal(selectionOwnsAction(2, { path: 'b', folder: false }, has), false)
+})
+
+test('a single selected entry does not own the action', () => {
+  assert.equal(
+    selectionOwnsAction(1, null, () => true),
+    false
   )
 })

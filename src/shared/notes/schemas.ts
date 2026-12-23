@@ -1,7 +1,8 @@
 import { Type } from '@sinclair/typebox'
+import { UUID_PATTERN_SOURCE } from '../utils/is-uuid.ts'
 import { Nullable } from '../utils/schemas.ts'
 import { NOTE_ASSET_ID_PATTERN } from './asset-formats.ts'
-import { MAX_NOTE_BYTES } from './constants.ts'
+import { MAX_NOTE_BYTES, NOTES_BATCH_LIMIT } from './constants.ts'
 
 // Relative paths are resolved within the configured notes root.
 const Path = Type.String({
@@ -11,6 +12,7 @@ const Path = Type.String({
 })
 const Id = Type.String({
   format: 'uuid',
+  pattern: UUID_PATTERN_SOURCE,
   description: 'Stable note or storage UUID.'
 })
 export const DeleteNoteFolderBody = Type.Object(
@@ -243,6 +245,118 @@ export const RenameNoteBody = Type.Object(
     folder: Type.Boolean({ description: 'Whether the entry is a directory.' })
   },
   { description: 'Rename a note or directory within its current parent.' }
+)
+
+export const NotesBatchItemSchema = Type.Object(
+  {
+    path: Path,
+    folder: Type.Boolean({
+      description: 'Whether the entry is a directory.'
+    }),
+    id: Type.Optional(Id)
+  },
+  { description: 'One entry of a group operation.' }
+)
+export const NotesConflictReasonSchema = Type.Union(
+  [
+    Type.Literal('missing'),
+    Type.Literal('exists'),
+    Type.Literal('invalid'),
+    Type.Literal('changed'),
+    Type.Literal('busy')
+  ],
+  { description: 'Why one entry blocks the group operation.' }
+)
+export const NotesBatchConflictSchema = Type.Object(
+  {
+    path: Path,
+    reason: NotesConflictReasonSchema
+  },
+  { description: 'One entry that blocked a group operation.' }
+)
+const NotesBatchConflicts = Type.Array(NotesBatchConflictSchema, {
+  description: 'Entries that blocked the operation. Present only on conflict.'
+})
+export const NotesMoveBody = Type.Object(
+  {
+    storageId: Id,
+    revision: Type.Optional(
+      Type.String({ description: 'Expected catalog revision.' })
+    ),
+    target: Type.String({
+      maxLength: 1024,
+      description:
+        'Existing destination folder, or an empty string for the notes root.'
+    }),
+    items: Type.Array(NotesBatchItemSchema, {
+      minItems: 1,
+      maxItems: NOTES_BATCH_LIMIT,
+      description: 'Entries of one folder to move.'
+    })
+  },
+  {
+    additionalProperties: false,
+    description: 'Move several entries of one folder into an existing folder.'
+  }
+)
+export const NotesMoveResultSchema = Type.Object(
+  {
+    status: Type.Union([Type.Literal('applied'), Type.Literal('conflict')], {
+      description: 'Whether the group moved.'
+    }),
+    operationId: Type.Optional(Id),
+    complete: Type.Optional(
+      Type.Boolean({
+        description: 'Whether all relative links were updated.'
+      })
+    ),
+    conflicts: Type.Optional(NotesBatchConflicts)
+  },
+  { description: 'Result of a group move.' }
+)
+export const NotesDeleteItemsBody = Type.Object(
+  {
+    storageId: Id,
+    items: Type.Array(NotesBatchItemSchema, {
+      minItems: 1,
+      maxItems: NOTES_BATCH_LIMIT,
+      description: 'Entries of one folder to delete.'
+    }),
+    confirmedRevision: Type.Optional(
+      Type.String({
+        description: 'Snapshot of the folders confirmed by the user.'
+      })
+    )
+  },
+  {
+    additionalProperties: false,
+    description: 'Hide notes and archive folders after confirmation.'
+  }
+)
+export const NotesDeleteItemsResultSchema = Type.Object(
+  {
+    status: Type.Union(
+      [
+        Type.Literal('deleted'),
+        Type.Literal('confirmation-required'),
+        Type.Literal('conflict')
+      ],
+      { description: 'Whether the group was deleted.' }
+    ),
+    count: Type.Optional(
+      Type.Integer({
+        minimum: 0,
+        description: 'Present notes inside the deleted folders.'
+      })
+    ),
+    revision: Type.Optional(
+      Type.String({
+        description: 'Snapshot of the folders and their contents.'
+      })
+    ),
+    conflicts: Type.Optional(NotesBatchConflicts)
+  },
+  { description: 'Result of a group delete.' }
 )
 
 export const CreateFolderBody = Type.Object(

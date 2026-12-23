@@ -41,3 +41,22 @@ export type NotesWriterLock = Static<
 export type DeleteNoteFolderResult = Static<
   typeof import('./schemas.ts').DeleteNoteFolderResultSchema
 >
+export type NotesBatchItem = Static<
+  typeof import('./schemas.ts').NotesBatchItemSchema
+>
+export type NotesConflictReason = Static<
+  typeof import('./schemas.ts').NotesConflictReasonSchema
+>
+export type NotesBatchConflict = Static<
+  typeof import('./schemas.ts').NotesBatchConflictSchema
+>
+export type NotesMoveResult = Static<
+  typeof import('./schemas.ts').NotesMoveResultSchema
+>
+export type NotesDeleteItemsResult = Static<
+  typeof import('./schemas.ts').NotesDeleteItemsResultSchema
+>
+export type NotesDeleteItemsBody = Static<
+  typeof import('./schemas.ts').NotesDeleteItemsBody
+>
+export type NotesMoveBody = Static<typeof import('./schemas.ts').NotesMoveBody>
