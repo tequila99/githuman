@@ -18,12 +18,18 @@ import {
 } from '../../adapters/agents/trusted-launch.ts'
 import { isOpencodeLaunch } from '../../adapters/opencode/launch.ts'
 import { JournalEventBuffer } from './journal-event.ts'
-import { readTurnUsage } from '../../adapters/agents/turn-usage.ts'
+import {
+  readModelUsage,
+  readTurnUsage
+} from '../../adapters/agents/turn-usage.ts'
+import { TurnUsageMeter } from './turn-usage-meter.ts'
 import type { BusMessage } from '../../../shared/bus/types.ts'
 import { journalProvenance } from '../../../shared/task-journal/provenance.ts'
 import type {
   JournalContext,
-  JournalProvenance
+  JournalModelUsage,
+  JournalProvenance,
+  JournalUsage
 } from '../../../shared/task-journal/types.ts'
 import { truncateUtf8Text } from '../../utils/text.ts'
 import { isRecord } from '../../../shared/utils/guards.ts'
@@ -84,7 +90,8 @@ import type {
   AgentSessionState,
   AgentPromptRequest,
   AgentSessionInfo,
-  AgentSessionStatus
+  AgentSessionStatus,
+  AgentTurnUsage
 } from '../../../shared/agents/types.ts'
 import {
   mapConfigOptions,
@@ -138,7 +145,8 @@ export interface AgentSessionOptions {
   onTurnComplete?: (
     turn: TurnTaskContext,
     outcome: 'finished' | 'cancelled' | 'failed',
-    context?: JournalContext
+    context?: JournalContext,
+    usage?: JournalUsage
   ) => void
   onAccessChanged?: () => void
   onJournalError?: (error: unknown) => void
@@ -243,6 +251,7 @@ export class AgentSession {
   #journalContext: JournalContext | undefined
   #journalTurn: TurnTaskContext | undefined
   #turnCancelled = false
+  readonly #usageMeter = new TurnUsageMeter()
   #stderrTail = ''
   #mcpSecrets: string[] = []
   /** Settles when the agent process has exited. */
@@ -1291,13 +1300,20 @@ export class AgentSession {
     onFailed?: () => void
   ): Promise<void> {
     let outcome: 'finished' | 'cancelled' | 'failed' = 'finished'
+    let usage: AgentTurnUsage | undefined
+    let modelUsage: JournalModelUsage[] | undefined
     try {
       const response = await connection.agent.request(
         acp.methods.agent.session.prompt,
         { sessionId, prompt: blocks }
       )
       this.#clearTurnTaskContext(turnId)
-      const usage = readTurnUsage(response.usage)
+      if (response.stopReason === 'cancelled') this.#turnCancelled = true
+      usage = readTurnUsage(response.usage)
+      modelUsage = readModelUsage(response)?.map(row => ({
+        ...row,
+        model: this.#redact(row.model)
+      }))
       this.#emit({
         type: 'stop',
         stopReason: response.stopReason,
@@ -1330,6 +1346,7 @@ export class AgentSession {
             : undefined
       )
       this.#cancelPendingPermissions()
+      const turnUsage = this.#usageMeter.finish(usage, modelUsage)
       const journalTurn = this.#journalTurn
       this.#journalTurn = undefined
       if (journalTurn && !this.kind) {
@@ -1337,7 +1354,8 @@ export class AgentSession {
           this.#options.onTurnComplete?.(
             journalTurn,
             this.#turnCancelled ? 'cancelled' : outcome,
-            this.journalContext
+            this.journalContext,
+            turnUsage
           )
         } catch (error) {
           this.#options.onJournalError?.(error)
@@ -1590,6 +1608,7 @@ export class AgentSession {
       })
     }
     const event = mapSessionUpdate(update)
+    if (event?.type === 'usage') this.#usageMeter.observe(event)
     if (event?.type === 'config') {
       // Keep `#config` current: `setConfig` checks values against it.
       this.#setConfig(event.options)
@@ -1807,6 +1826,7 @@ export class AgentSession {
     this.#image = false
     this.#config = []
     this.#commands = []
+    this.#usageMeter.reset()
     this.#stderrTail = ''
     this.#mcpSecrets = []
     this.#turnTaskContext = undefined

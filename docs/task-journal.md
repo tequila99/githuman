@@ -57,6 +57,32 @@ provenance. Specialized artifact validators never write response events. Events
 are saved when a response finishes, is cancelled or fails; previously unrecorded
 responses are not backfilled.
 
+## Response usage
+
+The entry that closes a response (`turn_finished`, `turn_cancelled` or
+`turn_failed`) stores what the agent reported in its `usage` field:
+
+- `tokens`: the counters of the response. GitHuman does not recalculate the total,
+  because some agents already count reasoning tokens as output.
+- `byModel`: tokens for each model. Claude includes subagents here, but not in
+  `tokens`.
+- `cost`: `amount` is the increase since the previous recorded response and
+  `sessionTotal` is the running cost of the agent session. The value uses API
+  prices, so it is not the charge of a subscription.
+- `context`: the last reported load of the context window.
+
+Each part is optional. A missing part is unknown, not zero. The Codex adapter
+reports no cost. Work that an agent does between responses, such as a background
+task, belongs to the cost of the next response; work after the last response is
+not stored. Clearing a chat starts a new session cost. For pi, the cost includes
+context compactions, but `tokens` does not. When a pi call is stopped before it
+reports usage, `tokens` contains only the finished calls of the response.
+
+A response with several tasks has one entry for each task, and every copy has the
+same usage. To add up usage, count each pair of `sessionId` and `turnId` once.
+Entries saved before this feature have no usage. Artifact validators and wiki
+librarians do not write response entries, so their usage is not in the journal.
+
 ## Continue with another agent
 
 Use **Continue in a new chat** next to the message input. It is available for an

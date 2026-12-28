@@ -10,6 +10,7 @@ import type {
   ConfigBody,
   PermissionBody,
   AgentPresetInfoSchema,
+  AgentTurnUsageSchema,
   AgentSessionStatusSchema,
   AgentSessionKindSchema,
   AgentSessionInfoSchema,
@@ -113,21 +114,21 @@ export type AgentChatEvent =
   /** A permission request the server granted by itself — kept in the transcript for audit. */
   | { type: 'auto-approved'; title: string }
   | { type: 'plan'; entries: { content: string; status: string }[] }
-  | { type: 'usage'; used: number; size: number; cost?: number }
+  /** `cost` is the running total of the agent session, in `currency`. */
+  | {
+      type: 'usage'
+      used: number
+      size: number
+      cost?: number
+      currency?: string
+    }
   | { type: 'stop'; stopReason: string; usage?: AgentTurnUsage }
   | { type: 'error'; message: string }
   /** The chat was cleared: drop the transcript, a new agent context starts (ADR 0163). */
   | { type: 'clear' }
 
 /** Billing counters reported by the adapter, distinct from context occupancy. */
-export interface AgentTurnUsage {
-  totalTokens: number
-  inputTokens: number
-  outputTokens: number
-  thoughtTokens?: number
-  cachedReadTokens?: number
-  cachedWriteTokens?: number
-}
+export type AgentTurnUsage = Static<typeof AgentTurnUsageSchema>
 
 /** A permission request as the stream carries it. */
 export type AgentPermissionRequest = Extract<

@@ -13,9 +13,10 @@ import type { TestContext } from 'node:test'
 export async function localModel(
   t: TestContext,
   dir: string,
-  next: (body: Record<string, unknown>) => ModelToolCall | null
+  next: (body: Record<string, unknown>) => ModelToolCall | null,
+  usage?: Record<string, number>
 ) {
-  const { requests, baseURL } = await localModelServer(t, next)
+  const { requests, baseURL } = await localModelServer(t, next, usage)
   await writeFile(
     join(dir, 'settings.json'),
     JSON.stringify({ defaultProvider: 'probe', defaultModel: 'probe' })
@@ -36,7 +37,8 @@ export async function localModel(
               input: ['text'],
               contextWindow: 32000,
               maxTokens: 1024,
-              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+              // Prices matter only to a test that also sets usage.
+              cost: { input: 1, output: 10, cacheRead: 0, cacheWrite: 0 }
             },
             {
               id: 'probe-thinking',

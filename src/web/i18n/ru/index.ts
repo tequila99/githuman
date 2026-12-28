@@ -3,6 +3,26 @@ import enUS from '../en-US'
 // Keep existing messages available while Russian translations are added incrementally.
 export default {
   ...enUS,
+  journal: {
+    ...enUS.journal,
+    usage: {
+      title: 'Расход хода',
+      missing: 'Нет данных о расходе за этот ход.',
+      unknown: 'Нет данных',
+      byModel: 'Токены по моделям',
+      total: 'Токены',
+      input: 'Вход',
+      output: 'Выход',
+      thought: 'Рассуждения',
+      cachedRead: 'Чтение из кеша',
+      cachedWrite: 'Запись в кеш',
+      model: 'Модель {model}',
+      cost: 'Стоимость хода (эквивалент по ценам API)',
+      sessionCost: 'Итого за сессию по ценам API',
+      context: 'Контекст',
+      contextValue: '{used} из {size} ({percent}%)'
+    }
+  },
   wiki: {
     title: 'Вики',
     graph: {

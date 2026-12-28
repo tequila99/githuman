@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import JournalProvenance from './JournalProvenance.vue'
+import JournalUsage from './JournalUsage.vue'
 import { computed, shallowRef, watch } from 'vue'
 import ToolContentView from '@/components/agent/ToolContentView.vue'
 import MarkdownContent from '@/components/MarkdownContent.vue'
@@ -9,6 +10,7 @@ import type { JournalEntry } from '@/api/types'
 import {
   actorLabel,
   factDetail,
+  isTurnOutcome,
   journalMessage,
   journalSummary
 } from '@/utils/task-journal'
@@ -104,6 +106,7 @@ const author = computed(() => {
       class="journal-entry__body journal-entry__body--markdown q-mt-sm"
     />
     <div v-else class="journal-entry__body">{{ entry.body }}</div>
+    <JournalUsage v-if="isTurnOutcome(entry)" :usage="entry.usage" />
     <template v-if="entry.context">
       <section class="q-mt-md">
         <strong>{{ t('journal.context.prompt') }}</strong>

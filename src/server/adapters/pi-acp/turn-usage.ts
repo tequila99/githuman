@@ -1,11 +1,14 @@
 import type { AgentTurnUsage } from '../../../shared/agents/types.ts'
-import { isRecord } from '../../../shared/utils/guards.ts'
+import { isFiniteNumber, isRecord } from '../../../shared/utils/guards.ts'
 import { readTurnUsage } from '../agents/turn-usage.ts'
 
 export class PiTurnUsage {
   #responses = new Set<string>()
   #sum?: AgentTurnUsage
   #incomplete = false
+  #cost: number | undefined
+  #costIncomplete = false
+  #contextTokens: number | undefined
 
   add(message: Record<string, unknown>): void {
     if (message.role !== 'assistant') return
@@ -14,6 +17,16 @@ export class PiTurnUsage {
       this.#responses.add(message.responseId)
     }
     const raw = message.usage
+    // Pi writes zeros for a stopped call, but its real usage is unknown.
+    // The finished calls of the turn keep their counters.
+    if (
+      (message.stopReason === 'aborted' || message.stopReason === 'error') &&
+      isRecord(raw) &&
+      raw.totalTokens === 0
+    ) {
+      return
+    }
+    this.#addCost(isRecord(raw) ? raw.cost : undefined)
     const usage = isRecord(raw)
       ? readTurnUsage({
           totalTokens: raw.totalTokens,
@@ -28,6 +41,8 @@ export class PiTurnUsage {
       this.#incomplete = true
       return
     }
+    // The last model call holds the whole context. A stopped call can report zeros.
+    if (usage.totalTokens > 0) this.#contextTokens = usage.totalTokens
     if (!this.#sum) {
       this.#sum = usage
       return
@@ -52,6 +67,24 @@ export class PiTurnUsage {
 
   result(): AgentTurnUsage | undefined {
     return this.#incomplete || !this.#sum ? undefined : { ...this.#sum }
+  }
+
+  /** Turn cost from the pi price catalog, or undefined when a call has no cost. */
+  get cost(): number | undefined {
+    return this.#costIncomplete ? undefined : this.#cost
+  }
+
+  get contextTokens(): number | undefined {
+    return this.#contextTokens
+  }
+
+  #addCost(cost: unknown): void {
+    const total = isRecord(cost) ? cost.total : undefined
+    if (!isFiniteNumber(total) || total < 0) {
+      this.#costIncomplete = true
+      return
+    }
+    this.#cost = (this.#cost ?? 0) + total
   }
 
   private addKnown(

@@ -60,6 +60,15 @@ export function actorLabel(
     : { key: 'journal.actors.device', params: {} }
 }
 
+/** Only the entry that closes a response stores its usage. */
+export function isTurnOutcome(entry: JournalEntry): boolean {
+  return (
+    entry.eventType === 'turn_finished' ||
+    entry.eventType === 'turn_cancelled' ||
+    entry.eventType === 'turn_failed'
+  )
+}
+
 function journalEvent(entry: JournalEntry): Record<string, unknown> | null {
   if (entry.eventType !== 'agent_event') return null
   try {

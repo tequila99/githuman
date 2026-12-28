@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { localModel } from './fixtures/model-server.ts'
+import { localModel, usePiEnvironment } from './fixtures/model-server.ts'
 import { PiSession } from '../../../../src/server/adapters/pi-acp/session.ts'
 import type { RequestPermissionRequest } from '@agentclientprotocol/sdk'
 
@@ -263,3 +263,133 @@ test('pi session passes MCP initialize instructions to the extension once', asyn
     'GITHUMAN_FIXTURE_INSTRUCTIONS_BEFORE_FIRST_PROMPT'
   )
 })
+
+test('pi uses final RPC context and keeps completed costs when statistics lag', async t => {
+  const updates: unknown[] = []
+  const session = new PiSession('chat', {
+    update: async (_id, update) => {
+      updates.push(update)
+    },
+    permission: async () => ({ outcome: { outcome: 'cancelled' } }),
+    failure: () => {}
+  })
+  t.after(() => session.close())
+  const rpc = session.process
+  rpc.start = async () => {}
+  rpc.send = (_type, fields) =>
+    rpc.onControl({
+      ...fields,
+      type: 'begun',
+      nonce: '',
+      version: 1
+    })
+  let cost = 0.25
+  rpc.request = async type => {
+    if (type === 'get_state') return { model: { contextWindow: 100 } }
+    if (type === 'get_available_models') return { models: [] }
+    if (type === 'get_available_thinking_levels') return { levels: [] }
+    if (type === 'get_session_stats') {
+      return { cost, contextUsage: { tokens: 75, contextWindow: 200 } }
+    }
+    if (type === 'prompt') {
+      if (cost === 0) {
+        rpc.onEvent({
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            usage: {
+              totalTokens: 50,
+              input: 40,
+              output: 10,
+              cost: { total: 0.5 }
+            }
+          }
+        })
+      }
+      rpc.onEvent({ type: 'agent_end' })
+    }
+    return {}
+  }
+  await session.start('.', [])
+  const prompt = () => session.prompt([{ type: 'text', text: 'Hello.' }])
+  await prompt()
+  assert.deepEqual(updates, [
+    {
+      sessionUpdate: 'usage_update',
+      used: 75,
+      size: 200,
+      cost: { amount: 0.25, currency: 'USD' }
+    }
+  ])
+  await prompt()
+  assert.equal(updates.length, 1)
+  cost = 0
+  await prompt()
+  assert.deepEqual(updates.at(-1), {
+    sessionUpdate: 'usage_update',
+    used: 75,
+    size: 200,
+    cost: { amount: 0.75, currency: 'USD' }
+  })
+})
+
+test(
+  'pi reports the cost of calls and compactions before the response',
+  { skip: !COMMAND, timeout: 30000 },
+  async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'pi-usage-'))
+    // One call costs 1000 * 1 + 100 * 10 dollars per million tokens.
+    const requests = await localModel(t, dir, () => null, {
+      prompt_tokens: 1000,
+      completion_tokens: 100,
+      total_tokens: 1100
+    })
+    await writeFile(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        defaultProvider: 'probe',
+        defaultModel: 'probe',
+        compaction: { enabled: false, keepRecentTokens: 1 }
+      })
+    )
+    usePiEnvironment(t, dir, COMMAND!)
+    const totals: (number | undefined)[] = []
+    const session = new PiSession('chat', {
+      update: async (_id, update) => {
+        if (update.sessionUpdate !== 'usage_update') return
+        assert.equal(update.used, 1100)
+        assert.equal(update.size, 32000)
+        assert.equal(update.cost?.currency, 'USD')
+        totals.push(update.cost?.amount)
+      },
+      permission: async () => ({ outcome: { outcome: 'cancelled' } }),
+      failure: () => {}
+    })
+    t.after(async () => {
+      session.close()
+      await rm(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 20,
+        retryDelay: 100
+      })
+    })
+    await session.start(dir, [])
+    const near = (expected: number) =>
+      assert.ok(
+        Math.abs((totals.at(-1) ?? NaN) - expected) < 1e-9,
+        totals.join()
+      )
+    const prompt = () => session.prompt([{ type: 'text', text: 'Hello.' }])
+    assert.equal((await prompt()).usage?.totalTokens, 1100)
+    near(0.002)
+    await prompt()
+    near(0.004)
+    const before = requests.length
+    await session.process.request('compact')
+    const compactions = requests.length - before
+    assert.ok(compactions > 0)
+    await prompt()
+    near(0.006 + compactions * 0.002)
+  }
+)

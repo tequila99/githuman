@@ -741,7 +741,9 @@ export class ArtifactValidationJobsService {
       }
     } else if (event.type === 'usage') {
       run.contextTokens = event.used
-      if (event.cost !== undefined) run.costUsd = event.cost
+      if (event.cost !== undefined && event.currency === 'USD') {
+        run.costUsd = event.cost
+      }
     } else if (event.type === 'stop') {
       run.stopReason = event.stopReason
     }

@@ -242,6 +242,36 @@ export const ConfigBody = Type.Object(
   { description: 'A new value of an agent setting.' }
 )
 
+export const AgentTurnUsageSchema = Type.Object(
+  {
+    totalTokens: Type.Integer({
+      minimum: 0,
+      description: 'Total reported by the agent; never summed from the parts.'
+    }),
+    inputTokens: Type.Integer({
+      minimum: 0,
+      description: 'Input tokens outside the cache.'
+    }),
+    outputTokens: Type.Integer({
+      minimum: 0,
+      description: 'Output tokens.'
+    }),
+    thoughtTokens: Type.Optional(
+      Type.Integer({
+        minimum: 0,
+        description:
+          'Reasoning tokens; some agents already count them as output.'
+      })
+    ),
+    cachedReadTokens: Type.Optional(
+      Type.Integer({ minimum: 0, description: 'Tokens read from the cache.' })
+    ),
+    cachedWriteTokens: Type.Optional(
+      Type.Integer({ minimum: 0, description: 'Tokens written to the cache.' })
+    )
+  },
+  { description: 'Billing counters reported by the agent.' }
+)
 export const AgentPresetInfoSchema = Type.Object(
   {
     id: Type.String({ description: 'Preset id.' }),

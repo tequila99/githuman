@@ -1124,6 +1124,60 @@ test(
   }
 )
 
+test('both MCP journal readers return the complete response usage', async t => {
+  const { app, storage } = setup(t)
+  const { authorization } = await startSession(app)
+  const task = storage.tasks.create(
+    'usage-task',
+    { title: 'Usage', state: 'open' },
+    { kind: 'user', id: 'local' }
+  )
+  const tokens = {
+    totalTokens: 60,
+    inputTokens: 20,
+    outputTokens: 10,
+    thoughtTokens: 4,
+    cachedReadTokens: 25,
+    cachedWriteTokens: 5
+  }
+  const usage = {
+    tokens,
+    byModel: [{ model: 'm1', tokens }],
+    cost: { amount: 0.05, sessionTotal: 0.35, currency: 'USD' },
+    context: { used: 1500, size: 200000 }
+  }
+  storage.journal.recordTurn(
+    {
+      turnId: 'usage-turn',
+      sessionId: 'usage-session',
+      assignmentVersion: 1,
+      taskIds: [task.id]
+    },
+    'finished',
+    undefined,
+    usage
+  )
+  const { storeId } = storage
+  const responses = await Promise.all([
+    app.inject({
+      method: 'POST',
+      url: '/api/agent/artifacts/tasks.journal_list',
+      headers: { authorization },
+      payload: { storeId, taskId: task.id }
+    }),
+    app.inject({
+      method: 'POST',
+      url: '/api/agent/artifacts/sessions.journal_list',
+      headers: { authorization },
+      payload: { storeId, sessionId: 'usage-session' }
+    })
+  ])
+  for (const response of responses) {
+    assert.equal(response.statusCode, 200, response.body)
+    assert.deepEqual(response.json().items[0].usage, usage)
+  }
+})
+
 test('MCP reads an exact persisted session journal without a selected task', async t => {
   const { app, storage } = setup(t)
   const { authorization } = await startSession(app)

@@ -546,8 +546,8 @@ test('device routes write every field of their schemas', async t => {
   assert.equal(trusted.state, 'trusted')
 })
 
-test('artifact search diagnostics serialize the complete service response', async t => {
-  const root = mkdtempSync(join(tmpdir(), 'ght-diagnostics-')),
+function setupArtifacts(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'ght-artifact-response-')),
     db = createTestDatabase()
   const storage = new ArtifactStorageService({
     db,
@@ -560,6 +560,58 @@ test('artifact search diagnostics serialize the complete service response', asyn
     db.close()
     rmSync(root, { recursive: true, force: true })
   })
+  return { app, storage }
+}
+
+test('journal routes preserve complete responses with and without usage', async t => {
+  const { app, storage } = setupArtifacts(t)
+  const { journal, storeId } = storage
+  const task = storage.tasks.create(
+    'usage-task',
+    { title: 'Usage', state: 'open' },
+    { kind: 'user', id: 'local' }
+  )
+  const sessionId = 'usage-session'
+  const turn = { sessionId, assignmentVersion: 1, taskIds: [task.id] }
+  const tokens = {
+    totalTokens: 60,
+    inputTokens: 20,
+    outputTokens: 10,
+    thoughtTokens: 4,
+    cachedReadTokens: 25,
+    cachedWriteTokens: 5
+  }
+  journal.recordTurn({ ...turn, turnId: 'legacy' }, 'finished')
+  journal.recordTurn({ ...turn, turnId: 'current' }, 'cancelled', undefined, {
+    tokens,
+    byModel: [{ model: 'm1', tokens }],
+    cost: { amount: 0.05, sessionTotal: 0.35, currency: 'USD' },
+    context: { used: 1500, size: 200000 }
+  })
+  for (const [url, expected] of [
+    [
+      `/api/tasks/${task.id}/journal?storeId=${storeId}`,
+      journal.list(task.id, { storeId })
+    ],
+    [
+      `/api/task-journal?taskId=${task.id}`,
+      journal.search({ taskId: task.id })
+    ],
+    [
+      `/api/session-journal?storeId=${storeId}&sessionId=${sessionId}`,
+      journal.session({ storeId, sessionId })
+    ]
+  ] as const) {
+    const response = await app.inject(url)
+    assert.equal(response.statusCode, 200, response.body)
+    assert.deepEqual(response.json(), json(expected))
+    assert.ok(response.json().items[0].usage)
+    assert.equal('usage' in response.json().items[1], false)
+  }
+})
+
+test('artifact search diagnostics serialize the complete service response', async t => {
+  const { app, storage } = setupArtifacts(t)
   const artifact = storage.create(
     {
       requestId: 'diagnostic',

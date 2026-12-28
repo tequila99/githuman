@@ -1434,7 +1434,21 @@ test('a stopped validator stores metrics and names the stop reason and last fail
     status: 'failed',
     output: 'Read context sequentially without skipping bytes.'
   })
-  session.emit({ type: 'usage', used: 1234, size: 1_000_000, cost: 0.12 })
+  session.emit({
+    type: 'usage',
+    used: 1000,
+    size: 1_000_000,
+    cost: 0.12,
+    currency: 'USD'
+  })
+  // The metric is in dollars, so another currency must not replace it.
+  session.emit({
+    type: 'usage',
+    used: 1234,
+    size: 1_000_000,
+    cost: 9,
+    currency: 'EUR'
+  })
   session.emit({ type: 'stop', stopReason: 'end_turn' })
   const view = storage.lifecycle.jobs.get(prepared.id)
   assert.equal(view.state, 'incomplete')

@@ -409,8 +409,8 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       repositoryPath,
       onJournalEvent: (turn, eventId, event, redact, provenance) =>
         artifacts.journal.recordEvent(turn, eventId, event, redact, provenance),
-      onTurnComplete: (turn, outcome, context) =>
-        artifacts.journal.recordTurn(turn, outcome, context),
+      onTurnComplete: (turn, outcome, context, usage) =>
+        artifacts.journal.recordTurn(turn, outcome, context, usage),
       onJournalError: error =>
         app.log.error({ err: error }, 'Could not save task journal'),
       onMissingInstructionChannel: options.onMissingInstructionChannel,

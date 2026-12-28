@@ -21,6 +21,7 @@ import type {
   JournalAppend,
   JournalContext,
   JournalProvenance,
+  JournalUsage,
   JournalEntry,
   JournalEventType,
   JournalListQuery,
@@ -274,7 +275,8 @@ export class TaskJournalService {
     body: string,
     turn?: { sessionId: string; turnId?: string },
     context?: JournalContext,
-    provenance?: JournalProvenance
+    provenance?: JournalProvenance,
+    usage?: JournalUsage
   ): void {
     if (taskId !== null) this.storage.tasks.get(taskId)
     if (this.repository.hasFact(taskId, sourceEventId)) return
@@ -290,6 +292,7 @@ export class TaskJournalService {
         actor: SERVER_ACTOR,
         ...(context ? { context } : {}),
         ...(provenance ? { provenance } : {}),
+        ...(usage ? { usage } : {}),
         sessionId: turn?.sessionId ?? null,
         turnId: turn?.turnId ?? null,
         supersedesEntryId: null,
@@ -328,7 +331,8 @@ export class TaskJournalService {
   recordTurn(
     turn: TurnTaskContext,
     outcome: 'finished' | 'cancelled' | 'failed',
-    context?: JournalContext
+    context?: JournalContext,
+    usage?: JournalUsage
   ): void {
     const eventType = `turn_${outcome}` as const
     this.storage.catalog.transaction(() => {
@@ -340,7 +344,9 @@ export class TaskJournalService {
             eventType,
             eventType,
             turn,
-            context
+            context,
+            undefined,
+            usage
           )
         } catch (error) {
           // A deleted task must not discard the facts of the other tasks.

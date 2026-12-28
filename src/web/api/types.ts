@@ -183,6 +183,7 @@ export type {
   JournalFilterOptionsInput,
   JournalSearchEntry,
   JournalSearchPage,
+  JournalUsage,
   Handoff,
   HandoffPreview,
   SessionHandoffPreview

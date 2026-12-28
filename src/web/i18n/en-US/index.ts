@@ -17,6 +17,23 @@ export default {
       missing: 'Context was not saved for this entry.',
       truncated: 'Only the first 64 KiB of this text was saved.'
     },
+    usage: {
+      title: 'Usage',
+      missing: 'No usage data for this response.',
+      unknown: 'No data',
+      byModel: 'Tokens by model',
+      total: 'Tokens',
+      input: 'Input',
+      output: 'Output',
+      thought: 'Reasoning',
+      cachedRead: 'Cache read',
+      cachedWrite: 'Cache write',
+      model: 'Model {model}',
+      cost: 'Equivalent cost at API prices',
+      sessionCost: 'Session total at API prices',
+      context: 'Context',
+      contextValue: '{used} of {size} ({percent}%)'
+    },
     project: {
       title: 'Journal',
       entry: 'Journal entry',

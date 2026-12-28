@@ -10,7 +10,8 @@ export interface ModelToolCall {
 
 export async function localModelServer(
   t: TestContext,
-  next: (body: Record<string, unknown>) => ModelToolCall | null
+  next: (body: Record<string, unknown>) => ModelToolCall | null,
+  usage?: Record<string, number>
 ) {
   const requests: Record<string, unknown>[] = []
   const server = createServer(async (req, res) => {
@@ -25,6 +26,7 @@ export async function localModelServer(
     const body: Record<string, unknown> = JSON.parse(raw)
     requests.push(body)
     const tool = next(body)
+    const id = `fixture_response_${requests.length}`
     res.writeHead(200, { 'Content-Type': 'text/event-stream' })
     const delta = tool
       ? {
@@ -47,7 +49,13 @@ export async function localModelServer(
       [{}, tool ? 'tool_calls' : 'stop']
     ]) {
       res.write(
-        `data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'probe', choices: [{ index: 0, delta: value, finish_reason: finish }] })}\n\n`
+        `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 1, model: 'probe', choices: [{ index: 0, delta: value, finish_reason: finish }] })}\n\n`
+      )
+    }
+    if (usage) {
+      // Pi counts a repeated response ID once, so each response needs its own.
+      res.write(
+        `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 1, model: 'probe', choices: [], usage })}\n\n`
       )
     }
     res.end('data: [DONE]\n\n')

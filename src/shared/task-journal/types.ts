@@ -7,6 +7,8 @@ import type {
   JournalAppendBody,
   JournalContextSchema,
   JournalProvenanceSchema,
+  JournalModelUsageSchema,
+  JournalUsageSchema,
   JournalEntrySchema,
   JournalPageSchema,
   JournalQuery,
@@ -35,6 +37,8 @@ export type JournalSearchPage = Static<typeof JournalSearchPageSchema>
 export type JournalContext = Static<typeof JournalContextSchema>
 
 export type JournalProvenance = Static<typeof JournalProvenanceSchema>
+export type JournalModelUsage = Static<typeof JournalModelUsageSchema>
+export type JournalUsage = Static<typeof JournalUsageSchema>
 
 export type SessionJournalInput = Static<typeof SessionJournalQuery>
 export type SessionHandoffPreview = Static<typeof SessionHandoffPreviewBody>

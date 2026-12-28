@@ -1,5 +1,6 @@
 import { Type } from '@sinclair/typebox'
 import { templateChoiceFields } from '../agent-templates/schemas.ts'
+import { AgentTurnUsageSchema } from '../agents/schemas.ts'
 import { ArtifactActorSchema } from '../artifacts/schemas.ts'
 import { Nullable } from '../utils/schemas.ts'
 import { MAX_JOURNAL_ENTRY_BYTES } from './constants.ts'
@@ -80,6 +81,60 @@ export const JournalContextSchema = Type.Object(
       'Persistent response content and agent provenance, independent of live chats.'
   }
 )
+export const JournalModelUsageSchema = Type.Object(
+  {
+    model: Type.String({ description: 'Model name reported by the agent.' }),
+    tokens: AgentTurnUsageSchema
+  },
+  { description: 'Tokens that one model used in a response.' }
+)
+export const JournalUsageSchema = Type.Object(
+  {
+    tokens: Type.Optional(AgentTurnUsageSchema),
+    byModel: Type.Optional(
+      Type.Array(JournalModelUsageSchema, {
+        description:
+          'Tokens for each model; can include subagents that `tokens` omits.'
+      })
+    ),
+    cost: Type.Optional(
+      Type.Object(
+        {
+          amount: Type.Number({
+            minimum: 0,
+            description:
+              'Cost since the previous recorded response, at API prices.'
+          }),
+          sessionTotal: Type.Number({
+            minimum: 0,
+            description: 'Running session cost reported by the agent.'
+          }),
+          currency: Type.String({ description: 'ISO 4217 currency code.' })
+        },
+        { description: 'Cost reported by the agent.' }
+      )
+    ),
+    context: Type.Optional(
+      Type.Object(
+        {
+          used: Type.Integer({
+            minimum: 0,
+            description: 'Tokens in the context window.'
+          }),
+          size: Type.Integer({
+            minimum: 1,
+            description: 'Context window size in tokens.'
+          })
+        },
+        { description: 'Last context load reported for the response.' }
+      )
+    )
+  },
+  {
+    description:
+      'Usage of one response. Task copies repeat it: count each sessionId and turnId pair once.'
+  }
+)
 export const JournalEntrySchema = Type.Object(
   {
     id: Type.String({ description: 'Immutable entry UUID.' }),
@@ -109,6 +164,7 @@ export const JournalEntrySchema = Type.Object(
     actor: ArtifactActorSchema,
     context: Type.Optional(JournalContextSchema),
     provenance: Type.Optional(JournalProvenanceSchema),
+    usage: Type.Optional(JournalUsageSchema),
     sessionId: Nullable(
       Type.String({ description: 'Originating session, when available.' })
     ),

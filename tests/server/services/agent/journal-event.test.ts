@@ -24,6 +24,25 @@ test('journal preserves tool details and redacts nested credentials', () => {
   assert.equal(value.input.api_key, '[redacted]')
 })
 
+test('journal keeps numeric token counters and redacts credentials', () => {
+  const value = JSON.parse(
+    journalEventText({
+      usage: { totalTokens: 60, cachedReadTokens: 0, inputTokens: 'sk-hidden' },
+      totalTokens: 'hidden',
+      token: 123456,
+      accessToken: 'hidden',
+      api_key: 42
+    })
+  )
+  assert.deepEqual(value, {
+    usage: { totalTokens: 60, cachedReadTokens: 0, inputTokens: '[redacted]' },
+    totalTokens: '[redacted]',
+    token: '[redacted]',
+    accessToken: '[redacted]',
+    api_key: '[redacted]'
+  })
+})
+
 test('journal bounds Unicode output and signals loss', () => {
   const text = journalEventText({ output: '😀'.repeat(20000) })
   assert.ok(Buffer.byteLength(text) <= MAX_JOURNAL_ENTRY_BYTES)
