@@ -9,7 +9,7 @@ GitHuman определяет канал инструкций при иници�
 | Пресет | Доставка правил задач | Проверенный вариант |
 |---|---|---|
 | Codex | ACP `systemPrompt`, режим `append` | `codex-acp` 2.16.1 применил текст в developer instructions. Проба MCP initialize instructions до модели не дошла. Версия адаптера пресета зависит от установки. |
-| Claude Code | MCP initialize instructions | Закреплённый `claude-agent-acp` 0.84.0 также принимает `_meta.systemPrompt: { append }`; сейчас канал не используется, так как Claude получает правила через MCP, и нужен только для источников с `viaMcp: false`. У 0.118.1 проверен стандартный ACP append, которому GitHuman отдаёт приоритет. |
+| Claude Code | MCP initialize instructions | Закреплённый `claude-agent-acp` 0.119.2 поддерживает стандартный ACP `systemPrompt` append, которому GitHuman отдаёт приоритет. GitHuman также умеет отправлять `_meta.systemPrompt: { append }`, но включает этот путь только для адаптера версии `0.84.x` — с закреплённой 0.119.2 эта ветка недостижима. Оба канала сейчас не формируют полей запроса, так как Claude получает правила через MCP, и нужны только для источников с `viaMcp: false`. |
 | OpenCode | MCP initialize instructions | OpenCode 2.4.4 включает их в системный контекст. Используется обычная конфигурация OpenCode. |
 | pi | MCP initialize instructions | Локальный мост передаёт их расширению один раз, до первого запроса. |
 | Cursor | Канал ACP определяется по объявленной возможности | В проверенном `agent acp` capability отсутствовала. Создание сессии в пробе завершилось ошибкой окружения. Доставка через MCP не подтверждена. |

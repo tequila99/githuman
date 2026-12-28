@@ -18,7 +18,7 @@ export const DEFAULT_AGENT_PRESETS: readonly AgentPreset[] = [
     id: 'claude',
     title: 'Claude Code',
     command: 'npx',
-    args: ['-y', '@agentclientprotocol/claude-agent-acp@0.84.0'],
+    args: ['-y', '@agentclientprotocol/claude-agent-acp@0.119.2'],
     autoApprovesEdits: false
   },
   {
