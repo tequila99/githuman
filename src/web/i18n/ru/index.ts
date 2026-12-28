@@ -384,8 +384,30 @@ export default {
     copyNoteTitle: 'Скопировать заголовок заметки',
     addToWiki: 'Добавить в вики'
   },
+  agentLimits: {
+    title: 'Лимиты подписок',
+    none: 'Лимиты подписок: ни один открытый агент их не сообщает',
+    loading: 'Проверяем…',
+    unavailable: 'Нет информации',
+    reached: 'Лимит достигнут',
+    window: 'Окно лимита {number}',
+    session: 'Сессия',
+    week: 'Неделя',
+    month: 'Месяц',
+    hours: 'Окно {count} ч',
+    minutes: 'Окно {count} мин',
+    used: 'Использовано {percent}%',
+    resets: 'Сброс: {time}',
+    resetUnknown: 'Время сброса неизвестно',
+    checked: 'Проверено: {time}'
+  },
   agent: {
     ...enUS.agent,
+    usage: {
+      button: 'Загрузка контекста и расход хода',
+      now: 'Контекст сейчас',
+      lastTurn: 'Расход последнего хода'
+    },
     modeHint: 'Shift+Tab переключает режим',
     ui: {
       chatClosed: 'Чат закрыт или закрывается.',

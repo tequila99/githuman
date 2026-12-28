@@ -1216,7 +1216,29 @@ export default {
     truncated:
       'This output was truncated before display. Missing data cannot be expanded.'
   },
+  agentLimits: {
+    title: 'Subscription limits',
+    none: 'Subscription limits: no open agent reports them',
+    loading: 'Checking…',
+    unavailable: 'No information',
+    reached: 'Limit reached',
+    window: 'Limit window {number}',
+    session: 'Session',
+    week: 'Week',
+    month: 'Month',
+    hours: '{count} h window',
+    minutes: '{count} min window',
+    used: '{percent}% used',
+    resets: 'Resets {time}',
+    resetUnknown: 'Reset time unknown',
+    checked: 'Checked {time}'
+  },
   agent: {
+    usage: {
+      button: 'Context load and response usage',
+      now: 'Context now',
+      lastTurn: 'Last response usage'
+    },
     ui: {
       chatClosed: 'The chat is closed or closing.',
       conflict: 'The chat is busy or unavailable. Wait until it is ready.',

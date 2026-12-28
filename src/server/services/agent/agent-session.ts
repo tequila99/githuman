@@ -91,7 +91,8 @@ import type {
   AgentPromptRequest,
   AgentSessionInfo,
   AgentSessionStatus,
-  AgentTurnUsage
+  AgentTurnUsage,
+  AgentUsage
 } from '../../../shared/agents/types.ts'
 import {
   mapConfigOptions,
@@ -252,6 +253,10 @@ export class AgentSession {
   #journalTurn: TurnTaskContext | undefined
   #turnCancelled = false
   readonly #usageMeter = new TurnUsageMeter()
+  /** Latest context load and session cost; a late client gets them from `state()`. */
+  #usage: AgentUsage | null = null
+  /** Usage of the last finished turn. Null when the agent reported nothing. */
+  #turnUsage: JournalUsage | null = null
   #stderrTail = ''
   #mcpSecrets: string[] = []
   /** Settles when the agent process has exited. */
@@ -616,6 +621,8 @@ export class AgentSession {
       autoApprove: this.#autoApprove,
       config: this.#config,
       commands: this.#commands,
+      usage: this.#usage,
+      turnUsage: this.#turnUsage,
       permissions: [...this.#pendingPermissions.values()].map(p => p.request)
     }
   }
@@ -1347,6 +1354,8 @@ export class AgentSession {
       )
       this.#cancelPendingPermissions()
       const turnUsage = this.#usageMeter.finish(usage, modelUsage)
+      this.#turnUsage = turnUsage ?? null
+      this.#emit({ type: 'turn-usage', usage: this.#turnUsage })
       const journalTurn = this.#journalTurn
       this.#journalTurn = undefined
       if (journalTurn && !this.kind) {
@@ -1608,7 +1617,11 @@ export class AgentSession {
       })
     }
     const event = mapSessionUpdate(update)
-    if (event?.type === 'usage') this.#usageMeter.observe(event)
+    if (event?.type === 'usage') {
+      this.#usageMeter.observe(event)
+      const { type: _type, ...usage } = event
+      this.#usage = usage
+    }
     if (event?.type === 'config') {
       // Keep `#config` current: `setConfig` checks values against it.
       this.#setConfig(event.options)
@@ -1827,6 +1840,8 @@ export class AgentSession {
     this.#config = []
     this.#commands = []
     this.#usageMeter.reset()
+    this.#usage = null
+    this.#turnUsage = null
     this.#stderrTail = ''
     this.#mcpSecrets = []
     this.#turnTaskContext = undefined

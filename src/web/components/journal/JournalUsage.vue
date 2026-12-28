@@ -2,9 +2,19 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { JournalUsage } from '@/api/types'
-import { formatCost, formatCount, tokenRows } from '@/utils/journal-usage'
+import {
+  contextPercent,
+  formatCost,
+  formatCount,
+  tokenRows
+} from '@/utils/journal-usage'
 
-const props = defineProps<{ usage?: JournalUsage | undefined }>()
+const props = defineProps<{
+  usage?: JournalUsage | undefined
+  title?: string | undefined
+  /** The caller already shows the current context load. */
+  hideContext?: boolean
+}>()
 const { t } = useI18n()
 const groups = computed(() => {
   const { tokens, byModel = [] } = props.usage ?? {}
@@ -22,14 +32,14 @@ const contextLoad = computed(() => {
     ? t('journal.usage.contextValue', {
         used: formatCount(context.used),
         size: formatCount(context.size),
-        percent: Math.round((context.used / context.size) * 100)
+        percent: contextPercent(context) ?? 0
       })
     : ''
 })
 </script>
 <template>
   <section class="journal-usage q-mt-md">
-    <strong>{{ t('journal.usage.title') }}</strong>
+    <strong>{{ title ?? t('journal.usage.title') }}</strong>
     <div v-if="!usage" class="text-grey">{{ t('journal.usage.missing') }}</div>
     <template v-else>
       <div v-if="!usage.tokens">
@@ -61,7 +71,7 @@ const contextLoad = computed(() => {
       <div v-else>
         {{ t('journal.usage.cost') }}: {{ t('journal.usage.unknown') }}
       </div>
-      <div>
+      <div v-if="!hideContext">
         {{ t('journal.usage.context') }}:
         {{ contextLoad || t('journal.usage.unknown') }}
       </div>

@@ -376,7 +376,7 @@ export const AgentEventsHeaders = Type.Object({
 
 export const AgentStreamSchema = Type.String({
   description:
-    'Server-sent events: connected, then agent (AgentStreamEnvelope, SSE id = event id; ui carries an agent surface snapshot and delta; a clear event empties the transcript; a commands event replaces the slash command list), state (AgentSessionState, with the slash commands of the agent), gap ({ sessionId }) and sessions (reread the list).'
+    'Server-sent events: connected, then agent (AgentStreamEnvelope, SSE id = event id; ui carries an agent surface snapshot and delta; a clear event empties the transcript; a commands event replaces the slash command list; a turn-usage event ends every turn), state (AgentSessionState, with the slash commands, the context load and the usage of the last turn), gap ({ sessionId }) and sessions (reread the list).'
 })
 
 export const ChainStopBody = Type.Object(

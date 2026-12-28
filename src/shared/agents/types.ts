@@ -1,4 +1,5 @@
 import type { BusChainStop, BusPreview } from '../bus/types.ts'
+import type { JournalUsage } from '../task-journal/types.ts'
 import type { Static } from '@sinclair/typebox'
 import type {
   CreateSessionBody,
@@ -115,17 +116,21 @@ export type AgentChatEvent =
   | { type: 'auto-approved'; title: string }
   | { type: 'plan'; entries: { content: string; status: string }[] }
   /** `cost` is the running total of the agent session, in `currency`. */
-  | {
-      type: 'usage'
-      used: number
-      size: number
-      cost?: number
-      currency?: string
-    }
+  | ({ type: 'usage' } & AgentUsage)
+  /** Ends every turn. Null when the agent reported no usage for it. */
+  | { type: 'turn-usage'; usage: JournalUsage | null }
   | { type: 'stop'; stopReason: string; usage?: AgentTurnUsage }
   | { type: 'error'; message: string }
   /** The chat was cleared: drop the transcript, a new agent context starts (ADR 0163). */
   | { type: 'clear' }
+
+/** Context load now, and the running cost of the agent session. */
+export interface AgentUsage {
+  used: number
+  size: number
+  cost?: number
+  currency?: string
+}
 
 /** Billing counters reported by the adapter, distinct from context occupancy. */
 export type AgentTurnUsage = Static<typeof AgentTurnUsageSchema>
@@ -153,6 +158,10 @@ export interface AgentSessionState {
   config: AgentConfigOption[]
   /** Slash commands of the agent. Absent in states of older servers. */
   commands?: AgentCommand[]
+  /** Latest context load. Null until the agent reports one. */
+  usage?: AgentUsage | null
+  /** Usage of the last finished turn. Null when the agent reported nothing. */
+  turnUsage?: JournalUsage | null
   /** Requests still waiting for an answer. */
   permissions: AgentPermissionRequest[]
 }

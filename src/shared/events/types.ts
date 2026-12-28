@@ -42,6 +42,7 @@ export const SERVER_EVENT_TYPES = [
   'files:changed',
   'devices:changed',
   'repository:changed',
+  'agent-limits:changed',
   ...ARTIFACT_ACTION_EVENT_TYPES,
   ...ARTIFACT_TRANSITION_EVENT_TYPES,
   ...ARTIFACT_VALIDATION_EVENT_TYPES

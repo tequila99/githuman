@@ -62,6 +62,8 @@ import { AgentTemplateService } from './services/agent-template.service.ts'
 import { openApiRoutes } from './routes/openapi.ts'
 import { openApiOptions } from './config/openapi.ts'
 import { createSessionRegistry } from './services/agent/session-registry.ts'
+import { AgentLimitsService } from './services/agent/agent-limits.service.ts'
+import type { AgentLimitProbe } from './adapters/agents/limits/probe.ts'
 import type { AgentPreset } from '../shared/agents/types.ts'
 import { createTestDatabase } from './db/index.ts'
 import { createEventBus, type EventBus } from './event-bus.ts'
@@ -131,6 +133,11 @@ export interface BuildAppOptions {
    * only local requests (ADR 0079). Tests pass a fake-agent preset.
    */
   agentPresets?: readonly AgentPreset[]
+  /**
+   * Checks of subscription limits by preset id (ADR 0123). Off by default: they
+   * start the installed agent CLI, which the real server enables.
+   */
+  agentLimitProbes?: Readonly<Record<string, AgentLimitProbe>>
   /**
    * Serves Swagger UI at `/api/docs`. Off by default: `dev:server` and the
    * `--api-docs` flag turn it on. `/api/openapi.json` is always served.
@@ -385,7 +392,11 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   if (options.agentPresets) {
     // The registry feeds this service, so the service gets its agents after the registry.
     const capabilities = new AgentCapabilitiesService(db)
+    const limits = new AgentLimitsService(options.agentLimitProbes ?? {}, () =>
+      eventBus.publish({ type: 'agent-limits:changed' })
+    )
     const registry = createSessionRegistry({
+      limits,
       onConfig: (presetId, configOptions) => {
         try {
           capabilities.record(presetId, configOptions)
@@ -528,6 +539,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     artifacts.lifecycle.attachTemplates(templates)
     app.register(agentTemplateRoutes, { templates, capabilities })
     app.register(agentRoutes, {
+      limits,
       wake,
       artifacts,
       notes,

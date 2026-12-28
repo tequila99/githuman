@@ -26,6 +26,16 @@ export function tokenRows(
   )
 }
 
+/** Rounded context load in percent, or null when the size is unknown. */
+export function contextPercent(context: {
+  used: number
+  size: number
+}): number | null {
+  return context.size > 0
+    ? Math.round((context.used / context.size) * 100)
+    : null
+}
+
 export function formatCount(value: number): string {
   return COUNT_FORMATTER.format(value)
 }

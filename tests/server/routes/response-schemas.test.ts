@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createTempGitRepo } from '../helpers/git-fixture.ts'
+import { createEventBus } from '../../../src/server/event-bus.ts'
 import { buildApp } from '../../../src/server/app.ts'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
 import {
@@ -731,7 +732,6 @@ test('wiki routes write every field of their schemas', async t => {
   await app.close()
   const { WikiService } =
     await import('../../../src/server/services/wiki/wiki.service.ts')
-  const { createEventBus } = await import('../../../src/server/event-bus.ts')
   const service = new WikiService({
     db,
     root: join(project, '.githuman', 'wiki'),
@@ -753,4 +753,65 @@ test('wiki routes write every field of their schemas', async t => {
     check,
     json({ ...(await service.check(wiki.id)), checkedAt: check.checkedAt })
   )
+})
+
+test('the limits route returns every field and announces a new answer', async t => {
+  const fixture = await createTempGitRepo()
+  t.after(fixture.cleanup)
+  const eventBus = createEventBus()
+  const events: string[] = []
+  eventBus.subscribe(event => events.push(event.type))
+  const windows = [
+    {
+      id: 'codex:primary',
+      kind: 'other' as const,
+      label: 'Spark',
+      durationMinutes: 90,
+      usedPercent: 12.5,
+      resetsAt: '2027-01-01T00:00:00.000Z',
+      resetsText: null
+    },
+    {
+      id: 'Current session',
+      kind: 'session' as const,
+      label: null,
+      durationMinutes: null,
+      usedPercent: 1,
+      resetsAt: null,
+      resetsText: 'soon'
+    }
+  ]
+  const app = buildApp({
+    repositoryPath: fixture.dir,
+    eventBus,
+    agentPresets: [
+      {
+        id: 'fake',
+        title: 'Fake',
+        command: process.execPath,
+        args: [FAKE_AGENT],
+        autoApprovesEdits: false
+      }
+    ],
+    agentLimitProbes: { fake: async () => ({ reached: true, windows }) }
+  })
+  t.after(() => app.close())
+  const limits = async () => (await app.inject('/api/agent/limits')).json()
+  assert.deepEqual(await limits(), [])
+  await app.inject({
+    method: 'POST',
+    url: '/api/agent/sessions',
+    payload: { presetId: 'fake' }
+  })
+  const [{ checkedAt, ...body }] = await limits()
+  assert.match(checkedAt, /Z$/)
+  assert.deepEqual(body, {
+    presetId: 'fake',
+    title: 'Fake',
+    state: 'available',
+    reached: true,
+    windows
+  })
+  // One event for the new entry and one for its answer.
+  assert.equal(events.filter(type => type === 'agent-limits:changed').length, 2)
 })

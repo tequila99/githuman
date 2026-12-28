@@ -4,6 +4,8 @@ import type { ResizeEdge } from '@/types/windows/window'
 export const TERMINAL_WINDOW_ID = 'terminal'
 // Preview tabs share one window across file and message sources.
 export const PREVIEW_WINDOW_ID = 'preview'
+// The limits widget opens a dialog and has no window of its own.
+export const LIMITS_APPLICATION_ID = 'agent-limits'
 // Preview zoom limits keep diagrams and images usable and match restored preferences.
 export const PREVIEW_MIN_SCALE = 0.25
 // Limit enlargement to four times the natural size.

@@ -37,6 +37,7 @@ import {
 } from './agent-session.ts'
 import { isLocalPiLaunch } from '../../adapters/pi-acp/launch.ts'
 import { describePreset } from '../../config/agents.ts'
+import type { AgentLimitsService } from './agent-limits.service.ts'
 import type {
   AgentLaunch,
   AgentModelLaunch
@@ -178,6 +179,11 @@ export function createSessionRegistry(options: {
   onConfig?: (presetId: string, options: AgentConfigOption[]) => void
   /** Called after a chat clear; revokes what the old agent context requested. */
   onSessionCleared?: (sessionId: string) => void
+  /** Follows the sessions of every kind; probe sessions are not reported. */
+  limits?: Pick<
+    AgentLimitsService,
+    'sessionOpened' | 'sessionClosed' | 'turnEnded'
+  >
 }): AgentSessionRegistry {
   const sessions = new Map<string, AgentSession>()
   // Probe sessions are outside `sessions`, so shutdown closes them from here.
@@ -415,13 +421,23 @@ export function createSessionRegistry(options: {
           : { bufferLimit: options.bufferLimit })
       })
       sessions.set(session.id, session)
+      options.limits?.sessionOpened(preset, session.id)
       unsubscribeSession.set(
         session.id,
         session.onEvent(envelope => {
           const closed =
             envelope.event.type === 'status' &&
             envelope.event.status === 'closed'
-          if (closed) revoke(session.id)
+          if (closed) {
+            revoke(session.id)
+            // A chat that closes during a turn sends no `turn-usage` here.
+            options.limits?.turnEnded(preset.id)
+            options.limits?.sessionClosed(preset.id, session.id)
+          }
+          // A failed turn matters too: the limit can be the reason.
+          if (envelope.event.type === 'turn-usage') {
+            options.limits?.turnEnded(preset.id)
+          }
           if (envelope.event.type === 'config') {
             options.onConfig?.(preset.id, envelope.event.options)
           }

@@ -1,18 +1,22 @@
 <script setup lang="ts">
-import { mdiConsoleLine, mdiEyeOutline } from '@mdi/js'
+import { mdiConsoleLine, mdiEyeOutline, mdiSpeedometer } from '@mdi/js'
 import {
   TERMINAL_WINDOW_ID,
-  PREVIEW_WINDOW_ID
+  PREVIEW_WINDOW_ID,
+  LIMITS_APPLICATION_ID
 } from '@/constants/windows/constants'
-import { computed, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useWindowStore } from '@/stores/windows/window-store'
 import { useTerminalStore } from '@/stores/terminal-store'
 import { usePreviewStore } from '@/stores/windows/preview-store'
 import { useApplicationRegistry } from '@/stores/windows/application-registry'
+import { useAgentStore } from '@/stores/agent-store'
+import { useAgentLimitsStore } from '@/stores/agent-limits-store'
 import { useServerEvents } from '@/composables/use-server-events'
 import TerminalWindow from '@/components/terminal/TerminalWindow.vue'
 import PreviewWindow from '@/components/preview/PreviewWindow.vue'
+import AgentLimitsDialog from '@/components/agent/AgentLimitsDialog.vue'
 import WindowDock from './WindowDock.vue'
 import { useWindowShortcuts } from '@/composables/windows/use-window-shortcuts'
 import { useWorkspaceNavigation } from '@/composables/use-workspace-navigation'
@@ -22,6 +26,8 @@ const { narrow } = useWorkspaceNavigation()
 const windows = useWindowStore()
 const terminal = useTerminalStore()
 const preview = usePreviewStore()
+const agents = useAgentStore()
+const limits = useAgentLimitsStore()
 const registry = useApplicationRegistry()
 const applications = computed(() => registry.applications)
 const unregisterTerminal = registry.register({
@@ -48,12 +54,34 @@ const unregisterPreview = registry.register({
   active: () => windows.isActive(PREVIEW_WINDOW_ID),
   activate: preview.show
 })
+const unregisterLimits = registry.register({
+  id: LIMITS_APPLICATION_ID,
+  component: AgentLimitsDialog,
+  title: () => t('agentLimits.title'),
+  icon: mdiSpeedometer,
+  availability: () =>
+    limits.agents.length > 0 || limits.error
+      ? { enabled: true }
+      : { enabled: false, reason: t('agentLimits.none') },
+  badge: () => limits.reachedCount || null,
+  active: () => limits.dialogOpen,
+  activate: limits.show
+})
+// A server without agent routes answers 404, so the store waits for the agents.
+watch(
+  () => agents.enabled,
+  enabled => {
+    if (enabled) limits.start()
+  },
+  { immediate: true }
+)
 useWindowShortcuts()
 const events = useServerEvents(['files:changed'], preview.invalidateFiles)
 onBeforeUnmount(() => {
   events.close()
   unregisterTerminal()
   unregisterPreview()
+  unregisterLimits()
 })
 </script>
 

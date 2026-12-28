@@ -80,6 +80,9 @@ reports usage, `tokens` contains only the finished calls of the response.
 
 A response with several tasks has one entry for each task, and every copy has the
 same usage. To add up usage, count each pair of `sessionId` and `turnId` once.
+The chat shows the current context load and the usage of the last response under
+the message input. See [agent-limits.md](agent-limits.md) for subscription limits.
+
 Entries saved before this feature have no usage. Artifact validators and wiki
 librarians do not write response entries, so their usage is not in the journal.
 

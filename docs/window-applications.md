@@ -48,6 +48,9 @@ WORKTREE Markdown, PDF, passive raster images and UTF-8 text use the project-fil
 
 The API reads regular files, including untracked and ignored files, only inside the real repository root. Symlinks outside it, traversal and directories are rejected. Metadata and content each validate the file independently; a text candidate up to the preview limit is read completely and must be valid UTF-8 without NUL. Content also enforces the preview limit while reading. A file can still change between these checks, and the client then replaces invalid bytes with U+FFFD. Local and paired-device access use the existing API access policy. Missing files show an error. Runtime File/Blob objects and object URLs are not saved in preferences, and closing tabs cancels pending reads and releases their resources.
 
+The Subscription limits widget has no window: its activation opens a dialog. It is
+enabled while an open agent reports limits. See [agent-limits.md](agent-limits.md).
+
 ## Module layout
 
 Window modules are grouped by responsibility: `constants/windows`, `types/windows`, `stores/windows`, `composables/windows`, and `utils/windows`. The shared shell components live in `components/windows`. Terminal transport remains in `stores/terminal-store`; terminal and preview components retain their own directories. Tests mirror the source directories.
