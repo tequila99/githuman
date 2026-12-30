@@ -1,3 +1,4 @@
+import { uid } from 'quasar'
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/api/client'
 import type {
   CreateWikiInput,
@@ -70,7 +71,7 @@ export const wikiApi = {
   /** Starts a structure check. The result arrives with the finished operation. */
   check: (id: string) =>
     apiPost<WikiCheckOperation>(`${wikiPath(id)}/check`, {
-      requestId: crypto.randomUUID()
+      requestId: uid()
     }),
   lintReport: (id: string) =>
     apiGet<WikiLintReport>(`${wikiPath(id)}/lint-report`),

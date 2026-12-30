@@ -106,6 +106,14 @@ export default defineConfig({
     {
       files: ['packages/a2ui-quasar/src/**'],
       rules: {
+        'no-restricted-properties': [
+          'error',
+          {
+            property: 'randomUUID',
+            message:
+              'crypto.randomUUID needs a secure context. Use uid() from quasar.'
+          }
+        ],
         'no-restricted-imports': [
           'error',
           {
@@ -134,6 +142,14 @@ export default defineConfig({
       // schemas only as types; only `schemas.ts` files may load TypeBox.
       files: ['src/web/**', 'src/shared/**'],
       rules: {
+        'no-restricted-properties': [
+          'error',
+          {
+            property: 'randomUUID',
+            message:
+              'crypto.randomUUID needs a secure context. Use uid() from quasar.'
+          }
+        ],
         'no-restricted-imports': [
           'error',
           {
