@@ -143,9 +143,11 @@ export class PiProcess {
     })
   }
 
+  /** With `optionalTimeoutMs`, a late answer rejects the request and keeps the bridge open. */
   request(
     type: string,
-    fields: Record<string, unknown> = {}
+    fields: Record<string, unknown> = {},
+    optionalTimeoutMs?: number
   ): Promise<Record<string, unknown>> {
     if (
       this.#closed ||
@@ -165,8 +167,8 @@ export class PiProcess {
           : setTimeout(() => {
               this.#pending.delete(id)
               reject(new Error('Pi RPC deadline exceeded'))
-              this.fail()
-            }, BRIDGE_TIMEOUT_MS)
+              if (optionalTimeoutMs === undefined) this.fail()
+            }, optionalTimeoutMs ?? BRIDGE_TIMEOUT_MS)
       this.#pending.set(id, {
         resolve: value => {
           clearTimeout(timer)

@@ -53,3 +53,28 @@ test('Pi preserves unknown reasoning and rejects incomplete or overflowing total
   overflow.add(message('b'))
   assert.equal(overflow.result(), undefined)
 })
+
+test('Pi sums message costs and keeps the context of the last answered call', () => {
+  const usage = new PiTurnUsage()
+  assert.equal(usage.cost, undefined)
+  usage.add(message('a', { cost: { total: 0.25 } }))
+  usage.add(message('a', { cost: { total: 0.25 } }))
+  usage.add(message('b', { totalTokens: 50, cost: { total: 0.5 } }))
+  usage.add(message('c', { totalTokens: 0, cost: { total: 0 } }))
+  assert.equal(usage.cost, 0.75)
+  assert.equal(usage.contextTokens, 50)
+  usage.add(message('d'))
+  assert.equal(usage.cost, undefined)
+})
+
+test('Pi treats the zeros of a stopped call as unknown usage', () => {
+  const stopped = message('b', { totalTokens: 0, cost: { total: 0 } })
+  const usage = new PiTurnUsage()
+  usage.add({ ...stopped, stopReason: 'aborted' })
+  assert.equal(usage.result(), undefined)
+  assert.equal(usage.cost, undefined)
+  usage.add(message('a', { cost: { total: 0.25 } }))
+  usage.add({ ...stopped, responseId: 'c', stopReason: 'error' })
+  assert.equal(usage.result()?.totalTokens, 33)
+  assert.equal(usage.cost, 0.25)
+})

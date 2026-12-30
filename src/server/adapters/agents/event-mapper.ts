@@ -206,7 +206,9 @@ export function mapSessionUpdate(update: SessionUpdate): AgentChatEvent | null {
         type: 'usage',
         used: update.used,
         size: update.size,
-        ...(update.cost ? { cost: update.cost.amount } : {})
+        ...(update.cost
+          ? { cost: update.cost.amount, currency: update.cost.currency }
+          : {})
       }
     case 'config_option_update':
       return { type: 'config', options: mapConfigOptions(update.configOptions) }

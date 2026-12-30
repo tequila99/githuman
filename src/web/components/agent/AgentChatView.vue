@@ -8,6 +8,7 @@ import { useAgentStore } from '@/stores/agent-store'
 import AgentChatBanners from './AgentChatBanners.vue'
 import AgentChatFeed from './AgentChatFeed.vue'
 import AgentComposer from './AgentComposer.vue'
+import AgentUsageButton from './AgentUsageButton.vue'
 import AgentSessionTasks from './AgentSessionTasks.vue'
 
 const props = defineProps<{
@@ -88,19 +89,26 @@ async function changeInbox(stop?: AgentChainStopRequest) {
       @disable-auto-approve="store.setAutoApprove(false, chatId)"
     />
 
-    <q-banner v-if="locked" dense class="text-info"
-      >{{
+    <q-banner v-if="locked" dense class="text-info">
+      {{
         entry.info.blockedBySessionId
           ? t('handoff.readOnly', { chat: successor })
           : t('handoff.preparing')
-      }}<q-btn
+      }}
+      <q-btn
         v-if="entry.info.blockedBySessionId"
         flat
         dense
         no-caps
         :label="t('handoff.openTarget')"
         @click="store.openChat(entry.info.blockedBySessionId!)"
-    /></q-banner>
+      />
+      <AgentUsageButton
+        :preset-id="entry.info.presetId"
+        :usage="chat.usage"
+        :turn-usage="chat.turnUsage"
+      />
+    </q-banner>
     <q-banner v-if="entry.info.hasInitialContext" dense>{{
       t('handoff.initialContext')
     }}</q-banner>

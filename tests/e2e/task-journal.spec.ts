@@ -127,7 +127,7 @@ test('source chat becomes read-only and closing its successor restores the compo
     ).ok()
   ).toBe(true)
   await request.post(`/api/agent/sessions/${source.id}/prompt`, {
-    data: { text: 'echo:Read-only source' }
+    data: { text: 'cost:0.7' }
   })
   await expect
     .poll(
@@ -149,13 +149,20 @@ test('source chat becomes read-only and closing its successor restores the compo
   await dialog
     .getByRole('button', { name: 'Preview context', exact: true })
     .click()
-  await expect(dialog.locator('pre')).toContainText('Read-only source')
+  await expect(dialog.locator('pre')).toContainText('cost:0.7')
   await dialog
     .getByRole('button', { name: 'Transfer and continue', exact: true })
     .click()
   await expect(dialog).toHaveCount(0, { timeout: 15000 })
   await page.getByRole('tab', { name: /Handoff source/ }).click()
   await expect(page.getByText(/This chat is read-only while/)).toBeVisible()
+  const usage = page.getByRole('button', {
+    name: 'Context load and response usage'
+  })
+  await usage.click()
+  await expect(page.locator('.q-menu')).toContainText('$0.70')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.q-menu')).toHaveCount(0)
   await page.screenshot({
     path: '/tmp/ght142-readonly-narrow.png',
     fullPage: true
@@ -166,6 +173,7 @@ test('source chat becomes read-only and closing its successor restores the compo
   expect(current.blockedBySessionId).toBeTruthy()
   await request.delete(`/api/agent/sessions/${current.blockedBySessionId}`)
   await expect(page.getByText(/This chat is read-only while/)).toHaveCount(0)
+  await expect(usage).toBeVisible()
   await expect(
     page
       .getByRole('button', { name: 'Continue in a new chat', exact: true })

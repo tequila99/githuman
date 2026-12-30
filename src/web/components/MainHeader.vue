@@ -103,7 +103,15 @@ const { enabled: agentEnabled, panelOpen: agentPanelOpen } =
           :icon="application.icon"
           :aria-label="application.title()"
           @click="launch(application)"
-        />
+        >
+          <q-badge
+            v-if="application.badge()"
+            floating
+            class="app-icon-badge"
+            color="primary"
+            >{{ application.badge() }}</q-badge
+          >
+        </q-btn>
       </template>
       <ArtifactActionsButton
         :count="artifactActions.count"

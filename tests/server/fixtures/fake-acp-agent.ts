@@ -8,6 +8,7 @@
 //   "history" → how many prompts this process has handled, this one included
 //   "commands-update" → replaces the slash command list (FAKE_COMMANDS=1) with one command
 //   "commands-repeat" → sends the current slash command list again, unchanged
+//   "cost:<total>[:fail|:bad-quota|:wait|:cancel]" → reports usage, then ends the turn (wait: after a cancel)
 //   "echo:*" → anything else replies with the concatenated text of all prompt blocks
 // Launch templates (ADR 0136):
 //   FAKE_LEVELS="low,high"      → a thought_level setting that the agent lists and accepts
@@ -261,6 +262,43 @@ const app = acp
           cachedReadTokens: 30,
           thoughtTokens: 4,
           _meta: { privateValue: 'must not escape' }
+        }
+      }
+    }
+    if (text.startsWith('cost:')) {
+      const [, total, mode] = text.split(':')
+      await ctx.client.notify(acp.methods.client.session.update, {
+        sessionId,
+        update: {
+          sessionUpdate: 'usage_update',
+          used: 1500,
+          size: 200000,
+          cost: { amount: Number(total), currency: 'USD' }
+        }
+      })
+      if (mode === 'fail') throw new acp.RequestError(-32603, 'turn failed')
+      if (mode === 'wait') {
+        while (!cancelled.has(sessionId)) {
+          await new Promise(resolve => setTimeout(resolve, 10))
+        }
+      }
+      const count = {
+        totalTokens: 60,
+        inputTokens: 20,
+        cachedInputTokens: 30,
+        cacheWriteInputTokens: 0,
+        outputTokens: mode === 'bad-quota' ? 'many' : 10,
+        reasoningOutputTokens: 0
+      }
+      const model = mode === 'cancel' ? `m1-${mcpKey}` : 'm1'
+      return {
+        stopReason:
+          cancelled.delete(sessionId) || mode === 'cancel'
+            ? 'cancelled'
+            : 'end_turn',
+        usage: { totalTokens: 60, inputTokens: 20, outputTokens: 10 },
+        _meta: {
+          quota: { model_usage: [{ model, token_count: count }] }
         }
       }
     }

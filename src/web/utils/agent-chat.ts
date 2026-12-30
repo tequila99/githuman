@@ -11,7 +11,9 @@ import type {
   AgentSessionStatus,
   AgentStreamEnvelope,
   AgentToolDiff,
-  AgentToolStatus
+  AgentToolStatus,
+  AgentUsage,
+  JournalUsage
 } from '@/api/types'
 import { equalArrays } from '@/utils/equal-arrays'
 import { isRecord } from '@/utils/guards'
@@ -69,7 +71,10 @@ export interface ChatState {
   items: ChatItem[]
   permissions: PendingPermission[]
   status: AgentSessionStatus
-  usage: { used: number; size: number; cost: number | undefined } | null
+  /** Latest context load that the agent reported. */
+  usage: AgentUsage | null
+  /** Usage of the last finished turn; null when the agent reported nothing. */
+  turnUsage: JournalUsage | null
   /** The agent's settings (model, mode, …) as last published. */
   config: AgentConfigOption[]
   commands: AgentCommand[]
@@ -95,6 +100,7 @@ export function createChatState(): ChatState {
     permissions: [],
     status: 'starting',
     usage: null,
+    turnUsage: null,
     config: [],
     commands: [],
     autoApprove: false,
@@ -234,12 +240,13 @@ export function applyEnvelope(
         title: event.title
       })
       break
-    case 'usage':
-      state.usage = {
-        used: event.used,
-        size: event.size,
-        cost: event.cost
-      }
+    case 'usage': {
+      const { type: _type, ...usage } = event
+      state.usage = usage
+      break
+    }
+    case 'turn-usage':
+      state.turnUsage = event.usage
       break
     case 'stop':
       state.lastStopReason = event.stopReason
@@ -281,6 +288,7 @@ export function applyEnvelope(
       state.config = []
       state.commands = []
       state.usage = null
+      state.turnUsage = null
       state.lastStopReason = null
       state.status = 'starting'
       break
@@ -303,6 +311,8 @@ export function applySessionState(
   state.autoApprove = session.autoApprove
   state.config = session.config
   state.commands = session.commands ?? []
+  state.usage = session.usage ?? null
+  state.turnUsage = session.turnUsage ?? null
   state.permissions = session.permissions.map(
     ({ requestId, toolCallId, title, options, diffs }) => ({
       requestId,

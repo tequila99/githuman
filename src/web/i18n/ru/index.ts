@@ -3,6 +3,26 @@ import enUS from '../en-US'
 // Keep existing messages available while Russian translations are added incrementally.
 export default {
   ...enUS,
+  journal: {
+    ...enUS.journal,
+    usage: {
+      title: 'Расход хода',
+      missing: 'Нет данных о расходе за этот ход.',
+      unknown: 'Нет данных',
+      byModel: 'Токены по моделям',
+      total: 'Токены',
+      input: 'Вход',
+      output: 'Выход',
+      thought: 'Рассуждения',
+      cachedRead: 'Чтение из кеша',
+      cachedWrite: 'Запись в кеш',
+      model: 'Модель {model}',
+      cost: 'Стоимость хода (эквивалент по ценам API)',
+      sessionCost: 'Итого за сессию по ценам API',
+      context: 'Контекст',
+      contextValue: '{used} из {size} ({percent}%)'
+    }
+  },
   wiki: {
     title: 'Вики',
     graph: {
@@ -364,8 +384,30 @@ export default {
     copyNoteTitle: 'Скопировать заголовок заметки',
     addToWiki: 'Добавить в вики'
   },
+  agentLimits: {
+    title: 'Лимиты подписок',
+    none: 'Лимиты подписок: ни один открытый агент их не сообщает',
+    loading: 'Проверяем…',
+    unavailable: 'Нет информации',
+    reached: 'Лимит достигнут',
+    window: 'Окно лимита {number}',
+    session: 'Сессия',
+    week: 'Неделя',
+    month: 'Месяц',
+    hours: 'Окно {count} ч',
+    minutes: 'Окно {count} мин',
+    used: 'Использовано {percent}%',
+    resets: 'Сброс: {time}',
+    resetUnknown: 'Время сброса неизвестно',
+    checked: 'Проверено: {time}'
+  },
   agent: {
     ...enUS.agent,
+    usage: {
+      button: 'Загрузка контекста и расход хода',
+      now: 'Контекст сейчас',
+      lastTurn: 'Расход последнего хода'
+    },
     modeHint: 'Shift+Tab переключает режим',
     ui: {
       chatClosed: 'Чат закрыт или закрывается.',

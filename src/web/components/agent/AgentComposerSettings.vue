@@ -6,6 +6,7 @@ import type { AgentChatEntry } from '@/utils/agent-chat'
 import AgentChatStatusDot from './AgentChatStatusDot.vue'
 import AgentConfigButton from './AgentConfigButton.vue'
 import AgentConfigMenu from './AgentConfigMenu.vue'
+import AgentUsageButton from './AgentUsageButton.vue'
 import AgentAutoApproveButton from './AgentAutoApproveButton.vue'
 import AgentSpeechLanguageButton from './AgentSpeechLanguageButton.vue'
 import { useAgentStore } from '@/stores/agent-store'
@@ -62,6 +63,11 @@ const speechSupported =
       />
     </div>
     <div class="agent-composer__actions row no-wrap items-center">
+      <AgentUsageButton
+        :preset-id="entry.info.presetId"
+        :usage="entry.chat.usage"
+        :turn-usage="entry.chat.turnUsage"
+      />
       <AgentSpeechLanguageButton v-if="speechSupported" />
       <AgentAutoApproveButton
         :enabled="autoApprove"

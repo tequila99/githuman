@@ -61,6 +61,10 @@ export {
   DEFAULT_LIBRARIAN_ROLE
 } from '../../shared/agent-templates/constants.ts'
 export type { AgentTemplateRole } from '../../shared/agent-templates/constants.ts'
+export type {
+  AgentLimits,
+  AgentLimitWindow
+} from '../../shared/agent-limits/types.ts'
 export type { BusMessage, BusPreview } from '../../shared/bus/types.ts'
 export type {
   AgentPresetInfo,
@@ -83,6 +87,7 @@ export type {
   AgentFileSearchResponse,
   AgentPermissionAnswer,
   AgentCommand,
+  AgentUsage,
   AgentConfigOption,
   AgentConfigChoice,
   AgentSetConfigRequest
@@ -183,6 +188,7 @@ export type {
   JournalFilterOptionsInput,
   JournalSearchEntry,
   JournalSearchPage,
+  JournalUsage,
   Handoff,
   HandoffPreview,
   SessionHandoffPreview

@@ -1,6 +1,7 @@
 import { isRecord } from '../../../shared/utils/guards.ts'
 import { MAX_JOURNAL_ENTRY_BYTES } from '../../../shared/task-journal/constants.ts'
 import { truncateUtf8Text } from '../../utils/text.ts'
+import { TURN_USAGE_FIELDS } from '../../adapters/agents/turn-usage.ts'
 
 // Bound traversal before serialization, including large or deeply nested tool input.
 const MAX_DEPTH = 8
@@ -11,6 +12,12 @@ const TRUNCATION_MARKER = '\n[truncated]'
 // Structured credential fields must never enter the persistent journal.
 const SECRET_FIELD =
   /password|passwd|secret|token|authorization|cookie|api[_-]?key|private[_-]?key/i
+
+/** A token counter is not a credential, but only while its value is a number. */
+function isSecret(key: string, value: unknown): boolean {
+  if (typeof value === 'number' && TURN_USAGE_FIELDS.has(key)) return false
+  return SECRET_FIELD.test(key)
+}
 
 export function journalEventText(
   event: unknown,
@@ -37,7 +44,7 @@ export function journalEventText(
     return Object.fromEntries(
       selected.map(([key, item]) => [
         key,
-        SECRET_FIELD.test(key) ? '[redacted]' : clean(item, depth + 1)
+        isSecret(key, item) ? '[redacted]' : clean(item, depth + 1)
       ])
     )
   }

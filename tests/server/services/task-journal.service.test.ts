@@ -33,6 +33,7 @@ async function setup(
     bufferLimit?: number
     thoughtLevel?: string
     captureEvents?: boolean
+    artifactUrl?: () => string
   } = {}
 ) {
   const fixture = await createTempGitRepo()
@@ -49,13 +50,14 @@ async function setup(
     ],
     repositoryPath: fixture.dir,
     bufferLimit: options.bufferLimit,
+    artifactUrl: options.artifactUrl,
     taskIds: id => storage.definitions.assignment(id).taskIds,
     taskAssignment: id => storage.definitions.assignment(id),
     onJournalEvent: (turn, eventId, event, redact, provenance) =>
       options.captureEvents &&
       storage.journal.recordEvent(turn, eventId, event, redact, provenance),
-    onTurnComplete: (turn, outcome, context) =>
-      storage.journal.recordTurn(turn, outcome, context)
+    onTurnComplete: (turn, outcome, context, usage) =>
+      storage.journal.recordTurn(turn, outcome, context, usage)
   })
   storage.tasks.attachSessions(registry)
   storage.journal.attachSessions(registry)
@@ -547,6 +549,99 @@ test('ordinary unassigned agents retain finished, cancelled and failed response 
     'Question without a task'
   )
   assert.equal(storage.journal.search({ taskId: task.id }).items.length, 0)
+})
+
+test('each response stores its own usage, also after a failure, a cancel and a chat clear', async t => {
+  const { storage, registry, task, chat } = await setup(t, {
+    artifactUrl: () => 'http://localhost:3847',
+    captureEvents: true
+  })
+  const source = await chat()
+  const second = storage.tasks.create(
+    randomUUID(),
+    { title: 'Second task', state: 'open' },
+    USER
+  )
+  storage.tasks.assignSession(
+    source.id,
+    {
+      requestId: randomUUID(),
+      expectedVersion: 1,
+      taskIds: [task.id, second.id]
+    },
+    USER
+  )
+  async function turn(text: string, cancel = false) {
+    source.prompt([{ type: 'text', text }], { text })
+    if (cancel) {
+      await until(() =>
+        source
+          .replay(0)
+          .envelopes.some(
+            ({ event }) => event.type === 'usage' && event.cost === 0.4
+          )
+      )
+      await source.cancel()
+    }
+    await until(() => source.status === 'ready')
+    const copies = storage.journal
+      .search({ query: text, author: 'system' })
+      .items.filter(entry => entry.eventType?.startsWith('turn_'))
+    assert.equal(copies.length, 2)
+    assert.deepEqual(
+      new Set(copies.map(entry => entry.taskId)),
+      new Set([task.id, second.id])
+    )
+    assert.equal(copies[0].turnId, copies[1].turnId)
+    assert.deepEqual(copies[0].usage, copies[1].usage)
+    return copies[0]
+  }
+  const tokens = { totalTokens: 60, inputTokens: 20, outputTokens: 10 }
+  const context = { used: 1500, size: 200000 }
+  const first = await turn('cost:0.1')
+  assert.deepEqual(first.usage, {
+    tokens,
+    byModel: [
+      {
+        model: 'm1',
+        tokens: {
+          ...tokens,
+          cachedReadTokens: 30,
+          cachedWriteTokens: 0,
+          thoughtTokens: 0
+        }
+      }
+    ],
+    cost: { amount: 0.1, sessionTotal: 0.1, currency: 'USD' },
+    context
+  })
+  const next = await turn('cost:0.3:bad-quota')
+  assert.equal(next.usage?.byModel, undefined)
+  assert.equal(next.usage?.cost?.amount, 0.2)
+  const failed = await turn('cost:0.35:fail')
+  assert.equal(failed.eventType, 'turn_failed')
+  assert.deepEqual(failed.usage, {
+    cost: { amount: 0.05, sessionTotal: 0.35, currency: 'USD' },
+    context
+  })
+  const cancelled = await turn('cost:0.4:wait', true)
+  assert.equal(cancelled.eventType, 'turn_cancelled')
+  assert.deepEqual(cancelled.usage?.tokens, tokens)
+  assert.equal(cancelled.usage?.cost?.amount, 0.05)
+  const stopped = await turn('cost:0.45:cancel')
+  assert.equal(stopped.eventType, 'turn_cancelled')
+  assert.equal(stopped.usage?.byModel?.[0].model, 'm1-[redacted]')
+  assert.equal((await turn('no report')).usage, undefined)
+  assert.ok(registry.clear(source.id))
+  await until(() => source.status === 'ready')
+  // The new process counts from zero, although its total is above the old one.
+  assert.equal((await turn('cost:0.5')).usage?.cost?.amount, 0.5)
+  const stop = storage.journal
+    .list(task.id, { storeId: storage.storeId, limit: 50 })
+    .items.find(
+      entry => entry.body.includes('"stop"') && entry.body.includes('usage')
+    )
+  assert.equal(JSON.parse(stop!.body).usage.totalTokens, 60)
 })
 
 test('artifact validators never write response events', async t => {

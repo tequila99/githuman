@@ -7,6 +7,7 @@ import { buildApp } from '../server/app.ts'
 import { createFileDatabase } from '../server/db/index.ts'
 import { resolveDbPrefix, type ServeOptions } from './config.ts'
 import { loadAgentPresets } from '../server/config/agents.ts'
+import { AGENT_LIMIT_PROBES } from '../server/adapters/agents/limits/index.ts'
 import {
   describeUnavailable,
   detectRepository,
@@ -133,6 +134,7 @@ export async function startServer(
         `Pairing request from ${device.name} (${device.address}). Enter the code from the device in a localhost tab.`
       ),
     terminalEnabled: true,
+    agentLimitProbes: AGENT_LIMIT_PROBES,
     agentPresets: loadAgentPresets(
       resolveAgentsConfigPath(repositoryPath, options.dbPrefix)
     )

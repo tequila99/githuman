@@ -17,11 +17,21 @@ import { PiProcess } from './process.ts'
 import type { PiProfile } from './compatibility.ts'
 import type { ControlFrame } from './control.ts'
 import { BRIDGE_TIMEOUT_MS, MAX_PENDING_CALLS } from './control.ts'
-import { isRecord } from '../../../shared/utils/guards.ts'
+import { isFiniteNumber, isRecord } from '../../../shared/utils/guards.ts'
 import { mapPiCommands } from './commands.ts'
 
 // Stop a silent runtime without limiting the duration of active turns.
 const TURN_IDLE_TIMEOUT_MS = 300000
+
+// The pi price catalog is in US dollars.
+const PI_COST_CURRENCY = 'USD'
+
+// Statistics are optional, so they must not delay the end of a turn for long.
+const STATS_TIMEOUT_MS = 2000
+
+function isPositiveCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
 
 interface Callbacks {
   update: (sessionId: string, update: SessionUpdate) => Promise<void>
@@ -46,6 +56,8 @@ export class PiSession {
   #stopReason: StopReason = 'end_turn'
   #agentStarted = false
   #usage = new PiTurnUsage()
+  /** Session cost at the end of the last turn. It never decreases. */
+  #sessionCost = 0
   #thinking: string[] = []
   #completion?: { resolve: () => void; reject: (error: Error) => void }
   #idleTimer?: ReturnType<typeof setTimeout>
@@ -258,6 +270,7 @@ export class PiSession {
         clearTimeout(this.#idleTimer)
         this.#idleTimer = undefined
         this.#completion = undefined
+        await this.finishUsage()
       }
       const usage = this.#usage.result()
       return {
@@ -275,6 +288,71 @@ export class PiSession {
       this.#turn = undefined
       this.#seen.clear()
       this.#activeTools.clear()
+    }
+  }
+
+  /**
+   * Reports the final cost before the prompt response ends the turn. Only the pi
+   * statistics include compactions; the message costs are the fallback.
+   */
+  private async finishUsage(): Promise<void> {
+    const { cost } = this.#usage
+    let total = cost === undefined ? undefined : this.#sessionCost + cost
+    let load: unknown
+    try {
+      const stats = await this.process.request(
+        'get_session_stats',
+        {},
+        STATS_TIMEOUT_MS
+      )
+      if (isFiniteNumber(stats.cost) && stats.cost >= 0) {
+        // Stale statistics must not erase the cost of completed calls.
+        total = Math.max(total ?? this.#sessionCost, stats.cost)
+      }
+      // Do not attribute a previous context to an empty or aborted turn.
+      if (
+        this.#usage.contextTokens !== undefined ||
+        (total !== undefined && total > this.#sessionCost)
+      ) {
+        load = stats.contextUsage
+      }
+    } catch {
+      // A closed or slow pi leaves the sum of message costs.
+    }
+    if (total !== undefined) this.#sessionCost = total
+    await this.reportUsage(total, load)
+  }
+
+  private async reportUsage(
+    total: number | undefined,
+    load?: unknown
+  ): Promise<void> {
+    const model = this.#state.model
+    let size = isRecord(model) ? model.contextWindow : undefined
+    let contextTokens = this.#usage.contextTokens
+    if (
+      isRecord(load) &&
+      isPositiveCount(load.tokens) &&
+      isPositiveCount(load.contextWindow)
+    ) {
+      contextTokens = load.tokens
+      size = load.contextWindow
+    }
+    // ACP requires both context values, so a cost alone cannot be sent.
+    if (this.#closed || contextTokens === undefined || !isPositiveCount(size)) {
+      return
+    }
+    try {
+      await this.callbacks.update(this.id, {
+        sessionUpdate: 'usage_update',
+        used: contextTokens,
+        size,
+        ...(total === undefined
+          ? {}
+          : { cost: { amount: total, currency: PI_COST_CURRENCY } })
+      })
+    } catch {
+      // Usage is informational; a failed report must not change the turn result.
     }
   }
 
@@ -402,6 +480,13 @@ export class PiSession {
     if (event.type === 'agent_start') this.#agentStarted = true
     if (event.type === 'message_end' && isRecord(event.message)) {
       this.#usage.add(event.message)
+      const { cost } = this.#usage
+      // A crash later in this turn must not lose the usage of finished calls.
+      if (event.message.role === 'assistant') {
+        void this.reportUsage(
+          cost === undefined ? undefined : this.#sessionCost + cost
+        )
+      }
       if (event.message.stopReason === 'length') this.#stopReason = 'max_tokens'
       if (event.message.stopReason === 'refusal') this.#stopReason = 'refusal'
     }

@@ -4,7 +4,7 @@ import { spawn, execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { createFileDatabase } from '../../src/server/db/index.ts'
 import { ArtifactStorageService } from '../../src/server/services/artifact-storage.service.ts'
 import type { AgentSessionRegistry } from '../../src/server/services/agent/session-registry.ts'
@@ -18,6 +18,25 @@ const TITLES = ['Alpha', 'Beta']
 // The reason has a colon in front of it in the dialog: the tests check the gap.
 const REASON = 'E2E: archive two documents'
 
+// Stand-ins for the installed CLIs: the limits checks must not reach a real account.
+const FAKE_CLIS = {
+  claude: `console.log(JSON.stringify({ is_error: false, result: [
+  'Current session: 42% used · 2h 42m of 5h · resets Jan 1, 2027, 7pm (UTC)',
+  'Current week (all models): 99.5% used · day 3 of 7 · resets Jan 3, 2027, 7pm (UTC)',
+  '  64%  Trim CLAUDE.md' ].join('\\n') }))`,
+  codex: `require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method } = JSON.parse(line)
+  const primary = { usedPercent: 35, windowDurationMins: null, resetsAt: 1798830000 }
+  const result = method === 'initialize' ? {} : { accountId: 'e2e-secret-account',
+    rateLimits: { primary, secondary: null, spendControlReached: true, rateLimitReachedType: null } }
+  if (id) console.log(JSON.stringify({ id, result }))
+})`
+}
+// Agent process for chats without a model.
+const FAKE_AGENT = {
+  command: process.execPath,
+  args: [join(import.meta.dirname, '../server/fixtures/fake-acp-agent.ts')]
+}
 const root = mkdtempSync(join(tmpdir(), 'githuman-e2e-'))
 const git = (...args: string[]) =>
   execFileSync('git', args, { cwd: root, stdio: 'ignore' })
@@ -166,14 +185,24 @@ function seed() {
   db.close()
 }
 
+const cliDir = mkdtempSync(join(tmpdir(), 'githuman-e2e-cli-'))
+for (const [name, source] of Object.entries(FAKE_CLIS)) {
+  writeFileSync(join(cliDir, name), `#!${process.execPath}\n${source}\n`, {
+    mode: 0o755
+  })
+}
+const limitsAgent = {
+  ...FAKE_AGENT,
+  env: { PATH: `${cliDir}${delimiter}${process.env.PATH ?? ''}` }
+}
+
 seed()
 writeFileSync(
   join(root, '.githuman/ght-agents.json'),
   JSON.stringify({
-    'e2e-journal': {
-      command: process.execPath,
-      args: [join(import.meta.dirname, '../server/fixtures/fake-acp-agent.ts')]
-    }
+    'e2e-journal': FAKE_AGENT,
+    claude: limitsAgent,
+    codex: limitsAgent
   })
 )
 const server = spawn(
@@ -194,6 +223,7 @@ process.on('SIGTERM', stop)
 process.on('SIGINT', stop)
 server.on('exit', code => {
   rmSync(root, { recursive: true, force: true })
+  rmSync(cliDir, { recursive: true, force: true })
   rmSync(FIXTURE_PATH, { force: true })
   process.exit(code ?? 0)
 })

@@ -41,6 +41,8 @@ import { createFileIndex } from '../services/agent/file-index.ts'
 import { safeSend } from '../utils/sse.ts'
 import { agentStartChoiceIssue } from '../utils/agent-start-choice.ts'
 import { requireLocalOrigin } from '../hooks/agents/local-origin.ts'
+import type { AgentLimitsService } from '../services/agent/agent-limits.service.ts'
+import { AgentLimitsSchema } from '../../shared/agent-limits/schemas.ts'
 import type { AgentSessionRegistry } from '../services/agent/session-registry.ts'
 import { findReviewById } from '../repositories/review.repo.ts'
 
@@ -61,6 +63,7 @@ const AGENT_ERROR_RESPONSES = {
 }
 
 export interface AgentRoutesOptions {
+  limits?: AgentLimitsService
   wake?: WakeScheduler
   notes?: NotesService
   artifacts?: ArtifactStorageService
@@ -95,6 +98,7 @@ export async function agentRoutes(
   app.addHook('onRequest', requireLocalOrigin)
   app.addHook('onClose', async () => {
     registry.closeAll()
+    opts.limits?.close()
     fileIndex.close()
   })
 
@@ -113,6 +117,25 @@ export async function agentRoutes(
       }
     },
     async () => registry.listPresets()
+  )
+
+  typedApp.get(
+    '/api/agent/limits',
+    {
+      schema: {
+        tags: TAGS,
+        summary: 'List subscription limits of the running agents',
+        description:
+          'Has an entry only for an agent that reports limits and has an open session. The agent-limits:changed event announces a new answer.',
+        response: {
+          200: Type.Array(AgentLimitsSchema, {
+            description: 'One entry for each agent.'
+          }),
+          ...AGENT_ERROR_RESPONSES
+        }
+      }
+    },
+    async () => opts.limits?.list() ?? []
   )
 
   typedApp.get(

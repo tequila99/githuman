@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createTempGitRepo } from '../helpers/git-fixture.ts'
+import { createEventBus } from '../../../src/server/event-bus.ts'
 import { buildApp } from '../../../src/server/app.ts'
 import { createTestDatabase } from '../../../src/server/db/index.ts'
 import {
@@ -546,8 +547,8 @@ test('device routes write every field of their schemas', async t => {
   assert.equal(trusted.state, 'trusted')
 })
 
-test('artifact search diagnostics serialize the complete service response', async t => {
-  const root = mkdtempSync(join(tmpdir(), 'ght-diagnostics-')),
+function setupArtifacts(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'ght-artifact-response-')),
     db = createTestDatabase()
   const storage = new ArtifactStorageService({
     db,
@@ -560,6 +561,58 @@ test('artifact search diagnostics serialize the complete service response', asyn
     db.close()
     rmSync(root, { recursive: true, force: true })
   })
+  return { app, storage }
+}
+
+test('journal routes preserve complete responses with and without usage', async t => {
+  const { app, storage } = setupArtifacts(t)
+  const { journal, storeId } = storage
+  const task = storage.tasks.create(
+    'usage-task',
+    { title: 'Usage', state: 'open' },
+    { kind: 'user', id: 'local' }
+  )
+  const sessionId = 'usage-session'
+  const turn = { sessionId, assignmentVersion: 1, taskIds: [task.id] }
+  const tokens = {
+    totalTokens: 60,
+    inputTokens: 20,
+    outputTokens: 10,
+    thoughtTokens: 4,
+    cachedReadTokens: 25,
+    cachedWriteTokens: 5
+  }
+  journal.recordTurn({ ...turn, turnId: 'legacy' }, 'finished')
+  journal.recordTurn({ ...turn, turnId: 'current' }, 'cancelled', undefined, {
+    tokens,
+    byModel: [{ model: 'm1', tokens }],
+    cost: { amount: 0.05, sessionTotal: 0.35, currency: 'USD' },
+    context: { used: 1500, size: 200000 }
+  })
+  for (const [url, expected] of [
+    [
+      `/api/tasks/${task.id}/journal?storeId=${storeId}`,
+      journal.list(task.id, { storeId })
+    ],
+    [
+      `/api/task-journal?taskId=${task.id}`,
+      journal.search({ taskId: task.id })
+    ],
+    [
+      `/api/session-journal?storeId=${storeId}&sessionId=${sessionId}`,
+      journal.session({ storeId, sessionId })
+    ]
+  ] as const) {
+    const response = await app.inject(url)
+    assert.equal(response.statusCode, 200, response.body)
+    assert.deepEqual(response.json(), json(expected))
+    assert.ok(response.json().items[0].usage)
+    assert.equal('usage' in response.json().items[1], false)
+  }
+})
+
+test('artifact search diagnostics serialize the complete service response', async t => {
+  const { app, storage } = setupArtifacts(t)
   const artifact = storage.create(
     {
       requestId: 'diagnostic',
@@ -679,7 +732,6 @@ test('wiki routes write every field of their schemas', async t => {
   await app.close()
   const { WikiService } =
     await import('../../../src/server/services/wiki/wiki.service.ts')
-  const { createEventBus } = await import('../../../src/server/event-bus.ts')
   const service = new WikiService({
     db,
     root: join(project, '.githuman', 'wiki'),
@@ -701,4 +753,65 @@ test('wiki routes write every field of their schemas', async t => {
     check,
     json({ ...(await service.check(wiki.id)), checkedAt: check.checkedAt })
   )
+})
+
+test('the limits route returns every field and announces a new answer', async t => {
+  const fixture = await createTempGitRepo()
+  t.after(fixture.cleanup)
+  const eventBus = createEventBus()
+  const events: string[] = []
+  eventBus.subscribe(event => events.push(event.type))
+  const windows = [
+    {
+      id: 'codex:primary',
+      kind: 'other' as const,
+      label: 'Spark',
+      durationMinutes: 90,
+      usedPercent: 12.5,
+      resetsAt: '2027-01-01T00:00:00.000Z',
+      resetsText: null
+    },
+    {
+      id: 'Current session',
+      kind: 'session' as const,
+      label: null,
+      durationMinutes: null,
+      usedPercent: 1,
+      resetsAt: null,
+      resetsText: 'soon'
+    }
+  ]
+  const app = buildApp({
+    repositoryPath: fixture.dir,
+    eventBus,
+    agentPresets: [
+      {
+        id: 'fake',
+        title: 'Fake',
+        command: process.execPath,
+        args: [FAKE_AGENT],
+        autoApprovesEdits: false
+      }
+    ],
+    agentLimitProbes: { fake: async () => ({ reached: true, windows }) }
+  })
+  t.after(() => app.close())
+  const limits = async () => (await app.inject('/api/agent/limits')).json()
+  assert.deepEqual(await limits(), [])
+  await app.inject({
+    method: 'POST',
+    url: '/api/agent/sessions',
+    payload: { presetId: 'fake' }
+  })
+  const [{ checkedAt, ...body }] = await limits()
+  assert.match(checkedAt, /Z$/)
+  assert.deepEqual(body, {
+    presetId: 'fake',
+    title: 'Fake',
+    state: 'available',
+    reached: true,
+    windows
+  })
+  // One event for the new entry and one for its answer.
+  assert.equal(events.filter(type => type === 'agent-limits:changed').length, 2)
 })

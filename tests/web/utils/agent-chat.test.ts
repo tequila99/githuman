@@ -191,15 +191,17 @@ test('status, usage, stop and error events update state', () => {
   const state = feed([
     { type: 'status', status: 'busy' },
     { type: 'usage', used: 10, size: 100, cost: 0.5 },
+    { type: 'turn-usage', usage: { context: { used: 10, size: 100 } } },
     { type: 'stop', stopReason: 'end_turn' },
     { type: 'error', message: 'boom' },
     { type: 'status', status: 'ready' }
   ])
   assert.equal(state.status, 'ready')
   assert.deepEqual(state.usage, { used: 10, size: 100, cost: 0.5 })
+  assert.deepEqual(state.turnUsage, { context: { used: 10, size: 100 } })
   assert.equal(state.lastStopReason, 'end_turn')
   assert.deepEqual(state.items, [
-    { kind: 'error', id: 'ev:4', at: 4000, text: 'boom' }
+    { kind: 'error', id: 'ev:5', at: 5000, text: 'boom' }
   ])
 })
 
@@ -417,6 +419,7 @@ test('a clear event empties the transcript, requests, settings and usage only', 
       diffs: []
     },
     { type: 'usage', used: 1, size: 2 },
+    { type: 'turn-usage', usage: { context: { used: 1, size: 2 } } },
     { type: 'stop', stopReason: 'end_turn' },
     {
       type: 'config',
@@ -433,6 +436,7 @@ test('a clear event empties the transcript, requests, settings and usage only', 
   assert.deepEqual(state.permissions, [])
   assert.deepEqual(state.config, [])
   assert.equal(state.usage, null)
+  assert.equal(state.turnUsage, null)
   assert.equal(state.lastStopReason, null)
   assert.equal(state.status, 'starting')
   assert.equal(state.autoApprove, true)
@@ -584,4 +588,28 @@ test('UI update planning resets on create, missing revision and deleted forms', 
   reconcileUiSurfaces(state, [{ surfaceId: 'f', revision: 1, snapshot }])
   assert.equal(state.items[0], newer)
   assert.equal('type' in newer, false)
+})
+
+test('a session state restores the context load that left the event buffer', () => {
+  const state = createChatState()
+  const session = {
+    uiSurfaces: [],
+    sessionId: 's',
+    status: 'ready' as const,
+    autoApprove: false,
+    config: [],
+    permissions: []
+  }
+  const turnUsage = { context: { used: 5, size: 10 } }
+  applySessionState(state, {
+    ...session,
+    usage: { used: 6, size: 10 },
+    turnUsage
+  })
+  assert.deepEqual(state.usage, { used: 6, size: 10 })
+  assert.deepEqual(state.turnUsage, turnUsage)
+  // A state of an older server has neither field.
+  applySessionState(state, session)
+  assert.equal(state.usage, null)
+  assert.equal(state.turnUsage, null)
 })
