@@ -95,45 +95,60 @@ function openWiki(wiki: Wiki) {
       </q-item-section>
     </template>
     <q-list dense class="main-menu__sublist">
-      <q-item
-        v-for="wiki in store.wikis"
-        :key="wiki.id"
-        v-ripple
-        clickable
-        :active="route.name === 'wiki-page' && route.params.wikiId === wiki.id"
-        active-class="text-primary"
-        @click="openWiki(wiki)"
-      >
-        <q-item-section avatar class="main-menu__sublist-lead">
-          <q-icon class="app-icon-neutral" size="16px" :name="mdiBookOutline" />
-        </q-item-section>
-        <q-item-section class="main-menu__sublist-text">
-          <q-item-label lines="1" :title="wiki.name">{{
-            wiki.name
-          }}</q-item-label>
-          <WikiOperationRow
+      <!-- The operation rows stay outside the item, so they do not change its height. -->
+      <div v-for="wiki in store.wikis" :key="wiki.id" role="listitem">
+        <q-item
+          v-ripple
+          dense
+          clickable
+          :active="
+            route.name === 'wiki-page' && route.params.wikiId === wiki.id
+          "
+          active-class="text-primary"
+          @click="openWiki(wiki)"
+        >
+          <q-item-section avatar class="main-menu__sublist-lead">
+            <q-icon
+              class="app-icon-neutral"
+              size="16px"
+              :name="mdiBookOutline"
+            />
+          </q-item-section>
+          <q-item-section class="main-menu__sublist-text">
+            <q-item-label lines="1" :title="wiki.name">{{
+              wiki.name
+            }}</q-item-label>
+          </q-item-section>
+          <q-item-section side>
+            <div class="row no-wrap items-center">
+              <EditButton
+                size="sm"
+                :tooltip="t('wiki.edit')"
+                :aria-label="t('wiki.editNamed', { name: wiki.name })"
+                @click.stop="store.openEdit(wiki)"
+              />
+              <DeleteButton
+                size="sm"
+                :tooltip="t('wiki.delete')"
+                :aria-label="t('wiki.deleteNamed', { name: wiki.name })"
+                @click.stop="store.openDelete(wiki)"
+              />
+            </div>
+          </q-item-section>
+        </q-item>
+        <ul
+          v-if="operationsByWiki.has(wiki.id)"
+          class="wiki-menu__operations"
+          :aria-label="t('wiki.librariansOf', { name: wiki.name })"
+        >
+          <li
             v-for="operation in operationsByWiki.get(wiki.id)"
             :key="operation.id"
-            :operation="operation"
-          />
-        </q-item-section>
-        <q-item-section side>
-          <div class="row no-wrap items-center">
-            <EditButton
-              size="sm"
-              :tooltip="t('wiki.edit')"
-              :aria-label="t('wiki.editNamed', { name: wiki.name })"
-              @click.stop="store.openEdit(wiki)"
-            />
-            <DeleteButton
-              size="sm"
-              :tooltip="t('wiki.delete')"
-              :aria-label="t('wiki.deleteNamed', { name: wiki.name })"
-              @click.stop="store.openDelete(wiki)"
-            />
-          </div>
-        </q-item-section>
-      </q-item>
+          >
+            <WikiOperationRow :operation="operation" />
+          </li>
+        </ul>
+      </div>
       <q-item v-if="store.listError">
         <q-item-section role="alert" class="text-negative text-caption">
           {{ store.listError }}
@@ -154,5 +169,11 @@ function openWiki(wiki: Wiki) {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+/* The left padding is the item padding and the icon column of the list. */
+.wiki-menu__operations {
+  margin: 0;
+  padding: 0 16px 4px 56px;
+  list-style: none;
 }
 </style>

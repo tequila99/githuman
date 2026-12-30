@@ -730,6 +730,7 @@ export default {
     },
     view: 'View',
     operations: 'Librarian work',
+    librariansOf: 'Librarian work: {name}',
     chooseOperation: 'Choose a librarian operation',
     operation: 'Operation',
     cancelNamed: 'Cancel: {name}',

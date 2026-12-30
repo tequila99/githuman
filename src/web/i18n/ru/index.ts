@@ -50,6 +50,7 @@ export default {
     },
     view: 'Посмотреть',
     operations: 'Работа библиотекаря',
+    librariansOf: 'Работа библиотекаря: {name}',
     chooseOperation: 'Выбор операции библиотекаря',
     operation: 'Операция',
     cancelNamed: 'Отменить: {name}',
