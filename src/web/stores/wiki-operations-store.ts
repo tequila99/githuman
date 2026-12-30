@@ -4,6 +4,7 @@ import {
 } from '../../shared/wiki/operation-state'
 import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
+import { uid } from 'quasar'
 import {
   wikiOperationsApi,
   type WikiOperationTargetsInput
@@ -214,7 +215,7 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
   function ask(question: string, wikiIds: string[]) {
     return started(() =>
       wikiOperationsApi.query({
-        requestId: crypto.randomUUID(),
+        requestId: uid(),
         question,
         ...(wikiIds.length ? { wikiIds } : {})
       })
@@ -227,7 +228,7 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
     if (query?.kind !== 'query') return Promise.resolve(null)
     return started(() =>
       wikiOperationsApi.saveAnswer(query.id, {
-        requestId: crypto.randomUUID(),
+        requestId: uid(),
         wikiIds
       })
     )
@@ -237,7 +238,7 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
   async function startLint(wikiId: string) {
     const request = ++requestVersion
     const next = await wikiOperationsApi.startLint({
-      requestId: crypto.randomUUID(),
+      requestId: uid(),
       wikiId
     })
     ownStarts.add(next.id)
@@ -285,7 +286,7 @@ export const useWikiOperationsStore = defineStore('wiki-operations', () => {
   async function saveAnswerFor(id: string, wikiIds: string[]) {
     const next = await stepFor(id, query =>
       wikiOperationsApi.saveAnswer(query, {
-        requestId: crypto.randomUUID(),
+        requestId: uid(),
         wikiIds
       })
     )

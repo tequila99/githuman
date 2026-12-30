@@ -1,58 +1,9 @@
-import { test, type TestContext } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createRenderer, defineComponent, nextTick } from 'vue'
-import { createI18n } from 'vue-i18n'
-import { createPinia } from 'pinia'
-import { Notify } from 'quasar'
-import en from '@/i18n/en-US/index'
-import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
-import { useWikiStore } from '@/stores/wiki-store'
-import { useAgentTemplateStore } from '@/stores/agent-template-store'
-import { useWikiIngest } from '@/composables/wiki/use-wiki-ingest'
+import { nextTick } from 'vue'
 import { wikiOperationsApi } from '@/api/wiki-operations'
 import { operation, selectOperation } from '../../fixtures/wiki-operation.ts'
-
-// A renderer supplies setup and lifecycle for user-flow tests.
-const renderer = createRenderer<object, object>({
-  patchProp() {},
-  insert() {},
-  remove() {},
-  createElement: () => ({}),
-  createText: () => ({}),
-  createComment: () => ({}),
-  setText() {},
-  setElementText() {},
-  parentNode: () => null,
-  nextSibling: () => null
-})
-
-function mount(t: TestContext) {
-  // Node has no Notify plugin; the start toast is not under test here.
-  const notify = Notify as unknown as { create: unknown }
-  const create = notify.create
-  notify.create = () => () => {}
-  t.after(() => {
-    notify.create = create
-  })
-  const pinia = createPinia()
-  const store = useWikiOperationsStore(pinia)
-  t.mock.method(useWikiStore(pinia), 'refresh', async () => {})
-  t.mock.method(useAgentTemplateStore(pinia), 'load', async () => {})
-  let form!: ReturnType<typeof useWikiIngest>
-  const app = renderer.createApp(
-    defineComponent({
-      setup() {
-        form = useWikiIngest()
-        return () => null
-      }
-    })
-  )
-  app.use(pinia)
-  app.use(createI18n({ legacy: false, locale: 'en', messages: { en } }))
-  app.mount({})
-  t.after(() => app.unmount())
-  return { store, form }
-}
+import { mountWikiIngest as mount } from '../../fixtures/mount-wiki-ingest.ts'
 
 test('closing an active dialog hides it without cancellation', async t => {
   const { store, form } = mount(t)

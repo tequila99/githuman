@@ -4,6 +4,7 @@ import { useWikiStartNotice } from './use-wiki-operation-notices'
 import { useLibrarianChoice } from './use-librarian-choice'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { uid } from 'quasar'
 import { useAgentTemplateStore } from '@/stores/agent-template-store'
 import { useWikiStore } from '@/stores/wiki-store'
 import { useWikiOperationsStore } from '@/stores/wiki-operations-store'
@@ -70,7 +71,7 @@ export function useWikiIngest() {
     if (!canStart.value) return Promise.resolve()
     return answer(() =>
       store.start({
-        requestId: crypto.randomUUID(),
+        requestId: uid(),
         ...(auto.value ? { auto: true } : { wikiIds: targets.value })
       })
     )
@@ -91,7 +92,7 @@ export function useWikiIngest() {
         ...(newWiki.value && newWikiName.value.trim()
           ? {
               newWiki: {
-                requestId: crypto.randomUUID(),
+                requestId: uid(),
                 name: newWikiName.value.trim(),
                 language: current.routeProposal?.newWiki?.language ?? 'en'
               }
