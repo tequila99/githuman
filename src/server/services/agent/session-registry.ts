@@ -422,6 +422,8 @@ export function createSessionRegistry(options: {
       })
       sessions.set(session.id, session)
       options.limits?.sessionOpened(preset, session.id)
+      // Whether a turn of this session is in flight, from its status events.
+      let busy = false
       unsubscribeSession.set(
         session.id,
         session.onEvent(envelope => {
@@ -430,9 +432,15 @@ export function createSessionRegistry(options: {
             envelope.event.status === 'closed'
           if (closed) {
             revoke(session.id)
-            // A chat that closes during a turn sends no `turn-usage` here.
-            options.limits?.turnEnded(preset.id)
+            // A chat that closes mid-turn reports no `turn-usage`: the
+            // listener is gone before the interrupted turn emits it. Only
+            // that close spent a part of the limit and needs a check.
+            if (busy) {
+              options.limits?.turnEnded(preset.id)
+            }
             options.limits?.sessionClosed(preset.id, session.id)
+          } else if (envelope.event.type === 'status') {
+            busy = envelope.event.status === 'busy'
           }
           // A failed turn matters too: the limit can be the reason.
           if (envelope.event.type === 'turn-usage') {

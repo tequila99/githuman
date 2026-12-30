@@ -24,7 +24,8 @@ check also turns off tools, user hooks and MCP servers. An override of the prese
 does not change the command of the check.
 
 The first check starts with the first session of an agent. The next checks run every
-five minutes and after a response, but at most once a minute. The checks stop one
+five minutes and after a response, but at most once a minute; opening another chat
+repeats a failed check. The checks stop one
 minute after the last session of the agent closes. Validator and wiki sessions count
 too; the short sessions that read the model list do not.
 

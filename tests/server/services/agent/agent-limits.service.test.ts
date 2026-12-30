@@ -151,6 +151,27 @@ test('the checks stop a minute after the last session, unless one opens again', 
   assert.equal(calls.length, 1)
 })
 
+test('a chat opened again repeats a failed check, but not an answer', async t => {
+  const { service, calls, tick } = setup(t)
+  service.sessionOpened(preset, 's1')
+  await calls[0].done()
+  assert.equal(service.list()[0]?.state, 'unavailable')
+  service.sessionClosed('fake', 's1')
+  tick(LIMITS_STOP_DELAY_MS - 1)
+  // The user may have signed in to the CLI: the reopened chat asks again.
+  service.sessionOpened(preset, 's2')
+  assert.equal(service.list()[0]?.state, 'unavailable')
+  assert.equal(calls.length, 1)
+  tick(1)
+  assert.equal(calls.length, 2)
+  await calls[1].done(READING)
+  assert.equal(service.list()[0]?.state, 'available')
+  // An available answer needs no check before the periodic timer.
+  service.sessionOpened(preset, 's3')
+  tick(LIMITS_STOP_DELAY_MS)
+  assert.equal(calls.length, 2)
+})
+
 test('close aborts a running check, and its late answer changes nothing', async t => {
   const { service, calls, changes, tick } = setup(t)
   service.sessionOpened(preset, 's1')

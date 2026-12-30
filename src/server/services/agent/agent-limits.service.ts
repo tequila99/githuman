@@ -61,6 +61,11 @@ export class AgentLimitsService {
       existing.sessions.add(sessionId)
       clearTimeout(existing.stop)
       existing.stop = undefined
+      // The user may have signed in to the CLI since the failed check: a new
+      // chat asks for another instead of waiting for the periodic timer.
+      if (existing.value.state === 'unavailable' && !existing.running) {
+        this.#recheck(existing)
+      }
       return
     }
     const monitor: LimitsMonitor = {
@@ -106,7 +111,7 @@ export class AgentLimitsService {
     if (monitor.running) {
       monitor.repeat = true
     } else {
-      this.#plan(monitor, monitor.startedAt + LIMITS_MIN_INTERVAL_MS)
+      this.#recheck(monitor)
     }
   }
 
@@ -132,6 +137,11 @@ export class AgentLimitsService {
     )
     timer.unref()
     monitor.next = { at, timer }
+  }
+
+  /** Plans the earliest check that the minimum interval allows. */
+  #recheck(monitor: LimitsMonitor): void {
+    this.#plan(monitor, monitor.startedAt + LIMITS_MIN_INTERVAL_MS)
   }
 
   /** Never rejects: a failed check is a state that the user sees. */

@@ -83,14 +83,42 @@ test('the limits follow sessions of every kind, but not a model probe', async t 
   await untilReady(chat)
   // A failed turn counts: the limit can be the reason.
   await ask(chat, 'cost:0.1:fail')
+  // An idle close spends no part of the limit and asks for no check.
   registry.close(wiki.id)
   registry.close(chat.id)
   assert.deepEqual(calls, [
     `open fake ${chat.id}`,
     `open fake ${wiki.id}`,
     'turn fake',
-    'turn fake',
     `close fake ${wiki.id}`,
+    `close fake ${chat.id}`
+  ])
+})
+
+test('a chat closed mid-turn still asks for one check', async t => {
+  const { registry, calls } = setup(t)
+  const chat = registry.create('fake', null)
+  await untilReady(chat)
+  // `cost:…:wait` keeps the turn open until it is cancelled.
+  chat.prompt([{ type: 'text', text: 'cost:0.4:wait' }], {
+    text: 'cost:0.4:wait'
+  })
+  const reported = () =>
+    chat
+      .replay(0)
+      .envelopes.some(
+        ({ event }) => event.type === 'usage' && event.cost === 0.4
+      )
+  const deadline = Date.now() + 10_000
+  while (!reported()) {
+    assert.ok(Date.now() < deadline, 'the turn did not report usage')
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  registry.close(chat.id)
+  // The interrupted turn emits no `turn-usage` to the registry, so the close
+  // itself is the only report that the limit changed.
+  assert.deepEqual(calls, [
+    `open fake ${chat.id}`,
     'turn fake',
     `close fake ${chat.id}`
   ])
